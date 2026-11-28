@@ -36,7 +36,7 @@ try {
         Rename-Item -LiteralPath $dll -NewName "PredictiveInputTIP.$stamp.dll.old"
     }
 
-    foreach ($item in "PredictiveInputTIP.dll", "PredictiveInputTray.exe", "dictionaries", "THIRD_PARTY_NOTICES.md", "Uninstall.ps1", "LIESMICH.txt") {
+    foreach ($item in "PredictiveInputTIP.dll", "PredictiveInputTray.exe", "dictionaries", "THIRD_PARTY_NOTICES.md", "Uninstall.ps1", "README.txt") {
         Copy-Item -LiteralPath (Join-Path $source $item) -Destination $target -Recurse -Force
     }
     # Files from a downloaded zip carry "from the internet" marks.

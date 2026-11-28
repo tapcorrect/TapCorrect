@@ -2,7 +2,7 @@
 .SYNOPSIS
     Builds a zip to try PredictiveInput on another PC:
     dist\PredictiveInput.zip with the Release build, the word lists and
-    Install.ps1 / Uninstall.ps1 / LIESMICH.txt (from packaging\).
+    Install.ps1 / Uninstall.ps1 / README.txt (from packaging\).
 
 .DESCRIPTION
     Release, with the C++ runtime linked in statically (/MT), so the other
@@ -64,7 +64,7 @@ New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 Copy-Item (Join-Path $bin "PredictiveInputTIP.dll"), (Join-Path $bin "PredictiveInputTray.exe") $stageDir
 Copy-Item (Join-Path $bin "dictionaries") $stageDir -Recurse
 Copy-Item (Join-Path $repoRoot "THIRD_PARTY_NOTICES.md") $stageDir
-foreach ($file in "Install.ps1", "Uninstall.ps1", "LIESMICH.txt") {
+foreach ($file in "Install.ps1", "Uninstall.ps1", "README.txt") {
     Copy-Item (Join-Path $repoRoot "packaging\$file") $stageDir
 }
 
