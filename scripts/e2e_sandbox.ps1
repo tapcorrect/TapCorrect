@@ -1,0 +1,272 @@
+<#
+.SYNOPSIS
+    Runs the typing tests (e2e_typing.ps1) inside Windows Sandbox, so the
+    keyboard and mouse stay free: the tests type into a throwaway Windows
+    in its own window, not into this desktop.
+
+.DESCRIPTION
+    Builds the Release package (package.ps1 - static runtime, so it runs in
+    the bare sandbox), maps the repo read-only and a results folder
+    read-write into a new sandbox, and has it run sandbox_inside.ps1:
+    install, register, start the tray, run each suite. Waits for it to
+    finish (the sandbox closes itself) and prints a summary; the full logs
+    are in build\sandbox\<time>\.
+
+    Needs the Windows feature "Windows-Sandbox" (Windows Pro; it has
+    to be turned on once). Only one sandbox can run at a time. The sandbox
+    window appears while it runs - it may take the focus once, when it
+    opens; after that typing elsewhere doesn't disturb it, and it doesn't
+    disturb typing elsewhere.
+
+    The sandbox has Edge, not Chrome, and Windows 11's own Notepad (a Store
+    app) isn't available there - so the default suites use Edge. The
+    "prosemirror", "slate", "lexical" and "quill" fields load their editors from jsDelivr and esm.sh, so networking is on
+    only when a suite needs it.
+
+    -Installer tests the real installer instead (installer.ps1): installed
+    silently, the suites run against the installed copy, then uninstalled
+    and checked for leftovers.
+
+    -Keep leaves the sandbox running after the suites and gives the next
+    -Keep run to it: no start, no waiting for Windows' first-minute
+    console window - about two minutes less per run. Each run there
+    registers a fresh copy of the build in a folder of its own (running
+    apps keep the DLL they loaded; each suite starts a new Edge).
+    -StopKept closes it. Not for -Installer (that needs a clean Windows
+    every time) or -DebugBuild; a kept sandbox has networking on.
+
+.EXAMPLE
+    .\scripts\e2e_sandbox.ps1
+    .\scripts\e2e_sandbox.ps1 -Suites edge:de:prosemirror -SkipBuild
+    .\scripts\e2e_sandbox.ps1 -Installer
+    .\scripts\e2e_sandbox.ps1 -Keep -SkipBuild -Suites edge:de:textarea
+    .\scripts\e2e_sandbox.ps1 -StopKept
+#>
+param(
+    [string[]]$Suites = @("edge:en:textarea", "edge:de:textarea", "edge:de:prosemirror", "edge:en:slate", "edge:de:slate", "edge:de:lexical", "edge:en:quill", "edge:de:password"),
+    # Use build-release\ (or with -Installer, the newest dist\ installer) as
+    # it is, after an earlier run.
+    [switch]$SkipBuild,
+    [switch]$Installer,
+    # The Debug build in build\bin instead (build.ps1 -Config Debug -LogText:
+    # the typed text in the log, which a normal Debug build leaves out), with
+    # its OutputDebugString log captured by dbgmon.exe inside the sandbox:
+    # build\sandbox\<time>\dbgmon.txt. Debug binaries need the debug C
+    # runtime, copied from Visual Studio and the Windows SDK on this PC.
+    [switch]$DebugBuild,
+    # The diagnostics build (package.ps1 -Diagnostics; with -Installer, the
+    # newest diagnostics installer): the suites then also check the
+    # diagnostics file. The default is the regular build.
+    [switch]$Diagnostics,
+    # With -Installer: install the newest PredictiveInput-Setup-* of this
+    # kind first, then the new installer over it - an update, as an
+    # existing install gets it.
+    [switch]$Upgrade,
+    # With -Upgrade: the older version goes into C:\TapCorrect (a folder at
+    # the drive root, which every signed-in user can change), not Program
+    # Files; the update must move to Program Files\TapCorrect.
+    [switch]$FromCustomFolder,
+    # Run in a sandbox that stays open for the next -Keep run (see above).
+    [switch]$Keep,
+    # Close the kept sandbox.
+    [switch]$StopKept,
+    [int]$TimeoutMinutes = 20
+)
+$ErrorActionPreference = "Stop"
+$repo = Split-Path -Parent $PSScriptRoot
+# Called with -File, "a,b" arrives as one suite; it's two.
+$Suites = @($Suites | ForEach-Object { $_ -split "," } | Where-Object { $_ })
+
+# The kept sandbox (-Keep): build\sandbox\kept is mapped read-write at
+# C:\kept; it touches "alive" every two seconds and takes each run from a
+# folder with a job.json in it.
+$keptDir = Join-Path $repo "build\sandbox\kept"
+$keptAlive = {
+    $alive = Join-Path $keptDir "alive"
+    (Test-Path $alive) -and ((Get-Date) - (Get-Item $alive).LastWriteTime).TotalSeconds -lt 15 -and
+        (Get-Process WindowsSandboxRemoteSession, WindowsSandboxClient, WindowsSandbox -ErrorAction SilentlyContinue)
+}
+if ($StopKept) {
+    if (& $keptAlive) {
+        Set-Content -Path (Join-Path $keptDir "stop") -Value "stop"
+        Write-Host "The kept sandbox closes in a few seconds."
+    }
+    else { Write-Host "No kept sandbox is running." }
+    exit 0
+}
+if ($Keep -and $Installer) { throw "-Keep and -Installer don't go together: the installer test needs a clean Windows every time." }
+if ($Keep -and $DebugBuild) { throw "-Keep and -DebugBuild don't go together." }
+$useKept = $Keep -and (& $keptAlive)
+if (-not $Keep -and (& $keptAlive)) {
+    throw "A kept sandbox is running (-Keep) - run with -Keep too, or close it first: .\scripts\e2e_sandbox.ps1 -StopKept"
+}
+
+$sandboxExe = Join-Path $env:WINDIR "System32\WindowsSandbox.exe"
+if (-not (Test-Path $sandboxExe)) {
+    throw "Windows Sandbox isn't installed - turn on the Windows feature 'Windows-Sandbox' (and restart) first."
+}
+# The previous run's sandbox shuts itself down a few seconds after its
+# "done" marker (sandbox_inside.ps1): two runs back to back wait for it.
+$waitedFor = 0
+while (-not $useKept -and (Get-Process WindowsSandbox, WindowsSandboxClient, WindowsSandboxRemoteSession -ErrorAction SilentlyContinue) -and $waitedFor -lt 90) {
+    Start-Sleep -Seconds 3
+    $waitedFor += 3
+}
+if (-not $useKept -and (Get-Process WindowsSandbox, WindowsSandboxClient, WindowsSandboxRemoteSession -ErrorAction SilentlyContinue)) {
+    throw "A Windows Sandbox is already running - only one can run at a time. Close it first."
+}
+
+if ($DebugBuild -and $Installer) { throw "-DebugBuild and -Installer don't go together." }
+if ($DebugBuild -and $Diagnostics) { throw "-DebugBuild and -Diagnostics don't go together (build.ps1 has no diagnostics build)." }
+$builder = if ($Installer) { "installer.ps1" } elseif ($DebugBuild) { "build.ps1" } else { "package.ps1" }
+$suffix = if ($Diagnostics) { "-diagnostics" } else { "" }
+if (-not $SkipBuild) {
+    Write-Host "Building ($builder$(if ($Diagnostics) { ' -Diagnostics' }))..." -ForegroundColor Cyan
+    $builderArgs = @()
+    # The text itself in the log: only in this throwaway sandbox.
+    if ($DebugBuild) { $builderArgs = @("-Config", "Debug", "-LogText") }
+    if ($Diagnostics) { $builderArgs += "-Diagnostics" }
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo "scripts\$builder") @builderArgs | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "$builder failed." }
+}
+$buildDir = if ($DebugBuild) { "build" } else { "build-release$suffix" }
+if (-not (Test-Path (Join-Path $repo "$buildDir\bin\PredictiveInputTIP.dll"))) {
+    throw "No build in $buildDir\bin - run without -SkipBuild."
+}
+$insideArgs = " -Build 'C:\pi\$buildDir'"
+if ($DebugBuild) {
+    # The debug C runtime for the sandbox: the newest of each on this PC.
+    $crtDir = Join-Path $repo "build\sandbox\crt"
+    New-Item -ItemType Directory -Force -Path $crtDir | Out-Null
+    $vcCrt = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Directory -Filter "Microsoft.VC*.DebugCRT" -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -like "*\debug_nonredist\x64\*" -and $_.FullName -notlike "*\onecore\*" } |
+        Sort-Object FullName -Descending | Select-Object -First 1
+    $ucrt = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "ucrtbased.dll" -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -like "*\x64\ucrt\*" } | Sort-Object FullName -Descending | Select-Object -First 1
+    if (-not $vcCrt -or -not $ucrt) { throw "Debug C runtime not found (Visual Studio debug_nonredist x64, Windows SDK ucrtbased.dll)." }
+    Copy-Item (Join-Path $vcCrt.FullName "*.dll") $crtDir -Force
+    Copy-Item $ucrt.FullName $crtDir -Force
+    $insideArgs += " -DebugLog"
+}
+$setupArg = ""
+if ($Installer) {
+    $newest = {
+        param($prefix)
+        Get-ChildItem (Join-Path $repo "dist") -Filter "$prefix-Setup-*.exe" -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match ('^' + $prefix + '-Setup-[0-9.]+' + $suffix + '\.exe$') } |
+            Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    }
+    $setup = & $newest "TapCorrect"
+    if (-not $setup) { throw "No installer of this kind in dist\ - run without -SkipBuild." }
+    Write-Host "Testing $($setup.Name)" -ForegroundColor Cyan
+    $setupArg = " -Setup 'C:\pi\dist\$($setup.Name)'"
+    if ($Upgrade) {
+        $previous = & $newest "PredictiveInput"
+        if (-not $previous) { throw "No PredictiveInput-Setup-* of this kind in dist\ to update from." }
+        Write-Host "  as an update of $($previous.Name)" -ForegroundColor Cyan
+        $setupArg += " -PreviousSetup 'C:\pi\dist\$($previous.Name)'"
+        if ($FromCustomFolder) {
+            Write-Host "  installed in C:\TapCorrect" -ForegroundColor Cyan
+            $setupArg += " -PreviousDir 'C:\TapCorrect'"
+        }
+    }
+}
+
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+$resultsDir = if ($Keep) { Join-Path $keptDir $stamp } else { Join-Path $repo "build\sandbox\$stamp" }
+New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
+
+if ($Keep) {
+    # The run, as a job for the kept sandbox; started first if there's none.
+    @{ Suites = @($Suites); Build = "C:\pi\$buildDir" } | ConvertTo-Json | Set-Content -Path (Join-Path $resultsDir "job.json") -Encoding ASCII
+    $command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"& 'C:\pi\scripts\sandbox_inside.ps1' -Kept`""
+    $resultsMount = $keptDir
+    $resultsAt = "C:\kept"
+    $wsb = Join-Path $keptDir "run.wsb"
+    $networking = "Enable"
+    if ($useKept) { Write-Host "Running in the kept sandbox ($($Suites -join ', '))..." -ForegroundColor Cyan }
+    else { Remove-Item (Join-Path $keptDir "alive"), (Join-Path $keptDir "stop") -ErrorAction SilentlyContinue }
+}
+else {
+    $networking = if ($Suites | Where-Object { $_ -like "*:prosemirror" -or $_ -like "*:slate" -or $_ -like "*:lexical" -or $_ -like "*:quill" }) { "Enable" } else { "Disable" }
+    $suiteArgs = ($Suites | ForEach-Object { "'$_'" }) -join ","
+    $command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"& 'C:\pi\scripts\sandbox_inside.ps1' -Suites $suiteArgs$setupArg$insideArgs`""
+    $resultsMount = $resultsDir
+    $resultsAt = "C:\results"
+    $wsb = Join-Path $resultsDir "run.wsb"
+}
+if (-not $useKept) {
+    $xml = @"
+<Configuration>
+  <MappedFolders>
+    <MappedFolder>
+      <HostFolder>$repo</HostFolder>
+      <SandboxFolder>C:\pi</SandboxFolder>
+      <ReadOnly>true</ReadOnly>
+    </MappedFolder>
+    <MappedFolder>
+      <HostFolder>$resultsMount</HostFolder>
+      <SandboxFolder>$resultsAt</SandboxFolder>
+      <ReadOnly>false</ReadOnly>
+    </MappedFolder>
+  </MappedFolders>
+  <Networking>$networking</Networking>
+  <!-- The paste cases set the clipboard: the sandbox's own, not the user's. -->
+  <ClipboardRedirection>Disable</ClipboardRedirection>
+  <MemoryInMB>4096</MemoryInMB>
+  <LogonCommand>
+    <Command>$([System.Security.SecurityElement]::Escape($command))</Command>
+  </LogonCommand>
+</Configuration>
+"@
+    Set-Content -Path $wsb -Value $xml -Encoding UTF8
+    Write-Host "Starting Windows Sandbox ($($Suites -join ', '))$(if ($Keep) { ', kept open afterwards' })..." -ForegroundColor Cyan
+    Start-Process -FilePath $sandboxExe -ArgumentList "`"$wsb`""
+}
+
+$done = Join-Path $resultsDir "done"
+$deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+while (-not (Test-Path $done)) {
+    if ((Get-Date) -gt $deadline) {
+        # Closed here, or the next run can't start ("only one at a time").
+        # wsb.exe (newer Windows 11) stops it cleanly; without it, ending the
+        # session window does.
+        if (Get-Command wsb.exe -ErrorAction SilentlyContinue) {
+            wsb list 2>$null | ForEach-Object { if ($_ -match '[0-9a-f]{8}-[0-9a-f-]{27}') { wsb stop --id $Matches[0] 2>$null | Out-Null } }
+        }
+        Stop-Process -Name WindowsSandboxClient, WindowsSandboxRemoteSession -Force -ErrorAction SilentlyContinue
+        throw "Timed out after $TimeoutMinutes minutes - see $resultsDir"
+    }
+    Start-Sleep -Seconds 2
+}
+
+Write-Host ""
+Get-Content (Join-Path $resultsDir "inside.log") | Where-Object { $_ -match "regsvr32|===|exit code|FAILED" } | Out-Host
+$failures = 0
+$reports = @($Suites)
+if ($Installer) { $reports += "installer" }
+foreach ($suite in $reports) {
+    $log = Join-Path $resultsDir ($suite.Replace(":", "_") + ".log")
+    if (-not (Test-Path $log)) { Write-Host "$suite - no log" -ForegroundColor Red; $failures++; continue }
+    # A demo recording (record_demo.ps1) has no checks: its last line says
+    # how many frames it saved.
+    if ($suite -like "demo:*") {
+        $last = Get-Content $log -Tail 3 | Where-Object { $_ -match "frames|Exception|error" } | Select-Object -Last 1
+        Write-Host "${suite}: $last"
+        if ($last -notmatch "frames in") { $failures++ }
+        continue
+    }
+    $pass = (Select-String -Path $log -Pattern " PASS ").Count
+    $fail = @(Select-String -Path $log -Pattern " FAIL ") + @(Select-String -Path $log -Pattern "^ABORTED:")
+    # sandbox_inside.ps1 runs a failed suite once more; passing only on the
+    # second attempt hides a timing problem or a bug, so it counts as red.
+    $retried = Test-Path (Join-Path $resultsDir ($suite.Replace(":", "_") + ".attempt1.log"))
+    $color = if ($fail.Count -eq 0 -and $pass -gt 0 -and -not $retried) { "Green" } else { "Red" }
+    $note = if ($retried) { " (second attempt - the first failed, see .attempt1.log)" } else { "" }
+    Write-Host ("{0}: {1} PASS, {2} FAIL{3}" -f $suite, $pass, $fail.Count, $note) -ForegroundColor $color
+    $fail | ForEach-Object { Write-Host ("    " + $_.Line.Trim()) }
+    if ($fail.Count -gt 0 -or $pass -eq 0 -or $retried) { $failures++ }
+}
+Write-Host "Logs: $resultsDir"
+if ($DebugBuild) { Write-Host "Text service log (dbgmon): $resultsDir\dbgmon.txt" }
+exit $failures

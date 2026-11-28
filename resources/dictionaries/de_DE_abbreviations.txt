@@ -1,0 +1,118 @@
+# Common abbreviations, left exactly as typed (with or without their period):
+# without this list autocorrect "fixed" them to the closest word - "bzw" ->
+# "bse", "evtl" -> "egal", "Std" -> "Syd". One per line, lowercase, without
+# the period. Hand-picked; left out on purpose: anything that's also a
+# likely typo of a real word.
+
+# Written German
+abb
+abs
+allg
+anm
+aufl
+bd
+betr
+bsp
+bspw
+bzgl
+bzw
+ca
+dipl
+dt
+fr
+ehem
+einschl
+engl
+entspr
+etc
+evtl
+geb
+gem
+gest
+gez
+ggf
+ggü
+hrsg
+inkl
+ing
+insb
+jh
+jhd
+kap
+lfd
+max
+min
+mio
+mrd
+mtl
+mwst
+nachm
+nr
+pkt
+prof
+sek
+sog
+std
+str
+tel
+tsd
+urspr
+usw
+uvm
+vgl
+vorm
+ziff
+zus
+zzgl
+zzt
+# Months and weekdays
+jan
+feb
+apr
+jun
+jul
+aug
+sep
+sept
+okt
+nov
+dez
+mo
+di
+mi
+do
+sa
+so
+# Chat
+vllt
+vlt
+lg
+mfg
+vg
+hdl
+hdgdl
+kp
+ka
+btw
+omg
+lol
+idk
+# Top-level domains and the like, typed on their own (after a dot they're
+# part of the address anyway): "de" isn't an unfinished "der".
+de
+en
+co
+com
+org
+url
+# Sankt, Stunde, Stueck
+st
+# z.B. typed without its periods
+zb
+
+# Tech words no word list has: "vpn" became "von", "dll" "doll".
+vpn
+ftp
+json
+dll
+php

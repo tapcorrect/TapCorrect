@@ -1,0 +1,17 @@
+build/
+out/
+.vs/
+CMakeFiles/
+CMakeCache.txt
+*.dll
+*.pdb
+*.ilk
+*.obj
+*.exp
+*.lib
+*.log
+build-release/
+build-release-diagnostics/
+dist/
+diagnostics/
+build/marktext/

@@ -1,0 +1,12 @@
+# Words after which a word the list has both small and capitalized is the
+# noun: "aus versehen" -> "aus Versehen", "beim essen" -> "beim Essen". Not
+# der/die/das: "die lachen" is a verb. One per line, lowercase.
+aus
+beim
+im
+ins
+vom
+zum
+zur
+am
+ans

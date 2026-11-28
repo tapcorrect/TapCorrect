@@ -1,0 +1,448 @@
+#include "casing.h"
+#include "autocorrect.h"
+#include "letter_mask.h"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cwctype>
+
+namespace
+{
+    // Costs in "weighted edit distance" units, not real time/probability -
+    // just relative weights so keyboard-adjacent typos and transpositions
+    // (by far the most common real typos) rank far closer to their target
+    // than an arbitrary wrong-word substitution would. Transposition is
+    // priced below even an adjacent-key substitution: swapping two adjacent
+    // typed letters (same letters, same length as the intended word) is a
+    // stronger, more common typo signal than a single wrong-but-nearby key
+    // (e.g. "teh" should win against "the" over "ten", even though h->n is
+    // also a keyboard-adjacent substitution).
+    constexpr float kSubstituteAdjacentCost = 0.35f;
+    constexpr float kSubstituteDefaultCost = 1.0f;
+    // Deleting a character FROM the typed word (i.e. the real word is
+    // shorter than what was typed) costs more than inserting one INTO it
+    // (i.e. the real word is longer - still mid-completion). Typing one
+    // unwanted extra letter is a rare typo pattern; not having finished
+    // typing yet, or a wrong/adjacent key, are overwhelmingly more common -
+    // this keeps a delete-based candidate from outranking an equally-close
+    // insert/substitute one on a raw-edit-count tie (e.g. "hel" is one
+    // delete from "he" and one insert from "help" - "help" should win).
+    constexpr float kInsertCost = 1.0f;
+    // ... but a word that is the typed one with a single letter added
+    // mid-word, and nothing else changed, costs this: a letter left out is a
+    // common slip in fast typing, and at 1.0 it lost to any neighbouring-key
+    // slip however rare the word ("wrden" was "Erden", "macen" "Maden",
+    // "auh" "ahh"). Only alone: cheaper inserts in every edit let two-change
+    // corrections beat completions ("weitergef" -> "weitergeht") and reach
+    // words two slips away ("Azrue" -> "Anrufe").
+    constexpr float kSingleInsertCost = 0.8f;
+    constexpr float kDeleteCost = 1.5f;
+    constexpr float kTransposeCost = 0.2f;
+    // A doubled letter typed once too often ("untill") or once too few
+    // ("tomorow") is one of the most common typos - far likelier than an
+    // arbitrary extra or missing letter. Without this, deleting the extra
+    // "l" (1.5) lost to two adjacent-key slips: "untill" -> "unroll".
+    // Measured: 0.75 fixes "untill" with every audit unchanged; 0.5 and
+    // below also turned "xyzzy" into "xyz" and cost German typo fixes.
+    constexpr float kDoubledLetterCost = 0.75f;
+    // The first letter is typed with more care than the rest (and read
+    // first), so the same slips cost more there: a word one first-letter
+    // slip away doesn't beat a completion or a mid-word slip of the same
+    // kind ("hel" is "help", not "gel"), and a rare real word isn't taken
+    // for one so readily ("Teuerung" isn't "Steuerung" the way "Teuerng"
+    // is - see SuggestionEngine::IsRareWord, which treats what costs more
+    // than one mid-word slip as unlikely).
+    constexpr float kFirstSubstituteAdjacentCost = 0.5f;
+    constexpr float kFirstTransposeCost = 0.35f;
+    constexpr float kFirstInsertCost = 1.25f;
+    constexpr float kFirstDeleteCost = 1.75f;
+    // What each edit beyond the first costs in the ranking (Suggest), on top
+    // of the distance - see there.
+    constexpr float kExtraEditCost = 0.1f;
+
+    // Candidates whose length differs from the typed word by more than
+    // this are skipped outright - cheap pruning, not a scoring factor.
+    constexpr size_t kMaxLengthDelta = 2;
+
+    // Suggest() requires BOTH: the normalized similarity must clear this
+    // bar, AND the raw weighted distance must be small in absolute terms.
+    // The second guards against e.g. a long word that's 60% similar to
+    // something wildly different just by sharing a common prefix/suffix.
+    constexpr float kConfidenceThreshold = 0.6f;
+    constexpr float kMaxEditDistance = 2.0f;
+
+
+    // Words shorter than this are never auto-corrected - too easy to
+    // mistake a real short word/abbreviation for a "typo" of something else.
+    constexpr size_t kMinCorrectableLength = 3;
+
+    // Caps WeightedEditDistance's DP table to a fixed stack buffer (no
+    // realistic typed word or dictionary entry is anywhere near this long).
+    // Anything longer is treated as an automatic non-match rather than
+    // falling back to a heap allocation.
+    constexpr size_t kMaxWordLength = 31;
+
+    constexpr float kFarAway = 1000.0f; // far past kMaxEditDistance - never picked
+
+    // The typed word, prepared for measuring many candidates against it:
+    // what substituting any letter for each of its letters costs, by the
+    // letter's bit (letter_mask.h), so the table below doesn't ask the
+    // keyboard per cell.
+    class TypedWord
+    {
+    public:
+        TypedWord(std::wstring_view typed, const KeyboardLayout &keyboard)
+            : _typed(typed)
+        {
+            for (size_t i = 0; i < typed.size() && i < kMaxWordLength; ++i)
+            {
+                // An "e" after "i" typed once too often costs the same: "ie"
+                // for "i" is how German is misspelt most ("Wiederruf" for
+                // "Widerruf", "Maschiene") - one letter too many, yet no
+                // stray key.
+                _doubled[i] = i > 0 && (typed[i] == typed[i - 1] || (typed[i] == L'e' && typed[i - 1] == L'i'));
+                for (int bit = 0; bit < 32; ++bit)
+                {
+                    wchar_t letter = bit < 26 ? static_cast<wchar_t>(L'a' + bit) : bit < 30 ? kExtraLetters[bit - 26] : L'\0';
+                    bool adjacent = letter != L'\0' && keyboard.AreAdjacent(typed[i], letter);
+                    _substitute[i][bit] = adjacent ? kSubstituteAdjacentCost : kSubstituteDefaultCost;
+                    if (i == 0)
+                        _substituteFirst[bit] = adjacent ? kFirstSubstituteAdjacentCost : kSubstituteDefaultCost;
+                }
+            }
+        }
+
+        // Restricted Damerau-Levenshtein: standard insert/delete/substitute
+        // DP plus an adjacent-transposition case, all with tunable costs
+        // instead of uniform 1s. Gives up, returning something above
+        // maxDistance, as soon as the distance is known to exceed it.
+        //
+        // The DP table is a fixed-size stack buffer, not a heap-allocated
+        // vector<vector<float>> or even a single vector<float> - Suggest()
+        // calls this against every dictionary word on each lookup
+        // (hundreds of calls), and each heap allocation measurably added
+        // up: ~4ms/call with nested vectors, ~2.3ms with one flat vector,
+        // both well outside "near-instant". A word/candidate longer than
+        // the buffer is treated as an automatic non-match rather than
+        // falling back to allocating.
+        float DistanceTo(std::wstring_view b, float maxDistance, int &edits) const
+        {
+            const std::wstring_view a = _typed;
+            const size_t n = a.size();
+            const size_t m = b.size();
+            edits = 99;
+            if (n > kMaxWordLength || m > kMaxWordLength)
+                return kFarAway;
+
+            // Alongside each cost, how many edits that cheapest way takes
+            // (of equally cheap ways, the fewer): Suggest ranks by it too,
+            // and SuggestionEngine tells a slip from two by it (IsRareWord).
+            const size_t stride = m + 1;
+            float d[(kMaxWordLength + 1) * (kMaxWordLength + 1)];
+            int e[(kMaxWordLength + 1) * (kMaxWordLength + 1)];
+            auto at = [&](size_t i, size_t j) -> float & { return d[i * stride + j]; };
+            auto editsAt = [&](size_t i, size_t j) -> int & { return e[i * stride + j]; };
+
+            // Row i, column j: the first i letters of a against the first j
+            // of b. Deleting a letter of a (i), inserting one of b (j): the
+            // first letter of either word is the dearer first-letter slip.
+            at(0, 0) = 0.0f;
+            editsAt(0, 0) = 0;
+            for (size_t i = 1; i <= n; ++i)
+            {
+                at(i, 0) = kFirstDeleteCost + static_cast<float>(i - 1) * kDeleteCost;
+                editsAt(i, 0) = static_cast<int>(i);
+            }
+            for (size_t j = 1; j <= m; ++j)
+            {
+                at(0, j) = kFirstInsertCost + static_cast<float>(j - 1) * kInsertCost;
+                editsAt(0, j) = static_cast<int>(j);
+            }
+
+            // Only cells near the diagonal can stay within maxDistance: a
+            // cell |i - j| off it needs that many insertions or deletions,
+            // kDoubledLetterCost each at the least. The cells just outside
+            // that band are set far away before they're read.
+            const size_t band = (std::min)(static_cast<size_t>(maxDistance / kDoubledLetterCost), kMaxWordLength);
+            if ((n > m ? n - m : m - n) > band)
+                return kFarAway;
+
+            float previousRowMin = 0.0f; // row 0 has at(0, 0) = 0
+            for (size_t i = 1; i <= n; ++i)
+            {
+                const size_t low = i > band ? i - band : 1;
+                const size_t high = (std::min)(m, i + band);
+                if (low > 1)
+                {
+                    at(i, low - 1) = kFarAway;
+                    editsAt(i, low - 1) = 99;
+                }
+                if (i > 1 && high == i + band)
+                {
+                    at(i - 1, high) = kFarAway;
+                    editsAt(i - 1, high) = 99;
+                }
+                const float *substitute = i == 1 ? _substituteFirst : _substitute[i - 1];
+                const float deleteStep = i == 1 ? kFirstDeleteCost : _doubled[i - 1] ? kDoubledLetterCost : kDeleteCost;
+                float rowMin = at(i, 0);
+                for (size_t j = low; j <= high; ++j)
+                {
+                    bool same = a[i - 1] == b[j - 1];
+                    float bestCost = at(i - 1, j - 1) +
+                        (same ? 0.0f : (i == 1 && j > 1 ? _substitute[0] : substitute)[LetterBitIndex(b[j - 1])]);
+                    int bestEdits = editsAt(i - 1, j - 1) + (same ? 0 : 1);
+                    auto offer = [&](float cost, int count)
+                    {
+                        if (cost < bestCost || (cost == bestCost && count < bestEdits))
+                        {
+                            bestCost = cost;
+                            bestEdits = count;
+                        }
+                    };
+                    offer(at(i - 1, j) + deleteStep, editsAt(i - 1, j) + 1);
+                    offer(at(i, j - 1) + (j == 1 ? kFirstInsertCost : (b[j - 1] == b[j - 2]) ? kDoubledLetterCost : kInsertCost),
+                        editsAt(i, j - 1) + 1);
+                    if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1])
+                        offer(at(i - 2, j - 2) + (i == 2 && j == 2 ? kFirstTransposeCost : kTransposeCost), editsAt(i - 2, j - 2) + 1);
+
+                    at(i, j) = bestCost;
+                    editsAt(i, j) = bestEdits;
+                    rowMin = (std::min)(rowMin, bestCost);
+                }
+                // Every cell of a later row costs at least some cell of this
+                // row or the one before it (a transposition reaches back two
+                // rows; the row's own first cell, i deletions, is past any
+                // limit by here) - so once both rows are past maxDistance,
+                // the result is too. Most candidates share little more than
+                // a first letter with the typed word and are given up after
+                // a few rows.
+                if (rowMin > maxDistance && previousRowMin > maxDistance)
+                    return rowMin;
+                previousRowMin = rowMin;
+            }
+            edits = editsAt(n, m);
+            return at(n, m);
+        }
+
+    private:
+        std::wstring_view _typed;
+        float _substitute[kMaxWordLength][32] = {};
+        float _substituteFirst[32] = {}; // the first letter against the candidate's first
+        bool _doubled[kMaxWordLength] = {};
+    };
+}
+
+float WeightedEditDistance(std::wstring_view a, std::wstring_view b, const KeyboardLayout &keyboard, float maxDistance)
+{
+    int edits = 0;
+    return TypedWord(a, keyboard).DistanceTo(b, maxDistance, edits);
+}
+
+Autocorrector::Autocorrector(const Dictionary &dictionary)
+    : _dictionary(dictionary)
+{
+    SetKeyboardLayout(KeyboardLayout());
+}
+
+void Autocorrector::SetKeyboardLayout(const KeyboardLayout &keyboard)
+{
+    _keyboard = keyboard;
+    // For LowerBound: each letter's own bit and its neighbours' bits.
+    for (int bit = 0; bit < 32; ++bit)
+    {
+        _nearMask[bit] = 0;
+        if (bit >= kOtherLetterBit)
+            continue;
+        wchar_t letter = bit < 26 ? static_cast<wchar_t>(L'a' + bit) : kExtraLetters[bit - 26];
+        _nearMask[bit] = 1u << bit;
+        for (wchar_t neighbor : _keyboard.NeighborsOf(letter))
+            _nearMask[bit] |= 1u << LetterBitIndex(neighbor);
+    }
+}
+
+float Autocorrector::LowerBound(uint32_t letters, size_t length, uint32_t otherLetters, size_t otherLength) const
+{
+    // What the distance is at least, from the letters alone - no order, no
+    // counts: a letter of one word that the other doesn't have must be
+    // substituted or deleted/inserted (kDoubledLetterCost at the least),
+    // one that the other has only a neighbouring key of must at least be
+    // substituted for it (kSubstituteAdjacentCost); a swap changes no
+    // letters. Each letter needs an edit of its own, on either side, so the
+    // dearer side is the bound - and the length difference, in insertions
+    // or deletions, too. Most of a bucket is further away than any
+    // candidate may be, and this says so in a few dozen operations.
+    auto cost = [&](uint32_t mine, uint32_t others)
+    {
+        float total = 0.0f;
+        for (uint32_t rest = mine & ~others; rest != 0; rest &= rest - 1)
+            total += (others & _nearMask[std::countr_zero(rest)]) != 0 ? kSubstituteAdjacentCost : kDoubledLetterCost;
+        return total;
+    };
+    float bound = (std::max)(cost(letters, otherLetters), cost(otherLetters, letters));
+    return (std::max)(bound, kDoubledLetterCost * static_cast<float>(
+        otherLength > length ? otherLength - length : length - otherLength));
+}
+
+std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_view typed) const
+{
+    if (typed.size() < kMinCorrectableLength)
+        return std::nullopt;
+
+    std::wstring lower(typed);
+    for (auto &ch : lower)
+        ch = static_cast<wchar_t>(Casing::Lower(ch));
+
+    // Never "correct" a word that's already valid.
+    if (_dictionary.Contains(lower))
+        return std::nullopt;
+
+    bool haveBest = false;
+    uint32_t best = 0;
+    float bestScore = 0.0f;
+    float bestConfidence = -1.0f;
+    int bestEdits = 1;
+
+    // An apostrophe is typed on purpose (Shift+# on a German keyboard), not
+    // by slipping onto a neighboring key, so a word that has one is only
+    // ever corrected to another word that has one too ("didn'" ->
+    // "didn't"). Without this, edit distance happily traded it away: "it's"
+    // -> "Iris", "we're" -> "weird", "didn't" -> "disney" (before the
+    // dictionary had "didn't" at all), German "geht's" -> "gehts".
+    bool typedHasApostrophe = lower.find(L'\'') != std::wstring::npos;
+
+    // One candidate. It's in the running only if it clears both bars: the
+    // weighted distance in absolute terms, and the confidence - the
+    // distance relative to the longer of the two words. Confidence (not
+    // raw distance) ranks them: two candidates can tie on raw distance
+    // (e.g. "hel" is one delete from "he" and one insert from "help")
+    // while differing a lot in how *relatively* close they are once
+    // length is accounted for - "help" (0.75 confidence) is a much better
+    // match for "hel" than "he" (0.67) even though both are a single edit
+    // away. Comparing raw distance let whichever got scanned first
+    // (shorter candidates, scanned first) win ties it shouldn't have.
+    const uint32_t typedMask = LetterMask(lower);
+    const TypedWord typedWord(lower, _keyboard);
+    _stats = {};
+    auto consider = [&](uint32_t index, float sourceLimit)
+    {
+        ++_stats.considered;
+        std::wstring_view candidate = _dictionary.WordAt(index);
+        if (typedHasApostrophe && candidate.find(L'\'') == std::wstring_view::npos)
+            return;
+        float candidateMaxLen = static_cast<float>((std::max)(lower.size(), candidate.size()));
+        // The distance past which the candidate fails one bar or the other
+        // (or the limit its source sets) - the cheap bound rules most
+        // candidates out, and WeightedEditDistance gives up there for the
+        // rest (a little leeway, so rounding never loses a candidate right
+        // at the bar).
+        float limit = (std::min)({ kMaxEditDistance, (1.0f - kConfidenceThreshold) * candidateMaxLen, sourceLimit }) + 0.01f;
+        if (LowerBound(typedMask, lower.size(), _dictionary.LettersAt(index), candidate.size()) > limit)
+        {
+            ++_stats.boundedOut;
+            return;
+        }
+        ++_stats.computed;
+        int edits = 0;
+        float distance = typedWord.DistanceTo(candidate, limit, edits);
+        if (edits == 1 && candidate.size() == lower.size() + 1 && std::abs(distance - kInsertCost) < 0.001f)
+            distance = kSingleInsertCost;
+        float candidateConfidence = 1.0f - (distance / candidateMaxLen);
+        if (candidateConfidence < kConfidenceThreshold || distance > kMaxEditDistance || distance > sourceLimit + 0.01f)
+            return;
+        // How common the word is breaks near-ties: "übet" is one
+        // transposed pair from the rare "übte" (144) and one adjacent
+        // key from "über" (196,855) - the slightly closer match must not
+        // beat the far likelier word. Logarithmic and small, so a clearly closer match still
+        // wins ("wnat" stays "want", not the more common "what"). An
+        // exact tie keeps the candidate seen first: the typed first
+        // letter's own bucket comes before the slipped ones, and within a
+        // bucket the more frequent word (file order).
+        // And every edit beyond the first counts against it, whatever the
+        // word's length: the confidence spreads a second slip's cost over
+        // the whole word, so that a common word two cheap slips away kept
+        // beating the word one letter away ("Abbld": "bald" over "Abbild",
+        // "Momnte": "konnte" over "Momente").
+        float score = candidateConfidence +
+            kFrequencyWeight * std::log10(static_cast<float>((std::max)(1, _dictionary.FrequencyAt(index)))) -
+            kExtraEditCost * static_cast<float>(edits - 1);
+        if (!haveBest || score > bestScore)
+        {
+            haveBest = true;
+            bestScore = score;
+            best = index;
+            bestConfidence = candidateConfidence;
+            bestEdits = edits;
+        }
+    };
+
+    // Which words to measure against. Only words within kMaxLengthDelta of
+    // the typed word can pass the bars, and real typos overwhelmingly keep
+    // the first letter, so the list is bucketed by first letter and length
+    // (Dictionary::WordsBucket) and the typed letter's buckets are the main
+    // scan - O(a few buckets) per keystroke, not O(the whole list).
+    constexpr float kNoLimit = 1000.0f;
+    const size_t n = lower.size();
+    for (size_t len = n > kMaxLengthDelta ? n - kMaxLengthDelta : 0; len <= n + kMaxLengthDelta; ++len)
+    {
+        for (uint32_t index : _dictionary.WordsBucket(lower[0], len))
+            consider(index, kNoLimit);
+    }
+
+    // The slips a first letter does suffer put the word under another
+    // letter, so those are looked at too - the ones a slip reaches, not
+    // every letter: "lch" doesn't become "ich", a first letter that's simply
+    // wrong is no slip. A neighbouring key ("winnvoll" -> "sinnvoll"), or
+    // the first two letters swapped ("hte" -> "the"): then the rest of the
+    // word may have one cheap slip of its own ("winvoll") and no more - a
+    // word further away than that, under another letter, is guesswork. So
+    // its second letter is one of a few (the typed one, a key next to it,
+    // the third letter if the two were swapped, the first doubled), which is
+    // what keeps these scans small (Dictionary::WordsBucket by two letters).
+    // One letter too many in front ("xsinnvoll") or too few ("chnell" ->
+    // "schnell"): by direct lookup, since that letter could be any key.
+    const float firstSlipLimit = kFirstSubstituteAdjacentCost + kDoubledLetterCost;
+    std::wstring seconds(1, lower[1]);
+    for (wchar_t second : std::wstring(_keyboard.NeighborsOf(lower[1])) + lower[2])
+    {
+        if (seconds.find(second) == std::wstring::npos)
+            seconds += second;
+    }
+    const size_t minSlipLen = n > 1 ? n - 1 : 1;
+    auto scanPair = [&](wchar_t first, wchar_t second, float sourceLimit)
+    {
+        for (size_t len = minSlipLen; len <= n + 1; ++len)
+        {
+            for (uint32_t index : _dictionary.WordsBucket(first, second, len))
+                consider(index, sourceLimit);
+        }
+    };
+    std::wstring_view neighbors = _keyboard.NeighborsOf(lower[0]);
+    for (wchar_t neighbor : neighbors)
+    {
+        for (wchar_t second : seconds)
+            scanPair(neighbor, second, firstSlipLimit);
+        if (seconds.find(neighbor) == std::wstring::npos)
+            scanPair(neighbor, neighbor, firstSlipLimit);
+    }
+    if (neighbors.find(lower[1]) == std::wstring_view::npos)
+        scanPair(lower[1], lower[0], kFirstTransposeCost + kDoubledLetterCost);
+    int64_t shorter = _dictionary.Find(std::wstring_view(lower).substr(1));
+    if (shorter >= 0)
+        consider(static_cast<uint32_t>(shorter), kNoLimit);
+    std::wstring longer = L" " + lower;
+    for (wchar_t key : _keyboard.Keys())
+    {
+        longer[0] = key;
+        int64_t index = _dictionary.Find(longer);
+        if (index >= 0)
+            consider(static_cast<uint32_t>(index), kNoLimit);
+    }
+
+    if (!haveBest)
+        return std::nullopt;
+
+    // The dictionary's index is lowercase - restore real casing (e.g.
+    // German nouns like "Haus") for the actual suggestion text.
+    return Suggestion{ _dictionary.CanonicalCasingOf(std::wstring(_dictionary.WordAt(best))), bestConfidence, bestEdits };
+}

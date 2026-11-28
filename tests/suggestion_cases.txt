@@ -1,0 +1,666 @@
+# What happens when you type something and press Space - one case per line,
+# checked by prediction_tests.exe (run by scripts\build.ps1 after every
+# build) against the same SuggestionEngine the text service uses.
+#
+#   language | text before the caret | text after Space (the space itself left off) [| bar]
+#
+# language: en or de. The text is the whole field (so a word at its start
+# is a sentence start); "\n" is a line break. The optional bar column is
+# what the middle and right slots show, "middle / right", "-" for empty.
+# When you fix a bug or settle a behavior, add a line for it here.
+
+# --- Autocorrect -------------------------------------------------------
+en | 1 teh | 1 the
+en | 1 becuase | 1 because
+en | 1 wnat | 1 want
+en | 1 Teh | 1 The
+en | 1 xyzzy | 1 xyzzy
+# A confident correction beats a distant completion ("hospital").
+en | 1 hos | 1 how
+# Words shorter than 3 letters are never corrected, but still completed.
+en | 1 ot | 1 other
+
+# --- Completion ----------------------------------------------------------
+# Not a word yet: Space finishes it, to the most frequent completion
+# ("help" 666,286 over "hello" 405,534).
+en | 1 hel | 1 help
+# Two letters missing beat one wrong letter (was "wonders" while a
+# correction always won over a completion).
+en | 1 wonderf | 1 wonderful
+# One adjacent-key slip still beats five missing letters ("hospital").
+en | 1 hos | 1 how
+en | 1 th | 1 the
+# A same-length correction fixing one slip (neighbouring key, two letters
+# swapped) beats any completion, as on a phone:
+# "dor" was "dort".
+de/qwertz | 1 dor | 1 dir
+de/qwertz | 1 ihc | 1 ich
+# ... unless the correction is rarer than the completion: "nic" is "nice",
+# not "Inc" (it was, with the first two letters swapped, and "nice" typed
+# fast came out as "Inc e"); "Zei" is "Zeit", not "Zek".
+en | 1 nic | 1 nice
+de/qwertz | 1 Zei | 1 Zeit
+# Already a word: Space leaves it, the completion is only shown.
+en | 1 mark | 1 mark
+en | 1 did | 1 did | didn't / didier
+en | 1 it | 1 it | it's / it'll
+
+# --- Capitals typed on purpose -------------------------------------------
+# A capital right after a lowercase letter is deliberate: the list's
+# lowercase "iphone" doesn't undo it, and a sentence start doesn't make it
+# "IPhone". A slip of Shift is still fixed.
+en | 1 iPhone | 1 iPhone
+en | iPhone | iPhone
+de | 1 HAus | 1 Haus
+
+# All capitals stay all capitals: corrected in capitals, and a
+# right word isn't lowered.
+de | 1 JEZT | 1 JETZT
+de | 1 JETZT | 1 JETZT
+de | JETZT | JETZT
+de | 1 HÄUSR | 1 HÄUSER
+en | 1 TEH | 1 THE
+en | TEH | THE
+en | 1 THE | 1 THE
+en | 1 DONT | 1 DON'T
+de | 1 US | 1 US
+
+# --- Names ---------------------------------------------------------------
+# Rare as a plain word (corpus leak), so the name wins; "mark" (common) stays.
+en | 1 marc | 1 Marc
+en | 1 lucas | 1 Lucas
+en | 1 Lucas | 1 Lucas
+de | 1 lukas | 1 Lukas
+# "gehts" is a valid German word; it was once "corrected" to the name Greta.
+de | 1 gehts | 1 geht's
+
+# --- German nouns ----------------------------------------------------------
+de | 1 haus | 1 Haus
+de | 1 Haus | 1 Haus
+de | am 16. oktober | am 16. Oktober
+# Function words are stored lowercase; a capital typed by the user stays.
+de | 1 wie | 1 wie
+de | 1 Wie | 1 Wie
+
+# --- Contractions: written without the apostrophe ------------------------
+en | 1 im | 1 I'm
+en | 1 dont | 1 don't
+en | 1 youre | 1 you're
+en | 1 didn | 1 didn't
+en | 1 isn | 1 isn't
+en | 1 ain | 1 ain't
+# Would otherwise be "your" (one adjacent key away).
+en | 1 youd | 1 you'd
+en | 1 theres | 1 there's
+de | wie gehts | wie geht's
+de | 1 gibts | 1 gibt's
+# Real words, not contractions.
+en | 1 its | 1 its
+en | 1 lets | 1 lets
+en | 1 well | 1 well
+en | 1 were | 1 were
+en | 1 don | 1 don
+en | 1 haven | 1 haven
+
+# --- Contractions: typed correctly, left alone ---------------------------
+# These were once "corrected": didn't -> disney, it's -> Iris, we're -> weird.
+en | 1 didn't | 1 didn't
+en | 1 it's | 1 it's
+en | 1 we're | 1 we're
+en | 1 he'll | 1 he'll
+en | 1 let's | 1 let's
+en | 1 can't | 1 can't
+en | 1 would've | 1 would've
+en | 1 o'clock | 1 o'clock
+de | 1 geht's | 1 geht's
+de | 1 hab's | 1 hab's
+# Casing comes from the dictionary: "I" forms are stored capitalized.
+en | 1 i'm | 1 I'm
+en | 1 i'll | 1 I'll
+# Half-typed: Space finishes it.
+en | 1 didn' | 1 didn't
+# Only letters missing: the most frequent completion, not the closest
+# (was "we'd", one letter away).
+en | 1 we' | 1 we're
+
+# --- Typographic apostrophes (Word's smart quotes) -----------------------
+# While typing, Word with a German proofing language shows U+2018, then
+# U+2019 once the word is done. Both are part of the word, never a boundary
+# (that turned "didn't" into "didn'the").
+en | 1 didn‘t | 1 didn‘t
+en | 1 didn’t | 1 didn’t
+en | 1 it‘s | 1 it‘s
+de | 1 geht‘s | 1 geht‘s
+# Suggestions come back with the typographic apostrophe.
+en | 1 didn’ | 1 didn’t
+en | 1 i’m | 1 I’m
+
+# --- Quotes in front of a word ---------------------------------------------
+# An opening quote isn't part of the word, so the word is still corrected.
+en | 1 'teh | 1 'the
+en | 1 "teh | 1 "the
+en | 1 „teh | 1 „the
+de | 1 „haus | 1 „Haus
+
+# --- Sentence start ------------------------------------------------------
+en | hello | Hello
+en | teh | The
+en | yes. hello | yes. Hello
+en | yes! hello | yes! Hello
+en | why? hello | why? Hello
+en | yes.\nhello | yes.\nHello
+en | yes\nhello | yes\nHello
+en | "hello | "Hello
+en | he said "no." then | he said "no." Then
+de | ja. hallo | ja. Hallo
+de | „hallo | „Hallo
+# Not a sentence end: abbreviations, numbers, initials, ellipsis, no space.
+en | e.g. hello | e.g. hello
+en | 16. hello | 16. hello
+en | J. hello | J. hello
+en | hmm... hello | hmm... hello
+en | end.next | end.next
+en | yes, hello | yes, hello
+de | z.b. hallo | z.b. hallo
+de | z.B. hallo | z.B. hallo
+de | usw. hallo | usw. hallo
+de | 16. hallo | 16. hallo
+# Mid-sentence words keep their case.
+en | yes hello | yes hello
+# A capital typed at a sentence start is left as is.
+en | Hello | Hello
+
+# --- No word before the caret ----------------------------------------------
+en | yes. | yes.
+en | 1 | 1
+
+# Numbers get no popup at all (the bar column stays empty).
+en | 123 | 123 | - / -
+de | am 2026 | am 2026 | - / -
+de | 1 12 | 1 12 | - / -
+
+# --- Keyboard layout ---------------------------------------------------------
+# Typos are judged by which keys are physically adjacent on the keyboard in
+# use ("de/qwertz" = German keyboard; default US QWERTY). On QWERTZ, u-umlaut
+# sits next to p and z next to t and u.
+# ("fpt" on US QWERTY: "for" - an English leftover in the German list.)
+de/qwertz | 1 fpt | 1 für
+de/qwertz | 1 zuröxk | 1 zurück
+de/qwertz | 1 übet | 1 über
+de/qwertz | 1 jetut | 1 jetzt
+en/qwertz | 1 thw | 1 the
+
+# --- German: words that are a noun and something else -------------------------
+# Listed in both casings (resources/dictionaries/de_DE.txt), so neither is
+# forced on the other. These were all once capitalized by force.
+de | 1 lachen | 1 lachen
+de | 1 Lachen | 1 Lachen
+de | 1 liebe | 1 liebe
+de | 1 weiß | 1 weiß
+de | 1 früh | 1 früh
+de | 1 laut | 1 laut
+de | 1 sagen | 1 sagen
+# Only ever a noun: still capitalized.
+de | 1 zeit | 1 Zeit
+
+# --- German: inflected forms that were missing --------------------------------
+# Each was once "corrected" to a different word: Festung, Heute, bitte,
+# spring, Dieter, endgültig.
+de | 1 Fassung | 1 Fassung
+de | 1 Hefte | 1 Hefte
+de | 1 bunte | 1 bunte
+de | 1 sonnig | 1 sonnig
+de | 1 Dörfer | 1 Dörfer
+de | 1 endgültige | 1 endgültige
+
+# --- English: common misspellings stay correctable ----------------------------
+# The 60,000-word list comes from subtitles, which have these often enough to
+# make it in; tools/dictionaries/build_en_US.pl filters them out.
+en | 1 seperate | 1 separate
+en | 1 definately | 1 definitely
+en | 1 recieve | 1 receive
+en | 1 thier | 1 their
+en | 1 wierd | 1 weird
+en | 1 untill | 1 until
+# --- German: the same filter in build_de_DE.pl ---------------------------------
+de | 1 vieleicht | 1 vielleicht
+de | 1 eigendlich | 1 eigentlich
+de | 1 warscheinlich | 1 wahrscheinlich
+de | 1 addresse | 1 Adresse
+# Inflected forms that were missing (once "corrected": update, section,
+# pencil, refused, upstairs).
+en | 1 updated | 1 updated
+en | 1 sections | 1 sections
+en | 1 pencils | 1 pencils
+en | 1 revised | 1 revised
+en | 1 updates | 1 updates
+# Casing from real sentences: proper nouns, "I"; a word that's also a name
+# stays a word (was "Sunny").
+en | 1 monday | 1 Monday
+en | 1 english | 1 English
+en | 1 i | 1 I
+en | 1 sunny | 1 sunny
+en | 1 mark | 1 mark
+
+# --- Keyboard keys -----------------------------------------------------------
+# Added to both lists by hand: "Strg" was
+# "Steg", "Entf" "entfernt", "Esc" "Escher", "Ctrl" "Carl", "Backspace"
+# "Backstage".
+de | wieder Strg | wieder Strg
+de | 1 strg | 1 Strg
+de | füge Strg und Shift | füge Strg und Shift
+de | 1 Shift | 1 Shift
+de | 1 Entf | 1 Entf
+de | 1 Einfg | 1 Einfg
+de | 1 Esc | 1 Esc
+de | 1 AltGr | 1 AltGr
+de | 1 Tab | 1 Tab
+# "Vervollständigung" was missing from the German list.
+de | 1 Vervollständigung | 1 Vervollständigung
+de | 1 Autovervollständigung | 1 Autovervollständigung
+# So were office and app words: the list comes from film subtitles.
+de | 1 Beträgen | 1 Beträgen
+de | 1 Admins | 1 Admins
+de | 1 Ersteller | 1 Ersteller
+de | 1 ersteller | 1 Ersteller
+de | 1 Schaltfläche | 1 Schaltfläche
+de | 1 Fehlermeldungen | 1 Fehlermeldungen
+en | press Strg | press Strg
+en | 1 ctrl | 1 Ctrl
+en | 1 Esc | 1 Esc
+en | 1 Backspace | 1 Backspace
+en | 1 AltGr | 1 AltGr
+en | 1 Shift | 1 Shift
+
+# --- Capital umlauts ----------------------------------------------------------
+# towlower knows only A-Z here (casing.h): "Über" wasn't found under "über"
+# and became "Überraschung", "Öffnen" "Öffnende", "Ähnlich" "Ähnlichkeit".
+de | Über | Über
+de | Öffnen | Öffnen
+de | Ähnlich | Ähnlich
+de | 1 Übrigens | 1 Übrigens
+de | äpfel | Äpfel
+de | übung | Übung
+de | über | Über
+
+# --- Small and capitalized both listed: the noun after these (noun_markers) ----
+de | aus versehen | aus Versehen
+de | beim essen | beim Essen
+de | zum lachen | zum Lachen
+de | 1 versehen | 1 versehen
+de | 1 essen | 1 essen
+de | die lachen | die lachen
+de | im nächsten | im nächsten
+de | am besten | am besten
+en | im mark | im mark
+
+# --- A spoken 's, as a rule (German) -------------------------------------------
+# "wenns" was "webbs". Not for nouns, not for words that aren't verbs or listed.
+de | 1 wenns | 1 wenn's
+de | wenns | Wenn's
+de | 1 wenn's | 1 wenn's
+de | 1 kanns | 1 kann's
+de | 1 siehts | 1 sieht's
+de | 1 kommts | 1 kommt's
+de | 1 machts | 1 macht's
+de | 1 obs | 1 ob's
+de | 1 wies | 1 wies
+de | 1 WENNS | 1 WENN'S
+de | 1 Konzepts | 1 Konzepts
+de | 1 ders | 1 derselbe
+# Past forms too ("gabs" came out as "Gabe").
+de | 1 gabs | 1 gab's
+de | 1 gings | 1 ging's
+de | 1 kams | 1 kam's
+
+# --- German compounds: two nouns are a word, unless one slip from a real one ----
+de | 1 Gruppenchat | 1 Gruppenchat
+de | 1 gruppenchat | 1 Gruppenchat
+de | 1 Benutzerkonto | 1 Benutzerkonto
+de | 1 Bildschirmfoto | 1 Bildschirmfoto
+de | 1 Warenkorb | 1 Warenkorb
+de | 1 Dateiname | 1 Dateiname
+de | 1 Mauszeiger | 1 Mauszeiger
+de | 1 Stundenzettel | 1 Stundenzettel
+de | 1 Nutzungsbedingungen | 1 Nutzungsbedingungen
+de | 1 Ausgabenübersicht | 1 Ausgabenübersicht
+# Typos stay typos.
+de | 1 kopfscherzen | 1 Kopfschmerzen
+de | 1 überhaut | 1 überhaupt
+de | 1 krankeschwester | 1 Krankenschwester
+de | 1 Reihenfolgw | 1 Reihenfolge
+
+# --- Brands, apps and tech names keep their own spelling -------------------------
+de | 1 paypal | 1 PayPal
+de | 1 PayPal | 1 PayPal
+de | 1 github | 1 GitHub
+de | 1 GitHub | 1 GitHub
+de | github | GitHub
+de | 1 youtube | 1 YouTube
+de | 1 pdf | 1 PDF
+de | 1 iphone | 1 iPhone
+en | 1 paypal | 1 PayPal
+en | 1 github | 1 GitHub
+en | github | GitHub
+en | 1 whatsapp | 1 WhatsApp
+en | 1 javascript | 1 JavaScript
+en | 1 ebay | 1 eBay
+# In German these are only names; in English also plain words.
+de | 1 apple | 1 Apple
+de | 1 windows | 1 Windows
+de | 1 chrome | 1 Chrome
+de | 1 amazon | 1 Amazon
+en | 1 apple | 1 apple
+en | 1 windows | 1 windows
+# Participles the noun guess took for plurals on -ungen.
+de | 1 erzwungen | 1 erzwungen
+de | 1 Erzwungen | 1 Erzwungen
+de | 1 eingesprungen | 1 eingesprungen
+de | 1 geschwungen | 1 geschwungen
+de | 1 rechnungen | 1 Rechnungen
+
+# --- Regular German forms of words the list has: rules, not more words ----------
+de | 1 interagiere | 1 interagiere
+de | 1 interagierst | 1 interagierst
+de | 1 fusionierte | 1 fusionierte
+de | 1 Lotion | 1 Lotion
+de | 1 lotion | 1 Lotion
+de | 1 Lotionen | 1 Lotionen
+de | 1 populationen | 1 Populationen
+de | 1 Zentrums | 1 Zentrums
+de | 1 verlinke | 1 verlinke
+de | 1 login | 1 Login
+de | 1 Login | 1 Login
+# A slip to another word still wins; a form isn't a free pass for typos.
+de | 1 haben | 1 haben
+de | 1 kopfscherzen | 1 Kopfschmerzen
+
+# --- Rare words aren't typos: the counts tell them apart ------------------------
+# Real words the list lacks were turned into the nearest word it has
+# ("einträgt" into "Einträge").
+de | 1 einträgt | 1 einträgt
+de | 1 Kassel | 1 Kassel
+de | 1 abrufen | 1 abrufen
+de | 1 Verkürzung | 1 Verkürzung
+de | 1 Endungen | 1 Endungen
+de | 1 konvergiert | 1 konvergiert
+de | 1 Hauptort | 1 Hauptort
+# Another ending of the same word, even if the key is next to it.
+de | 1 modernem | 1 modernem
+de | 1 erfolgreichem | 1 erfolgreichem
+# With a noun ending it gets its capital, like a form or a compound.
+de | 1 verleihung | 1 Verleihung
+# Typos Wikipedia has too stay typos: the real word is far more common.
+de | 1 sien | 1 sein
+de | 1 weider | 1 wieder
+# A letter gone is a likely slip, even when a name is spelled that way.
+de | 1 schell | 1 schnell
+de | 1 sontag | 1 Sonntag
+de | 1 stelen | 1 stellen
+de | 1 moren | 1 morgen
+# The second completion is the right word (a click, or Ctrl tapped alone).
+de | 1 geburtst | 1 Geburtstag | Geburtstag / Geburtstagsparty
+en | 1 hel | 1 help | help / hello
+# English has the same counts.
+en | 1 imputation | 1 imputation
+en | 1 proscribe | 1 proscribe
+en | 1 embeds | 1 embeds
+en | 1 completions | 1 completions
+en | 1 teh | 1 the
+en | 1 wnat | 1 want
+
+# --- Misc ---
+de | beim klicken des punkts | beim klicken des Punkts
+de | ich nutze discord | ich nutze Discord
+de | ich nutze dicord | ich nutze Discord
+de | auf example | auf example
+
+# --- Swapped letters beat a word of the other language ---
+de | Hallo heir | Hallo hier
+de | ich bin heir | ich bin hier
+de | das war echt nice | das war echt nice
+de | das ist sit | das ist sit
+
+# --- A slip in the first letter ("winnvoll" stayed) ------------------------------
+# Autocorrect only looked at words with the typed first letter. Now also the
+# slips a first letter suffers: a neighbouring key, the first two letters
+# swapped, a letter too few or too many in front.
+de/qwertz | 1 winnvoll | 1 sinnvoll
+de/qwertz | winnvoll | Sinnvoll
+de/qwertz | 1 Winnvoll | 1 Sinnvoll
+de/qwertz | 1 jaus | 1 Haus
+en | 1 rhe | 1 the
+en | 1 snd | 1 and
+en/qwertz | 1 hte | 1 the
+de/qwertz | 1 chnell | 1 schnell
+de/qwertz | 1 xsinnvoll | 1 sinnvoll
+# Two slips, one of them the first letter.
+de/qwertz | 1 winvoll | 1 sinnvoll
+# One letter missing beats a commoner word two cheap slips away (was "Bald",
+# "Konnte": a second slip costs little confidence in a long word, so every
+# edit beyond the first counts against a candidate - kExtraEditCost).
+de/qwertz | 1 Abbld | 1 Abbild
+de/qwertz | 1 Momnte | 1 Momente
+# A first letter that's simply wrong, not a neighbour, is no slip: the word
+# that was meant can't be told.
+de/qwertz | 1 pinnvoll | 1 pinnvoll
+# Real words that are a first-letter slip from a commoner one stay.
+de/qwertz | 1 was | 1 was
+en | 1 sand | 1 sand
+# Rare real words the list lacks, a first-letter slip or two slips from a
+# common one, stay too (the counts: "Rare words aren't typos").
+de/qwertz | 1 Deiche | 1 Deiche
+de/qwertz | 1 Teuerung | 1 Teuerung
+de/qwertz | 1 Seesen | 1 Seesen
+de/qwertz | 1 Queren | 1 Queren
+de/qwertz | 1 hehr | 1 hehr
+
+# --- A digit ends the popup, as Esc does ---
+en | teh1 | teh1 | - / -
+de | 1 vieleicht2 | 1 vieleicht2 | - / -
+en | 1 3d | 1 3d | - / -
+en | 1 iphone15 | 1 iphone15 | - / -
+
+# --- From diagnostics files and the rules review ----------------------------
+# Capitals the lists don't know are an abbreviation, as on a phone: "MEZ"
+# was "MEG" (the name Meg), "VPS" was "GPS". One slip from a common word
+# still corrects ("JEZT"); longer words aren't abbreviations ("HÄUSR").
+de | 1 MEZ | 1 MEZ
+de | 1 VPS | 1 VPS
+de | 1 USA | 1 USA
+en | 1 VPS | 1 VPS
+# The spoken 's for every small word written small: "trags" was "trage".
+de/qwertz | 1 trags | 1 trag's
+de | 1 sinds | 1 sind's
+de | 1 weils | 1 weil's
+de | 1 mans | 1 man's
+de | 1 habs | 1 hab's
+de | 1 wirs | 1 wir's
+# Not for nouns, names, words of their own, articles.
+de | 1 autos | 1 Autos
+de | 1 apps | 1 Apps
+de | 1 ums | 1 ums
+de | 1 arthurs | 1 Arthurs | Arthurs / Arthur's
+# "dens" isn't "den's" (an article), and Wikipedia knows it as a word of its
+# own ("Bots" the same), so Space doesn't complete it either.
+de | 1 dens | 1 dens
+# Unfinished words: a list entry that is far more often the start of a longer
+# word ("is" 6,607 against "ist" 3,025,610) is finished by Space.
+de | das is | das ist
+de | das au | das auf
+de | 1 nich | 1 nicht
+de | 1 si | 1 Sie
+de | 1 Si | 1 Sie
+de | 1 wa | 1 was
+# ... but a real word stays, and so does every common English word.
+de | 1 wen | 1 wen
+de | 1 da | 1 da
+de | 1 ab | 1 ab
+de | 1 wies | 1 wies
+# "al" is an unfinished "als" (50 times as common), but "Al" typed with its
+# capital is the name the list has too.
+de | 1 al | 1 als
+de | 1 Al | 1 Al
+de | 1 the | 1 the
+de | 1 you | 1 you
+de | 1 nice | 1 nice
+de | 1 cool | 1 cool
+de | 1 sorry | 1 sorry
+# "no", "go", "like" typed small are the English words, not the German
+# list's rare capitalized "No", "Go", "Like" (English has them 1,000 times
+# as often).
+de | 1 no | 1 no
+de | 1 like | 1 like
+de | 1 want | 1 want
+de | 1 do | 1 do
+de | 1 we | 1 we
+de | 1 go | 1 go
+de | 1 Mac | 1 Mac
+de | 1 URL | 1 URL
+# An English word that is rather the start of a far commoner German one.
+de | 1 wi | 1 wir
+de | 1 kei | 1 keine
+de | 1 od | 1 oder
+# Part of an address or path: left alone, whatever it looks like.
+de | auf example.de | auf example.de
+de | auf example.sho | auf example.sho
+de | in src/tip | in src/tip
+en | at name@host.co | at name@host.co
+de | 1 de | 1 de
+# The right slot shows the best other candidate whatever wins the middle.
+de/qwertz | 1 dor | 1 dir | dir / dort
+de | 1 haus | 1 Haus | Haus / Hause
+de | 1 das | 1 das | dass / dasselbe
+
+# --- From diagnostics files ---------------------------------------------------
+# The spoken 's only where it fits the word: a word that ends in
+# s and is a word already gets none, and neither does a capital typed in the
+# middle of a sentence - a noun or a name ("Bots" was "Bot's", Esc).
+de | 1 Autos | 1 Autos
+de | 1 alles | 1 alles
+de | 1 Haus | 1 Haus
+de | 1 Bots | 1 Bots
+de | Wenns | Wenn's
+# An adjective's -es is no spoken 's ("grosse's" was offered).
+de | 1 grosses | 1 grosses
+de | 1 bewegtes | 1 bewegtes
+# A t missing after an e is the du form: "solltes" is "solltest".
+de | 1 solltes | 1 solltest
+de | 1 hattes | 1 hattest
+# A name keeps its s ("Peters" is German too), "Peter's" is offered.
+de | 1 Peters | 1 Peters | Peters / Peter's
+de | 1 peters | 1 Peters | Peters / Peter's
+de | 1 Annas | 1 Annas | Annas / Anna's
+de | 1 Peter's | 1 Peter's
+# Capitals: abbreviations the counts know stay, also one slip from a common
+# word ("AGB" was "GAB"); an abbreviation's plural too ("TTLs" was "Tals").
+de | 1 AGB | 1 AGB
+de | 1 IBAN | 1 IBAN
+de | 1 GEO | 1 GEO
+de | 1 MZE | 1 MZE
+de | 1 WASD | 1 WASD
+de | 1 TTL | 1 TTL
+de | 1 TTLs | 1 TTLs
+de | 1 DSGVO | 1 DSGVO
+en | 1 APIs | 1 APIs
+# Shift held too long on a word the lists don't know: only the capital is
+# fixed ("INtune" was "Intime"); one slip from a common word is still fixed.
+de | 1 INtune | 1 Intune
+de | 1 NIhct | 1 Nicht
+de | 1 INternet | 1 Internet
+# English words in German text, and English stems with German endings, are
+# not typos: the English counts know them well enough against the correction.
+# Not "Footer": one likely slip from the real "Folter", and English has it
+# only 1 in 16 as often as German has "Folter" - as close as "sontag"
+# (English, a name) and "Sonntag". Two undos teach it (LearnedWords).
+de | 1 Footer | 1 Folter
+de | 1 Terraria | 1 Terraria
+de | 1 Socials | 1 Socials
+de | 1 nested | 1 nested
+de | 1 cmd | 1 cmd
+de | 1 switchen | 1 switchen
+de | 1 sliden | 1 sliden
+de | 1 cachen | 1 cachen
+# Left: "branden" is also the start of "Brandenburg", and against a
+# completion only the word's own English count counts (a stem would make
+# "richt" German "rich-t" instead of "richtig").
+de | 1 branden | 1 Brandenburg
+de | 1 gemerged | 1 gemerged
+de | 1 scanst | 1 scanst
+de | 1 ungelistet | 1 ungelistet
+# ... while German typos stay fixed.
+de/qwertz | 1 hanen | 1 haben
+de/qwertz | 1 nciht | 1 nicht
+de/qwertz | 1 vergleihc | 1 Vergleich
+# Two changes to a word hardly anyone writes: a word of its own.
+de | 1 turso | 1 turso
+de | 1 swipey | 1 swipey
+de | 1 teamviewe | 1 teamviewe
+de | 1 Weidermann | 1 Weidermann
+# ... two changes to a common word are still fixed.
+de/qwertz | 1 gertrnnt | 1 getrennt
+de/qwertz | 1 lansma | 1 langsam
+de/qwertz | 1 Accoutns | 1 Account
+# Short starts: Space completes them only to a word common enough for so
+# few letters ("bl" was "Bleiben", "zb" "zbigniew", "vl" "Vladimir", "meie"
+# "Meier"); z.B. typed without periods is an abbreviation.
+de | 1 bl | 1 bl
+de | 1 zb | 1 zb
+de | 1 vl | 1 vl
+de/qwertz | 1 meie | 1 meine
+de | 1 Limi | 1 Limi
+de | 1 Jed | 1 Jeder
+# Rare correct words: a verb's -e form ("Zocke" isn't "Zicke"), a compound
+# with a verb's stem in front ("Ladekreis" isn't "Landkreis").
+de/qwertz | 1 Zocke | 1 Zocke
+de | 1 Ladekreis | 1 Ladekreis
+de | 1 Ladekreise | 1 Ladekreise
+# ... but a participle is no verb's stem: "geborgenen" isn't "Gebor-genen".
+de | 1 geborgenen | 1 geborgenen
+# "ie" for "i" is the commonest German misspelling: "Wiederruf" is
+# "Widerruf", not "Wiederum".
+de/qwertz | 1 Wiederruf | 1 Widerruf
+de/qwertz | 1 wiederrufen | 1 widerrufen
+
+# --- Regressions from real typing logs ------------------------------------
+# A stem on -e that also takes -r is a declined word, not "selbe's".
+de/qwertz | 1 selbes | 1 selber
+# Swapped letters twice in a long word typed small are a slip.
+de/qwertz | 1 screenshtos | 1 Screenshot
+de/qwertz | 1 stichpuntken | 1 Stichpunkte
+# ... the short ones stay words of their own.
+de/qwertz | 1 turso | 1 turso
+de/qwertz | 1 swipey | 1 swipey
+de/qwertz | 1 teamviewe | 1 teamviewe
+# An abbreviation with two letters swapped.
+de/qwertz | 1 bwz | 1 bzw
+de/qwertz | Bwz | Bzw
+# An acronym's plural is as typed.
+de/qwertz | 1 PCs | 1 PCs
+# Tech words no list has.
+de/qwertz | 1 dll | 1 dll
+de/qwertz | 1 vpn | 1 vpn
+
+# --- More cases from real typing logs -------------------------------------
+# Two completions about as common: the one adding fewer letters.
+de/qwertz | 1 vie | 1 viel
+de/qwertz | 1 riesi | 1 riesig
+# ... not when the shorter one is much rarer.
+de/qwertz | 1 vielle | 1 vielleicht
+# Caps Lock on, Shift for the first letter.
+de/qwertz | 1 vLT | 1 Vlt
+de/qwertz | 1 hALLO | 1 Hallo
+en/qwerty | 1 tHE | 1 The
+# ... not a word known in that casing, nor one no list knows.
+en/qwerty | 1 iOS | 1 iOS
+de/qwertz | 1 xYZQ | 1 xYZQ
+# A letter left out mid-word beats a neighbouring-key slip to a rarer word.
+de/qwertz | 1 wrden | 1 werden
+de/qwertz | 1 macen | 1 machen
+de/qwertz | 1 auh | 1 auch
+# Caps Lock's pattern on a word the list doesn't know: left as typed.
+en/qwerty | 1 vLT | 1 vLT
+# Two changes don't get the cheaper missing letter.
+de/qwertz | 1 weitergef | 1 weitergeführt
+# The shorter completion only when the longer goes on from it.
+de/qwertz | 1 mand | 1 Mandanten

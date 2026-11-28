@@ -1,0 +1,326 @@
+#pragma once
+
+#include "autocorrect.h"
+#include "contraction_map.h"
+#include "dictionary.h"
+#include "learned_words.h"
+#include "predictor.h"
+#include "word_counts.h"
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_set>
+#include <vector>
+
+// What the candidate bar shows for the word right before the caret, and
+// what Space does with it.
+struct Suggestions
+{
+    // Where the current word starts in the text passed to Suggest, and the
+    // word exactly as typed. word is empty when the caret isn't right after
+    // a word - nothing to suggest.
+    size_t wordStart = 0;
+    std::wstring word;
+
+    // middle is what Space inserts when middleIsActive (shown highlighted);
+    // otherwise it's a passive, click-only suggestion like right.
+    std::wstring middle;
+    bool middleIsActive = false;
+    std::wstring right;
+
+    // Whether keeping the word as typed instead - a click on it, or Backspace
+    // right after Space applied the middle - teaches it (LearnedWords): Space
+    // would change it, and not just to a sentence-start capital.
+    bool learnIfKept = false;
+
+    // Whether the middle only adds letters at the end, so it's a completion:
+    // punctuation applies one only if CompletesOnPunctuation says so.
+    bool middleOnlyAddsLetters = false;
+};
+
+// Every decision the text service makes about a typed word - contractions,
+// name/noun casing, autocorrect, completion, sentence-start capitals,
+// typographic apostrophes - for one language, with no Windows/TSF
+// dependency, so tests/ can check it directly instead of through real
+// keystrokes. src/tip/text_service.cpp owns one per language and only does
+// the TSF part: reading the text before the caret, the popup, and replacing
+// the word.
+class SuggestionEngine
+{
+public:
+    SuggestionEngine();
+    // The autocorrectors keep references into this object's own
+    // dictionaries, so it can't be copied or moved.
+    SuggestionEngine(const SuggestionEngine &) = delete;
+    SuggestionEngine &operator=(const SuggestionEngine &) = delete;
+
+    // Loads <directory><language>.txt, <language>_names.txt,
+    // <language>_contractions.txt and <language>_abbreviations.txt (language
+    // e.g. L"en_US"). Returns false if
+    // any of them couldn't be loaded; the others are still used. Also what
+    // only some languages have, <language>_counts.bin among them.
+    bool Load(const std::wstring &directory, const std::wstring &language);
+
+    // textBeforeCaret: the text right before the caret (the text service
+    // passes up to 64 characters). atDocumentStart: whether that reaches
+    // back to the very start of the document, so "nothing before the word"
+    // means the start of the field rather than the edge of the window.
+    Suggestions Suggest(std::wstring_view textBeforeCaret, bool atDocumentStart) const;
+
+    // The physical keyboard typos are judged against (default US QWERTY) -
+    // the text service passes the active Windows layout.
+    void SetKeyboardLayout(const KeyboardLayout &keyboard);
+
+    // The words the user taught (see LearnedWords), shared by both
+    // languages; this language counts the ones it doesn't know already
+    // (also in another casing, or as a contraction: "haus" for "Haus", "im"
+    // for "I'm"), once they were kept LearnedWords::kTimesToLearn times -
+    // once may have been about that one place. Learned words are left
+    // alone, completed and corrected to like any other word. Call again
+    // whenever they change.
+    void SetLearnedWords(const LearnedWords &learned);
+
+    // The other language's word list: a word it has at least minFrequency
+    // times is left as typed here too - "nice" in a German sentence isn't
+    // "corrected" to "Nico". nullptr turns it off. The list must outlive this engine.
+    // Set for German only: German text borrows English words all the time,
+    // English text hardly any German ones - and there German words are
+    // mostly typos ("habe" for "have", "offen" for "often": English typos
+    // fixed would drop 97.8% -> 95.8%). Measured: German typos fixed
+    // 10,686 -> 10,682, false corrections in German text 147 -> 128.
+    void SetOtherLanguage(const Dictionary *other, int minFrequency = kOtherLanguageMinFrequency);
+    static constexpr int kOtherLanguageMinFrequency = 1000;
+
+    // Whether typing this word and leaving it as it is counts toward
+    // learning it from use (the text service learns it after
+    // kTimesTypedToLearn), and whether a click on it teaches it even with no
+    // correction on offer: letters only, at least 3 of them, and neither
+    // the word list, the names nor the learned words know it in any casing.
+    bool IsUnknownWord(const std::wstring &word) const;
+    static constexpr int kTimesTypedToLearn = 3;
+
+    // The punctuation that applies a correction right after a word, as
+    // Space does (AppliesOnPunctuation). The period too; common
+    // abbreviations are protected by the abbreviation lists, and one the
+    // lists don't know ("Ziff.") is kept for good with one Backspace (it's
+    // learned).
+    // Also what closes something: ")" and quotes, the typographic ones too.
+    // Not "/" "-" "_" "@" or "'": those stand inside paths, addresses and
+    // words ("src/tip", "E-Mail", "didn't"), where nothing has ended.
+    static constexpr bool IsCorrectingPunctuation(wchar_t c)
+    {
+        return c == L'.' || c == L',' || c == L'!' || c == L'?' || c == L';' || c == L':' || c == L')' || IsQuote(c);
+    }
+
+    // Whether such a mark completes a word too, as Space does: "hel," ->
+    // "help,". Not the period
+    // and the colon: they follow abbreviations the lists may lack, "Dipl."
+    // and "Bsp:" aren't "Diplom." and "Beispiel:".
+    static constexpr bool CompletesOnPunctuation(wchar_t c)
+    {
+        return IsCorrectingPunctuation(c) && c != L'.' && c != L':';
+    }
+
+    // Whether typing this mark right after the word applies the middle.
+    static bool AppliesOnPunctuation(const Suggestions &s, wchar_t mark)
+    {
+        return s.middleIsActive && IsCorrectingPunctuation(mark) &&
+            (!s.middleOnlyAddsLetters || CompletesOnPunctuation(mark));
+    }
+
+    // Whether such a mark, typed right after the space of a correction,
+    // takes that space's place ("the " + "," -> "the,"). Not a quote: after
+    // a space it opens something ('the "house"').
+    static constexpr bool ReplacesSpaceAfterCorrection(wchar_t c)
+    {
+        return IsCorrectingPunctuation(c) && !IsQuote(c);
+    }
+
+    // A double quote that can close something: straight, the German closing
+    // one, the English one, and guillemets.
+    static constexpr bool IsQuote(wchar_t c)
+    {
+        return c == L'"' || c == 0x201C || c == 0x201D || c == 0x00AB || c == 0x00BB;
+    }
+
+    const Predictor &GetPredictor() const { return _predictor; }
+    const Autocorrector &GetAutocorrector() const { return _autocorrector; }
+    const ContractionMap &GetContractions() const { return _contractions; }
+    const Dictionary &GetLearnedWords() const { return _learned; }
+    const WordCounts &GetCounts() const { return *_counts; }
+
+private:
+    std::optional<std::wstring> SuggestCapitalization(const std::wstring &word) const;
+    std::optional<Autocorrector::Suggestion> SuggestCorrection(const std::wstring &word) const;
+    std::vector<Candidate> SuggestCompletions(const std::wstring &word) const;
+    void PreferShorterCompletion(std::vector<Candidate> &completions) const;
+    int FrequencyOf(const std::wstring &lowerWord) const;
+    bool LoadAbbreviations(const std::wstring &path);
+    bool LoadWordSet(const std::wstring &path, std::unordered_set<std::wstring> &words);
+    // Whether a spoken 's can hang on this word: "wenn's", "macht's",
+    // "trag's", "weil's" - a small common word written small (so not a
+    // noun), not one before nouns ("hinters" has no apostrophe), not an
+    // article ("-der" in the stems file: "ders" is a typo).
+    bool TakesSpokenS(const std::wstring &lowerStem) const;
+    static constexpr int kSpokenSMinFrequency = 300;
+    static constexpr size_t kSpokenSMinStemLength = 3;
+    static constexpr float kSpokenSAdjectiveCount = 100.0f;
+    // The most frequent longer list entry starting with this word, 0 if
+    // none - how much a word typed so far looks like the start of another.
+    int BestCompletionFrequency(const std::wstring &lowerWord) const;
+    // A list entry of 2-4 letters that is far more often the start of a
+    // longer word than a word of its own ("is" for "ist", "au" for "auf",
+    // "nich" for "nicht"): Space finishes it, as if it weren't a word.
+    bool IsUnfinishedWord(const std::wstring &lowerWord, const std::wstring &word) const;
+    static constexpr int kUnfinishedRatioShort = 50;  // 2-3 letters
+    static constexpr int kUnfinishedRatioFour = 300;  // 4 letters ("wies" stays)
+    // A word the other language uses this often ("is", "we", "do") must
+    // also be common here, and the ratio higher, before it counts as
+    // unfinished: "is" (6,607 in German) passes, "we" and "do" don't.
+    static constexpr int kUnfinishedOtherLanguageFrequency = 100000;
+    static constexpr int kUnfinishedMinOwnFrequency = 1000;
+    // Whether a word of the other language is rather the start of a far
+    // commoner word of this one ("wi" is "wir", not English).
+    bool IsStartOfFarCommonerWord(const std::wstring &lowerWord, int otherFrequency) const;
+    // All capitals, 2 to this many letters, in no list: an abbreviation
+    // ("MEZ", "VPS"), left alone unless one slip from a common word ("JEZT").
+    static constexpr size_t kCapsAbbreviationMaxLength = 4;
+    // Capitals the counts have at least this often are an abbreviation of
+    // any length, even one slip from a common word ("AGB" isn't "GAB",
+    // "DSGVO" stays). A shouted typo is hardly ever in them ("DRI": 91).
+    static constexpr float kCapsKnownCount = 300.0f;
+    static constexpr float kCapsKnownRatio = 0.0005f;
+    // Whether a correction counts as one slip from a common word, which
+    // capitals the counts don't know still get.
+    bool IsSlipFromCommonWord(const Autocorrector::Suggestion &correction) const;
+
+    // A word of the other language, or one of its stems with this
+    // language's ending ("switchen", "gescannt", "gemerged"), that the other
+    // language's counts know well enough against the correction (German
+    // only: needs SetOtherLanguage and en_US_counts.bin).
+    bool IsOtherLanguageWord(const std::wstring &lowerWord, const Autocorrector::Suggestion &correction) const;
+    // The best count the other language has for a stem of the word.
+    float OtherLanguageEvidence(const std::wstring &lowerWord) const;
+    static constexpr size_t kOtherStemMinLength = 4;
+    // Against the correction's count here: a likely slip needs this share
+    // ("nested" 4,467 against "Nester" 4,096; "Footer" 395 against "Folter"
+    // 6,317 isn't enough - neither is "sontag" against "Sonntag"), any other
+    // single change far less, two or more changes a sliver ("cmd" against
+    // "come", but not "fpt" against "für").
+    static constexpr float kOtherRatioForSlip = 1.0f;
+    static constexpr float kOtherRatioForChange = 0.002f;
+    static constexpr float kOtherMinCountForTwoChanges = 50.0f;
+    static constexpr float kOtherRatioForTwoChanges = 0.001f;
+    // A stem's count counts this much less than the word's own: "slide"
+    // for "sliden" against "soliden" passes, "tang" for "tangen" against
+    // "tanzen" doesn't.
+    static constexpr float kOtherStemFactor = 5.0f;
+    static constexpr float kOtherRatioForCompletion = 0.3f;
+
+    // Two or more changes to reach a correction the counts hardly know
+    // ("teamviewe" -> "Teamgeist", "turso" -> "turek"): more likely a word
+    // of its own than two slips toward a rare one.
+    static constexpr float kTwoChangesMinCount = 1000.0f;
+    // A word of the other language's list that the counts call a word
+    // ("Bots") is finished unless only this many letters are missing
+    // ("Profess" is still "Professor", "Bots" isn't "Botschaft").
+    static constexpr size_t kRareWordMaxMissing = 2;
+    static constexpr int kTwoChangesMinFrequency = 1000;
+    // ... unless the typed word is this long and the correction this sure.
+    static constexpr size_t kSureSlipMinLength = 9;
+    static constexpr float kSureSlipMinConfidence = 0.84f;
+
+    // How common a completion has to be for Space to apply it, by how many
+    // letters were typed: the shorter the start, the more words it could
+    // be, so only a very common one is a safe guess ("bl" isn't "bleiben",
+    // "zb" isn't "zbigniew", "meie" isn't "Meier"). 5 letters and more: any.
+    static int CompletionMinFrequency(size_t typedLength);
+    // A correction this many times as common as a completion of the same
+    // start wins over it, whatever the scores say ("meie": "meine", not "Meier").
+    // Only against a rare completion: "mitt" still becomes "mitten", not
+    // "mit".
+    static constexpr int kCorrectionOverGuessRatio = 100;
+    static constexpr int kGuessMaxFrequency = 1000;
+    // ... and a short start: from 5 letters on the completion is specific
+    // enough ("Gutacht" is "Gutachten", not "gemacht").
+    static constexpr size_t kGuessMaxTypedLength = 4;
+
+    // A name the lists know ("Peter": the names list, or capitalized only
+    // in both languages' lists).
+    bool IsName(const std::wstring &lowerWord) const;
+
+    // A word of the other language that this one has only capitalized, far
+    // more rarely ("No" 3,720 here, "no" 4.4 million in English): typed
+    // small it's that word, not this one's capital.
+    static constexpr int kOtherLanguageCasingRatio = 1000;
+    // Whether the counts have this word at least ratio times as often as the
+    // other one.
+    bool OccursAsOften(const std::wstring &lowerWord, const std::wstring &lowerOther, float ratio) const;
+    // Whether a word the list lacks is meant rather than this correction of
+    // it: a real word's count against how easily a typo makes it.
+    bool IsRareWord(const std::wstring &lowerWord, const Autocorrector::Suggestion &correction) const;
+    // Whether a word of the other language is rather two swapped letters of
+    // a far commoner word of this one.
+    bool IsSwapOfFarCommonerWord(const std::wstring &lowerWord) const;
+    static constexpr int kSwapFrequencyRatio = 30;
+    static constexpr size_t kMinCountedLength = 4;
+    static constexpr float kCountRatioForSlip = 0.1f;
+    static constexpr float kCountRatioForChange = 0.002f;
+    // Two edits or more away from the correction: any word the counts know
+    // at all is meant.
+    static constexpr float kCountRatioForTwoChanges = 0.0f;
+    static constexpr float kCountRatioForCompletion = 0.3f;
+    // Two completions about as common: the one adding fewer letters comes
+    // first ("vie" -> "viel", not "vielleicht"; SuggestCompletions).
+    static constexpr float kShorterCompletionRatio = 0.6f;
+    // "vLT", "hALLO": Caps Lock on, Shift for the first letter (Suggest).
+    static constexpr size_t kCapsLockSlipMinLength = 3;
+    // Two nouns: "Gruppenchat", "Benutzerkonto" (see Suggest).
+    bool IsCompound(const std::wstring &lowerWord) const;
+    static constexpr int kCompoundMinFrequency = 50;
+    static constexpr float kCompoundMaxSlip = 1.01f;
+    // A regular form of a word the list has (German, see Suggest). stem: how
+    // much of the word is shared with its other forms, 0 if it isn't one;
+    // certain: regular for sure, so not even a slip to another word beats it.
+    struct WordForm
+    {
+        size_t stem = 0;
+        bool noun = false;
+        bool certain = false;
+    };
+    WordForm FormOf(const std::wstring &lowerWord) const;
+    static constexpr int kFormMinFrequency = 10;
+    static constexpr int kRegularVerbMinFrequency = 10;
+    static constexpr int kShortVerbMinFrequency = 100;
+    static constexpr int kGenitiveMinFrequency = 20;
+
+    Predictor _predictor;
+    Autocorrector _autocorrector; // wraps _predictor's dictionary; must be declared after it
+    Dictionary _names;
+    Autocorrector _nameCorrector; // wraps _names; must be declared after it
+    ContractionMap _contractions;
+    Dictionary _learned;
+    Autocorrector _learnedCorrector; // wraps _learned; must be declared after it
+    // Common abbreviations, lowercase, without the period - left as typed.
+    std::unordered_set<std::wstring> _abbreviations;
+    // <language>_noun_markers.txt, see Suggest.
+    std::unordered_set<std::wstring> _nounMarkers;
+    // <language>_s_stems.txt, see TakesSpokenS.
+    std::unordered_set<std::wstring> _spokenSStems;
+    bool _buildsCompounds = false;
+    // Optional, see WordCounts; shared with every engine of the process that
+    // loads the same file (WordCounts::Shared).
+    std::shared_ptr<const WordCounts> _counts;
+    // The other language's counts (German: English), see IsOtherLanguageWord.
+    std::shared_ptr<const WordCounts> _otherCounts;
+    const Dictionary *_otherLanguage = nullptr;
+    int _otherLanguageMinFrequency = kOtherLanguageMinFrequency;
+};
+
+// Where the word right before the end of text starts: letters and digits,
+// plus apostrophes (plain or typographic) that follow one ("don't", "didn'"
+// while still typing). An apostrophe in front of a word is an opening quote
+// ('hello), not part of it. Returns text.size() if there's no word.
+size_t FindWordStart(std::wstring_view text);

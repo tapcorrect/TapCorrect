@@ -1,0 +1,37 @@
+#pragma once
+
+// Centralized display strings. The product is "TapCorrect" (the market
+// name); "PredictiveInput" stays the internal codename - file names, the
+// data folder, registry keys, window classes - so an update keeps
+// everything a user has.
+// Change these constants to rebrand without touching registration or UI code.
+namespace Product
+{
+    constexpr wchar_t kInternalName[] = L"PredictiveInput";
+    constexpr wchar_t kDisplayName[] = L"TapCorrect";
+
+    // TSF language profile description. The profile is registered under the
+    // speech category, which Windows doesn't list in the Win+Space keyboard
+    // switcher (see src/tip/registration.cpp), so this shouldn't normally
+    // be visible anywhere - if it ever shows up in that list, something
+    // about the registration regressed.
+    constexpr wchar_t kProfileName[] = L"TapCorrect";
+
+    // The tray app's never-shown window (the installer closes the tray
+    // through it - packaging/PredictiveInput.iss).
+    constexpr wchar_t kTrayWindowClass[] = L"PredictiveInputTrayWindow";
+
+    // What a business licence costs and where to buy it (tray/business.h).
+    constexpr wchar_t kBusinessLicenceUrl[] = L"https://tapcorrect.com/business";
+
+    // Where installed copies look for an update (tray/updater.h). The
+    // diagnostics build (common/diagnostics.h) has a manifest of its own, so
+    // it's only ever updated to another diagnostics build.
+#ifdef PI_DIAGNOSTICS
+    constexpr wchar_t kUpdateManifestUrl[] =
+        L"https://raw.githubusercontent.com/FlashJukeMain/PredictiveInput-Releases/main/update-diagnostics.txt";
+#else
+    constexpr wchar_t kUpdateManifestUrl[] =
+        L"https://raw.githubusercontent.com/FlashJukeMain/PredictiveInput-Releases/main/update.txt";
+#endif
+}

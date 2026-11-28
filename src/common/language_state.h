@@ -1,0 +1,102 @@
+#pragma once
+
+// Cross-process language selection, shared between PredictiveInputTray.exe
+// (the only writer - owns the shared-memory section for its whole
+// lifetime) and every PredictiveInputTIP.dll instance (readers - one per
+// host process with a focused text field; there can be many at once).
+//
+// Deliberately NOT tied to which TSF language profile/keyboard layout is
+// active (Win+Space): the language is an independent choice
+// controlled from a tray icon, since someone bilingual doesn't
+// necessarily switch OS keyboard layout when switching which language
+// they're typing in.
+namespace LanguageState
+{
+    enum class Language : long
+    {
+        English = 0,
+        German = 1,
+    };
+
+    // The currently selected language. Cheap: a shared-memory read when
+    // the tray app is running (the common case), a registry read as a
+    // fallback if it isn't (e.g. not started yet). Defaults to English if
+    // neither is available (first run, nothing configured yet).
+    Language Read();
+
+    // Tray-app-only: persists (registry, for next launch) and publishes
+    // (shared memory, for every already-running TIP instance to pick up
+    // immediately) a language change. Creates the shared-memory section on
+    // first call and keeps it open for the rest of the process's lifetime.
+    void Write(Language language);
+
+    // "Start with Windows" toggle (HKCU Run key), tray-app-only.
+    bool IsAutoStartEnabled();
+    void SetAutoStartEnabled(bool enabled);
+
+    // True only when the tray app is currently running AND its "Enabled"
+    // setting is on AND this process isn't on the user's exclusion list
+    // (see app_exclusions.h). Deliberately has NO registry fallback (unlike
+    // Read()): if the tray isn't running, this is always false, and the TIP
+    // treats that as "act as if not installed" - no popup, no key
+    // interception.
+    bool IsActive();
+
+    // Tray-app-only: tells every TIP instance that the exclusion list
+    // changed, so each re-checks its own process on its next IsActive().
+    // Called by AppExclusions::Publish, after it published the new list.
+    void PublishExclusionsChanged();
+
+    // A number that changes whenever the learned-words file changed
+    // (learned_words_file.h) - the text service re-reads the file only
+    // then. The tray watches the file (it sees the real one; a packaged app
+    // like Notepad might not) and calls
+    // PublishLearnedWordsChanged. 0 if the tray isn't running.
+    long LearnedWordsVersion();
+    void PublishLearnedWordsChanged();
+
+    // The persisted enabled/disabled setting (registry, survives tray
+    // restarts). Tray-app-only, used to initialize the menu checkbox.
+    // Defaults to true (enabled) on first run.
+    bool IsEnabledSetting();
+
+    // Tray-app-only: persists and publishes the enabled/disabled setting,
+    // same pattern as Write(). Reuses the same shared-memory section.
+    void WriteEnabled(bool enabled);
+
+    // Whether the candidate popup should actually be drawn. Distinct from
+    // IsActive(): a user can want the correction/completion FUNCTIONALITY
+    // (Space still inserts whatever the engine picked) without the
+    // visual bar ever appearing. Same shared-memory + registry-fallback
+    // pattern as Read() (not IsActive() - there's no "act as if not
+    // installed" requirement here, just a display preference), so it keeps
+    // working with whatever was last set even before the tray app starts.
+    // Defaults to true (visible) on first run.
+    bool IsPopupVisible();
+    bool IsShowPopupSetting();
+    void WriteShowPopup(bool visible);
+
+    // The suggestion bar's highlight color (index into
+    // HighlightColors::kPresets, soft or strong). Same pattern as
+    // IsPopupVisible: shared memory, registry fallback; default White, soft.
+    struct Highlight
+    {
+        int color = 0;
+        bool strong = false;
+    };
+    Highlight ReadHighlight();
+    Highlight HighlightSetting();
+    void WriteHighlight(const Highlight &highlight);
+
+    // Whether the text service records what it did to the local diagnostics
+    // file (common/diagnostics.h). Shared memory only, no registry fallback:
+    // nothing is recorded without the tray running - only it creates the
+    // file. False too under a tray built before the field existed.
+    bool IsDiagnosticsOn();
+    bool IsDiagnosticsSetting();
+    // Tray-app-only: publishes the setting (persisted by Diagnostics::SetEnabled).
+    void WriteDiagnostics(bool on);
+    // Tray-app-only, the build without diagnostics: publishes -1, so a test
+    // (scripts\e2e_typing.ps1) can tell "not in this build" from "off".
+    void MarkDiagnosticsUnavailable();
+}
