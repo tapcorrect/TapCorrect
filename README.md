@@ -1,6 +1,9 @@
 # TapCorrect
 
-Phone-style autocorrect and word suggestions for every Windows app.
+**You know it from your phone. Now on your PC.**
+
+A typo, Space, fixed. Nothing to get used to: no add-in, no extra window,
+right in the text field of every Windows app. You just type more relaxed.
 
 TapCorrect fixes typos as you type, the way a phone keyboard does: type
 `teh` and press Space, and it becomes `the`; press Backspace right after,
@@ -114,6 +117,10 @@ thing. Code contributions need a short contributor agreement; see
 ---
 
 ## Deutsch
+
+**Kennst du vom Handy. Jetzt am PC.** Vertippt, Leertaste, passt. Kein
+Umgewöhnen, kein Add-in, kein extra Fenster: Du schreibst einfach
+entspannter, in jeder Windows-App.
 
 TapCorrect korrigiert Tippfehler in jeder Windows-App so, wie es eine
 Handy-Tastatur tut: `haus` und Leertaste wird `Haus`, `nciht` wird `nicht`,
