@@ -112,7 +112,8 @@ so Windows stops warning about the installer, and towards new features.
 
 Bug reports with the word you typed and what you got are the most useful
 thing. Code contributions need a short contributor agreement; see
-[CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING.md](CONTRIBUTING.md). Security problems go privately to
+hello@tapcorrect.com, not into an issue; see [SECURITY.md](SECURITY.md).
 
 ---
 
