@@ -8,6 +8,8 @@ and you get your word back. A small bar above the cursor shows the word as
 typed, the correction or completion, and a second suggestion. It works in
 English and German, in browsers, Word, Notepad, chat apps and web editors.
 
+**[Download](https://tapcorrect.com/download)** · [Website](https://tapcorrect.com) · **[☕ Buy me a coffee](https://buy.stripe.com/fZu28k3pOaUa7Mb89s4ko01)**
+
 ![TapCorrect fixing typos as they are typed](docs/demo-en.gif)
 
 - **Corrects while you type:** slips, swapped and missing letters, noun
@@ -33,9 +35,10 @@ can read and delete.
 
 ## Install
 
-Download the installer from the
-[releases](https://github.com/FlashJukeMain/PredictiveInput-Releases) and run
-it. The installer isn't code-signed yet, so Windows SmartScreen asks once
+Download the installer from [tapcorrect.com/download](https://tapcorrect.com/download)
+(it comes from the
+[releases repository](https://github.com/FlashJukeMain/PredictiveInput-Releases))
+and run it. The installer isn't code-signed yet, so Windows SmartScreen asks once
 ("More info" -> "Run anyway"); with Smart App Control turned on, Windows
 blocks unsigned programs entirely.
 
@@ -94,6 +97,14 @@ Tests:
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works.
 
+## Support
+
+TapCorrect is a one-person project: no ads, no data collection, free for
+private use. If it saves you some typing, you can
+**[buy me a coffee ☕](https://buy.stripe.com/fZu28k3pOaUa7Mb89s4ko01)**
+(5 € each, as many as you like). It goes towards a code-signing certificate,
+so Windows stops warning about the installer, and towards new features.
+
 ## Contributing
 
 Bug reports with the word you typed and what you got are the most useful
@@ -119,3 +130,8 @@ Nichts, was du tippst, verlässt deinen PC. Kein Konto, keine Telemetrie.
 Behörden. Wer TapCorrect beruflich nutzt, braucht eine Lizenz, siehe
 [COMMERCIAL.md](COMMERCIAL.md). Verkaufen darf es niemand außer dem
 Projekt selbst.
+
+**Unterstützen:** Wenn dir TapCorrect Tipparbeit spart,
+[spendier mir einen Kaffee ☕](https://buy.stripe.com/fZu28k3pOaUa7Mb89s4ko01)
+(5 € pro Kaffee, so viele du magst). Das hilft beim Zertifikat, damit
+Windows nicht mehr warnt, und bei neuen Funktionen.
