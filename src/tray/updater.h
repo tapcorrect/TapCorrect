@@ -14,6 +14,10 @@ namespace Updater
 {
     // Off in a build without a version: a dev build never updates itself.
     bool IsAvailableInThisBuild();
+    // Fetches the manifest the way the update check does and says what it
+    // found: "ok <version>", "bad signature", "other channel", "unreadable"
+    // or "unreachable" (for --check-update).
+    std::wstring DescribeManifest();
     bool IsCheckingEnabled();
     void SetCheckingEnabled(bool enabled);
 

@@ -155,6 +155,25 @@ bool Updater::IsAvailableInThisBuild()
     return kCurrentVersion[0] != '\0';
 }
 
+std::wstring Updater::DescribeManifest()
+{
+    std::string text;
+    if (!Fetch(Product::kUpdateManifestUrl, kMaxManifestBytes, text))
+        return L"unreachable";
+    auto info = UpdateManifest::Parse(text);
+    if (!info)
+        return L"unreadable";
+    if (!UpdateManifest::VerifyWithAnyKey(*info, {
+            { kUpdatePublicKey, sizeof(kUpdatePublicKey) },
+            { kUpdateReservePublicKey, sizeof(kUpdateReservePublicKey) } }))
+    {
+        return L"bad signature";
+    }
+    if (!UpdateManifest::IsForChannel(*info, Diagnostics::IsAvailableInThisBuild()))
+        return L"other channel";
+    return L"ok " + std::wstring(info->version.begin(), info->version.end());
+}
+
 bool Updater::IsCheckingEnabled()
 {
     DWORD value = 1;

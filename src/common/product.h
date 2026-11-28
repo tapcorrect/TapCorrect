@@ -24,14 +24,16 @@ namespace Product
     // What a business licence costs and where to buy it (tray/business.h).
     constexpr wchar_t kBusinessLicenceUrl[] = L"https://tapcorrect.com/business";
 
-    // Where installed copies look for an update (tray/updater.h). The
-    // diagnostics build (common/diagnostics.h) has a manifest of its own, so
-    // it's only ever updated to another diagnostics build.
+    // Where installed copies look for an update (tray/updater.h): the
+    // project's own domain, which passes on the signed manifest from wherever
+    // the releases are hosted, so moving them never strands installed copies.
+    // The signature is checked here, so the domain is trusted for
+    // availability only. The diagnostics build (common/diagnostics.h) has a
+    // manifest of its own, so it's only ever updated to another diagnostics
+    // build.
 #ifdef PI_DIAGNOSTICS
-    constexpr wchar_t kUpdateManifestUrl[] =
-        L"https://raw.githubusercontent.com/FlashJukeMain/PredictiveInput-Releases/main/update-diagnostics.txt";
+    constexpr wchar_t kUpdateManifestUrl[] = L"https://tapcorrect.com/update-diagnostics.txt";
 #else
-    constexpr wchar_t kUpdateManifestUrl[] =
-        L"https://raw.githubusercontent.com/FlashJukeMain/PredictiveInput-Releases/main/update.txt";
+    constexpr wchar_t kUpdateManifestUrl[] = L"https://tapcorrect.com/update.txt";
 #endif
 }

@@ -1252,6 +1252,20 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
         LocalFree(argv);
         return 0;
     }
+    // "--check-update <file>": fetches and checks the update manifest as the
+    // update check does, writes the result (Updater::DescribeManifest) and
+    // exits - to confirm where updates come from without installing one.
+    if (argv != nullptr && argc >= 3 && wcscmp(argv[1], L"--check-update") == 0)
+    {
+        FILE *out = nullptr;
+        if (_wfopen_s(&out, argv[2], L"w, ccs=UTF-8") == 0 && out != nullptr)
+        {
+            fwprintf(out, L"%s\n%s\n", Product::kUpdateManifestUrl, Updater::DescribeManifest().c_str());
+            fclose(out);
+        }
+        LocalFree(argv);
+        return 0;
+    }
     if (argv != nullptr)
         LocalFree(argv);
 
