@@ -37,7 +37,7 @@ can read and delete.
 
 Download the installer from [tapcorrect.com/download](https://tapcorrect.com/download)
 (it comes from the
-[releases repository](https://github.com/FlashJukeMain/PredictiveInput-Releases))
+[releases repository](https://github.com/tapcorrect/PredictiveInput-Releases))
 and run it. The installer isn't code-signed yet, so Windows SmartScreen asks once
 ("More info" -> "Run anyway"); with Smart App Control turned on, Windows
 blocks unsigned programs entirely.
