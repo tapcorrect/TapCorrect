@@ -325,26 +325,19 @@ try {
     if (Test-Path $diagnosticsFile) { Copy-Item $diagnosticsFile (Join-Path $results "diagnostics.log") -Force }
 
     if ($Setup) {
-        # The business-licence notice (src/tray/business.h): never on a
-        # private PC, once on a company PC. The sandbox is never joined to a
-        # domain, so the test marks it as a company PC.
+        # A fresh tray for the menu picture below.
         $tray = Join-Path $install "PredictiveInputTray.exe"
-        $kind = Join-Path $results "company-pc.txt"
-        Start-Process -FilePath $tray -ArgumentList "--company-pc", "`"$kind`"" -Wait
-        Report "business: the sandbox counts as a private PC" ((Get-Content $kind -ErrorAction SilentlyContinue) -eq "private") "$(Get-Content $kind -ErrorAction SilentlyContinue)"
-        Set-ItemProperty "HKCU:\Software\PredictiveInput" -Name TreatAsCompanyPc -Value 1 -Type DWord
         Get-Process PredictiveInputTray -ErrorAction SilentlyContinue | Stop-Process -Force
         Start-Sleep -Seconds 1
         Start-Process -FilePath $tray
-        $shown = 0
-        for ($i = 0; $i -lt 80 -and $shown -ne 1; $i++) {
-            Start-Sleep -Milliseconds 500
-            $shown = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).BusinessNoticeShown
+        for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 250
+            if (Get-Process PredictiveInputTray -ErrorAction SilentlyContinue) { break }
         }
-        Report "business: the notice on a company PC" ($shown -eq 1) "BusinessNoticeShown=$shown"
+        Start-Sleep -Seconds 2
         Get-Process ShellExperienceHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 
-        # The tray menu with the private-use box, as a picture to look at:
+        # The tray menu, as a picture to look at:
         # the tray's own right-click message, then a screenshot of the menu.
         Add-Type -AssemblyName System.Drawing
         Add-Type @"
@@ -366,7 +359,7 @@ public static class TrayMenuShot {
             Start-Sleep -Milliseconds 250
             $menuWindow = [TrayMenuShot]::FindWindowW("#32768", $null)
         }
-        Report "business: the tray menu opens" ($menuWindow -ne [IntPtr]::Zero) "tray window $trayWindow"
+        Report "tray: the menu opens" ($menuWindow -ne [IntPtr]::Zero) "tray window $trayWindow"
         if ($menuWindow -ne [IntPtr]::Zero) {
             Start-Sleep -Milliseconds 400
             $r = New-Object TrayMenuShot+RECT

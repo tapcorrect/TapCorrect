@@ -16,7 +16,6 @@
 #include "../common/process_security.h"
 #include "../prediction/learned_words.h"
 #include "../prediction/utf8.h"
-#include "business.h"
 #include "open_apps.h"
 #include "osd.h"
 #include "stale_apps.h"
@@ -47,10 +46,6 @@ namespace
     // A while after the first start of a new version: which open apps still
     // run the old text service (stale_apps.h).
     constexpr UINT_PTR kTimerRestartNotice = 1;
-    // A while after start on a company PC without a business licence: the
-    // one notice about it (business.h), after the restart notice's turn.
-    constexpr UINT_PTR kTimerBusinessNotice = 2;
-    constexpr UINT kBusinessNoticeDelayMs = 25000;
     constexpr UINT kRestartNoticeDelayMs = 10000;
     constexpr wchar_t kSettingsKey[] = L"Software\\PredictiveInput";
     // The version the restart notice was last considered for, and the apps
@@ -78,9 +73,6 @@ namespace
     constexpr UINT kMenuIdInstallUpdate = 1008;
     constexpr UINT kMenuIdCheckForUpdates = 1009;
     constexpr UINT kMenuIdUpdateNow = 1014;
-    constexpr UINT kMenuIdBuyLicence = 1015;
-    constexpr UINT kMenuIdLicensed = 1016;
-    constexpr UINT kMenuIdPrivateUseBox = 1017;
     // "Diagnostics" submenu (common/diagnostics.h).
     constexpr UINT kMenuIdDiagnostics = 1010;
     constexpr UINT kMenuIdDiagnosticsOpen = 1011;
@@ -652,7 +644,6 @@ namespace
         None,
         UpdateOffered,
         RestartApps,
-        BusinessLicence,
     };
     Balloon g_lastBalloon = Balloon::None;
 
@@ -748,135 +739,6 @@ namespace
         WriteSettingString(kRestartNoticeVersionValue, ThisVersion());
     }
 
-    // Free for private use, a licence for work (COMMERCIAL.md): everyone sees
-    // the private-use box in the menu until "Licensed for business use" is
-    // ticked; a company PC without a licence also gets a single notice.
-    bool NeedsBusinessLicence()
-    {
-        return Business::IsCompanyPc() && !Business::IsLicensed();
-    }
-
-    void ScheduleBusinessNotice(HWND hwnd)
-    {
-        if (NeedsBusinessLicence() && !Business::NoticeShown())
-            SetTimer(hwnd, kTimerBusinessNotice, kBusinessNoticeDelayMs, nullptr);
-    }
-
-    void ShowBusinessNotice()
-    {
-        if (!NeedsBusinessLicence() || Business::NoticeShown())
-            return;
-        NOTIFYICONDATAW info = g_notifyIconData;
-        info.uFlags = NIF_INFO;
-        wcsncpy_s(info.szInfoTitle, Product::kDisplayName, _TRUNCATE);
-        wcsncpy_s(info.szInfo,
-            L"This PC is part of a company network. Free to try for 30 days; for work it needs a licence "
-            L"(39 EUR per user and year). Click for details.", _TRUNCATE);
-        info.dwInfoFlags = NIIF_INFO;
-        // Not spent if it couldn't be shown: the next start tries again.
-        if (!Shell_NotifyIconW(NIM_MODIFY, &info))
-            return;
-        g_lastBalloon = Balloon::BusinessLicence;
-        Business::SetNoticeShown();
-    }
-
-    void OpenBusinessPage()
-    {
-        ShellExecuteW(nullptr, L"open", Product::kBusinessLicenceUrl, nullptr, nullptr, SW_SHOWNORMAL);
-    }
-
-    // The coloured box at the top of the menu for everyone without a licence:
-    // the program is free for private use only, and that has to be plain to
-    // see, also on PCs that don't look like a company's. Owner-drawn, since a
-    // menu item has no colour of its own.
-    constexpr wchar_t kPrivateUseTitle[] = L"Private use only";
-    constexpr wchar_t kPrivateUseText[] = L"Work use needs a licence";
-
-    HFONT MenuFont(UINT dpi, bool bold)
-    {
-        NONCLIENTMETRICSW metrics{};
-        metrics.cbSize = sizeof(metrics);
-        if (!SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi))
-            return nullptr;
-        if (bold)
-            metrics.lfMenuFont.lfWeight = FW_SEMIBOLD;
-        return CreateFontIndirectW(&metrics.lfMenuFont);
-    }
-
-    int Scaled(int value, UINT dpi)
-    {
-        return MulDiv(value, static_cast<int>(dpi), 96);
-    }
-
-    void MeasurePrivateUseBox(HWND hwnd, MEASUREITEMSTRUCT &item)
-    {
-        UINT dpi = GetDpiForWindow(hwnd);
-        if (dpi == 0)
-            dpi = 96;
-        HDC dc = GetDC(hwnd);
-        HFONT bold = MenuFont(dpi, true);
-        HFONT normal = MenuFont(dpi, false);
-        SIZE title{}, text{};
-        HGDIOBJ old = SelectObject(dc, bold != nullptr ? bold : GetStockObject(DEFAULT_GUI_FONT));
-        GetTextExtentPoint32W(dc, kPrivateUseTitle, static_cast<int>(wcslen(kPrivateUseTitle)), &title);
-        SelectObject(dc, normal != nullptr ? normal : GetStockObject(DEFAULT_GUI_FONT));
-        GetTextExtentPoint32W(dc, kPrivateUseText, static_cast<int>(wcslen(kPrivateUseText)), &text);
-        SelectObject(dc, old);
-        if (bold != nullptr)
-            DeleteObject(bold);
-        if (normal != nullptr)
-            DeleteObject(normal);
-        ReleaseDC(hwnd, dc);
-        item.itemWidth = static_cast<UINT>((std::max)(title.cx, text.cx) + Scaled(28, dpi));
-        item.itemHeight = static_cast<UINT>(title.cy + text.cy + Scaled(22, dpi));
-    }
-
-    void DrawPrivateUseBox(HWND hwnd, const DRAWITEMSTRUCT &item)
-    {
-        UINT dpi = GetDpiForWindow(hwnd);
-        if (dpi == 0)
-            dpi = 96;
-        HDC dc = item.hDC;
-        RECT whole = item.rcItem;
-        FillRect(dc, &whole, GetSysColorBrush(COLOR_MENU));
-
-        RECT box = whole;
-        InflateRect(&box, -Scaled(5, dpi), -Scaled(3, dpi));
-        bool selected = (item.itemState & ODS_SELECTED) != 0;
-        HBRUSH fill = CreateSolidBrush(selected ? RGB(0xFF, 0xE1, 0x4D) : RGB(0xFF, 0xF1, 0xB0));
-        HPEN edge = CreatePen(PS_SOLID, (std::max)(1, Scaled(1, dpi)), RGB(0xD9, 0xBB, 0x22));
-        HGDIOBJ oldBrush = SelectObject(dc, fill);
-        HGDIOBJ oldPen = SelectObject(dc, edge);
-        int round = Scaled(8, dpi);
-        RoundRect(dc, box.left, box.top, box.right, box.bottom, round, round);
-        SelectObject(dc, oldBrush);
-        SelectObject(dc, oldPen);
-        DeleteObject(fill);
-        DeleteObject(edge);
-
-        HFONT bold = MenuFont(dpi, true);
-        HFONT normal = MenuFont(dpi, false);
-        int oldMode = SetBkMode(dc, TRANSPARENT);
-        COLORREF oldColor = SetTextColor(dc, RGB(0x4A, 0x3A, 0x00));
-        RECT text = box;
-        InflateRect(&text, -Scaled(9, dpi), -Scaled(5, dpi));
-        HGDIOBJ oldFont = SelectObject(dc, bold != nullptr ? bold : GetStockObject(DEFAULT_GUI_FONT));
-        SIZE titleSize{};
-        GetTextExtentPoint32W(dc, kPrivateUseTitle, static_cast<int>(wcslen(kPrivateUseTitle)), &titleSize);
-        DrawTextW(dc, kPrivateUseTitle, -1, &text, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
-        text.top += titleSize.cy;
-        SelectObject(dc, normal != nullptr ? normal : GetStockObject(DEFAULT_GUI_FONT));
-        SetTextColor(dc, RGB(0x6B, 0x55, 0x00));
-        DrawTextW(dc, kPrivateUseText, -1, &text, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(dc, oldFont);
-        SetTextColor(dc, oldColor);
-        SetBkMode(dc, oldMode);
-        if (bold != nullptr)
-            DeleteObject(bold);
-        if (normal != nullptr)
-            DeleteObject(normal);
-    }
-
     void ShowContextMenu(HWND hwnd)
     {
         POINT pt;
@@ -897,12 +759,6 @@ namespace
         if (auto version = Updater::OfferedVersion())
         {
             AppendMenuW(menu, MF_STRING, kMenuIdInstallUpdate, (L"Install update (" + *version + L")").c_str());
-            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        }
-        if (!Business::IsLicensed())
-        {
-            AppendMenuW(menu, MF_OWNERDRAW, kMenuIdPrivateUseBox, nullptr);
-            AppendMenuW(menu, MF_STRING, kMenuIdBuyLicence, L"Get a licence...");
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         }
         std::wstring enabledLabel = WithShortcut(L"Enabled", kToggleEnabledShortcut, g_toggleEnabledHotkeyRegistered);
@@ -942,10 +798,6 @@ namespace
             // click, not "find, then offer".
             AppendMenuW(menu, MF_STRING, kMenuIdUpdateNow, L"Update now");
         }
-        // Ticked, it takes the box and the licence line away; it stays here
-        // to be undone.
-        AppendMenuW(menu, MF_STRING | (Business::IsLicensed() ? MF_CHECKED : 0), kMenuIdLicensed,
-            L"Licensed for business use");
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, VersionText().c_str());
         AppendMenuW(menu, MF_STRING, kMenuIdExit, L"Exit");
@@ -1006,11 +858,6 @@ namespace
                 KillTimer(hwnd, kTimerRestartNotice);
                 ShowRestartNotice();
             }
-            else if (wParam == kTimerBusinessNotice)
-            {
-                KillTimer(hwnd, kTimerBusinessNotice);
-                ShowBusinessNotice();
-            }
             return 0;
 
         case kUpdateFoundMessage:
@@ -1061,8 +908,6 @@ namespace
                 Updater::Download(hwnd, kUpdateDownloadedMessage);
             else if (lParam == NIN_BALLOONUSERCLICK && g_lastBalloon == Balloon::RestartApps)
                 ShowContextMenu(hwnd);
-            else if (lParam == NIN_BALLOONUSERCLICK && g_lastBalloon == Balloon::BusinessLicence)
-                OpenBusinessPage();
             // A click on an old notification later (Notification Center)
             // can't be told apart from the last one: once a balloon is gone,
             // a click does nothing rather than maybe install.
@@ -1087,28 +932,6 @@ namespace
                 g_osd.Show(text);
             }
             return 0;
-
-        case WM_MEASUREITEM:
-        {
-            auto *item = reinterpret_cast<MEASUREITEMSTRUCT *>(lParam);
-            if (item != nullptr && item->CtlType == ODT_MENU && item->itemID == kMenuIdPrivateUseBox)
-            {
-                MeasurePrivateUseBox(hwnd, *item);
-                return TRUE;
-            }
-            return DefWindowProcW(hwnd, msg, wParam, lParam);
-        }
-
-        case WM_DRAWITEM:
-        {
-            auto *item = reinterpret_cast<DRAWITEMSTRUCT *>(lParam);
-            if (item != nullptr && item->CtlType == ODT_MENU && item->itemID == kMenuIdPrivateUseBox)
-            {
-                DrawPrivateUseBox(hwnd, *item);
-                return TRUE;
-            }
-            return DefWindowProcW(hwnd, msg, wParam, lParam);
-        }
 
         case WM_MENUSELECT:
             // What a click or Enter in the open menu would act on (MenuFilterProc).
@@ -1145,13 +968,6 @@ namespace
                 break;
             case kMenuIdUpdateNow:
                 Updater::UpdateNow(hwnd, kUpdateDownloadedMessage, kUpdateNowResultMessage);
-                break;
-            case kMenuIdBuyLicence:
-            case kMenuIdPrivateUseBox:
-                OpenBusinessPage();
-                break;
-            case kMenuIdLicensed:
-                Business::SetLicensed(!Business::IsLicensed());
                 break;
             case kMenuIdForgetAll:
                 ForgetAllWords(hwnd);
@@ -1234,19 +1050,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
                 fwprintf(out, L"%s\t%s\t%s\n", holder.older ? L"older" : L"current", holder.app.exe.c_str(),
                     holder.app.displayName.c_str());
             }
-            fclose(out);
-        }
-        LocalFree(argv);
-        return 0;
-    }
-    // "--company-pc <file>": writes "company" or "private" (business.h) and
-    // exits - to see what the business-licence notice would do on a PC.
-    if (argv != nullptr && argc >= 3 && wcscmp(argv[1], L"--company-pc") == 0)
-    {
-        FILE *out = nullptr;
-        if (_wfopen_s(&out, argv[2], L"w, ccs=UTF-8") == 0 && out != nullptr)
-        {
-            fwprintf(out, L"%s\n", Business::IsCompanyPc() ? L"company" : L"private");
             fclose(out);
         }
         LocalFree(argv);
@@ -1368,7 +1171,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
 
     Updater::StartChecking(hwnd, kUpdateFoundMessage);
     ScheduleRestartNotice(hwnd);
-    ScheduleBusinessNotice(hwnd);
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0))

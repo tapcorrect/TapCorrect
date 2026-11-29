@@ -21,9 +21,6 @@ namespace Product
     // through it - packaging/PredictiveInput.iss).
     constexpr wchar_t kTrayWindowClass[] = L"PredictiveInputTrayWindow";
 
-    // What a business licence costs and where to buy it (tray/business.h).
-    constexpr wchar_t kBusinessLicenceUrl[] = L"https://tapcorrect.com/business";
-
     // Where installed copies look for an update (tray/updater.h): the
     // project's own domain, which passes on the signed manifest from wherever
     // the releases are hosted, so moving them never strands installed copies.

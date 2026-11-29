@@ -51,15 +51,12 @@ the language, the excluded apps, learned words, the highlight colour,
 
 ## Licence
 
-TapCorrect is **source-available**, not open source: you can read, build
-and change the code, but its use is limited by the
-[PolyForm Noncommercial License 1.0.0](LICENSE.md).
+TapCorrect is **free and open source** under the
+[GNU General Public License v3.0](LICENSE).
 
-- **Free** for private use, hobby, study, schools, charities and public
-  bodies.
-- **Using it for work** (in a company, for a business, as a freelancer)
-  needs a commercial licence. See [COMMERCIAL.md](COMMERCIAL.md).
-- Nobody else may sell TapCorrect or a version of it.
+- **Free for everyone**, at home and at work.
+- You may read, build, change and share the code. A changed version you
+  pass on stays under the GPL-3.0, with its source code.
 
 The word lists in `resources/dictionaries/` are under CC BY-SA 4.0; see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
@@ -67,7 +64,7 @@ The word lists in `resources/dictionaries/` are under CC BY-SA 4.0; see
 "TapCorrect" and its icon are the project's own; a changed version must not
 use them.
 
-Required Notice: Copyright (c) 2026 Arthur Engelmann (https://tapcorrect.com)
+Copyright (C) 2026 Arthur Engelmann (https://tapcorrect.com)
 
 ## Building from source
 
@@ -103,7 +100,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works.
 ## Support
 
 TapCorrect is a one-person project: no ads, no data collection, free for
-private use. If it saves you some typing, you can
+everyone. If it saves you some typing, you can
 **[buy me a coffee ☕](https://buy.stripe.com/fZu28k3pOaUa7Mb89s4ko01)**
 (5 € each, as many as you like). It goes towards a code-signing certificate,
 so Windows stops warning about the installer, and towards new features.
@@ -134,10 +131,9 @@ Spracherkennung.
 
 Nichts, was du tippst, verlässt deinen PC. Kein Konto, keine Telemetrie.
 
-**Lizenz:** Für private Nutzung kostenlos, ebenso für Schulen, Vereine und
-Behörden. Wer TapCorrect beruflich nutzt, braucht eine Lizenz, siehe
-[COMMERCIAL.md](COMMERCIAL.md). Verkaufen darf es niemand außer dem
-Projekt selbst.
+**Lizenz:** Kostenlos und Open Source unter der
+[GPL-3.0](LICENSE), privat und beruflich. Wer eine veränderte Fassung
+weitergibt, gibt sie ebenfalls unter der GPL-3.0 und mit Quellcode weiter.
 
 **Unterstützen:** Wenn dir TapCorrect Tipparbeit spart,
 [spendier mir einen Kaffee ☕](https://buy.stripe.com/fZu28k3pOaUa7Mb89s4ko01)

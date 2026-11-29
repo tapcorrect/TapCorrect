@@ -12,8 +12,6 @@ add_executable(PredictiveInputTray WIN32
     updater.cpp
     installer_file.h
     installer_file.cpp
-    business.h
-    business.cpp
     resource.rc
     ../common/product.h
     ../common/language_state.h

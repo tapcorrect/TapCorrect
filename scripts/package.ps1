@@ -64,6 +64,7 @@ New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 Copy-Item (Join-Path $bin "PredictiveInputTIP.dll"), (Join-Path $bin "PredictiveInputTray.exe") $stageDir
 Copy-Item (Join-Path $bin "dictionaries") $stageDir -Recurse
 Copy-Item (Join-Path $repoRoot "THIRD_PARTY_NOTICES.md") $stageDir
+Copy-Item (Join-Path $repoRoot "LICENSE") (Join-Path $stageDir "LICENSE.txt")
 foreach ($file in "Install.ps1", "Uninstall.ps1", "README.txt") {
     Copy-Item (Join-Path $repoRoot "packaging\$file") $stageDir
 }

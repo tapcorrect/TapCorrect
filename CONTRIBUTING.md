@@ -22,15 +22,15 @@ The most useful report says:
 
 ## Contributor licence agreement
 
-TapCorrect is offered free for noncommercial use and under a paid licence
-for commercial use. For the project to offer your contribution under both,
-it needs your permission. By opening a pull request you agree that:
+TapCorrect is open source under the GPL-3.0. So that the project can also
+offer it under other licences later, it needs your permission. By opening a
+pull request you agree that:
 
 1. You wrote the contribution, or have the right to submit it.
 2. You give the project's owner a perpetual, worldwide, non-exclusive,
    royalty-free, irrevocable licence to use, copy, change, publish and
    sublicense your contribution, also under licences other than the
-   PolyForm Noncommercial License, including commercial ones.
+   GPL-3.0, including commercial ones.
 3. You keep the copyright in your contribution.
 4. The contribution is offered as it is, without warranty.
 

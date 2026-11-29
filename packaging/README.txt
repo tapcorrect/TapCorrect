@@ -42,8 +42,8 @@ Notes
     new version; no text and no word is sent. To turn it off: right-click
     the icon -> "Check for updates". Learned words are kept in
     %LOCALAPPDATA%\PredictiveInput.
-  - Free for private use; using it for work needs a licence:
-    https://tapcorrect.com/business
+  - Free and open source (GPL-3.0), also for work:
+    https://github.com/tapcorrect/TapCorrect
 
 
 Deutsch
@@ -92,5 +92,5 @@ Hinweise
     nach einer neuen Version, dabei wird kein Text und kein Wort gesendet.
     Abschalten: Rechtsklick auf das Symbol -> "Check for updates".
     Gemerkte Woerter liegen in %LOCALAPPDATA%\PredictiveInput.
-  - Privat kostenlos; wer es beruflich nutzt, braucht eine Lizenz:
-    https://tapcorrect.com/business
+  - Kostenlos und Open Source (GPL-3.0), auch beruflich:
+    https://github.com/tapcorrect/TapCorrect
