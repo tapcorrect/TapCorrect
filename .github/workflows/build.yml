@@ -1,0 +1,134 @@
+# Builds TapCorrect from this repository: the Release binaries, the unit
+# tests and the installer. Every push to main builds and tests; a manual run
+# ("Run workflow") also has the binaries and the installer signed through
+# SignPath once the SIGNPATH_* settings exist (see .signpath/README.md).
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 2026.12.1.1830 (empty: the current date and time in Germany)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      SIGN: ${{ github.event_name == 'workflow_dispatch' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Version
+        id: version
+        shell: pwsh
+        env:
+          VERSION_INPUT: ${{ github.event.inputs.version }}
+        run: |
+          $version = $env:VERSION_INPUT
+          if (-not $version) {
+            # The same scheme as local builds: local time in Germany, so a
+            # build here never gets a lower version than one made at home.
+            $now = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, "W. Europe Standard Time")
+            $version = $now.ToString("yyyy.M.d.Hmm")
+          }
+          if ($version -notmatch '^[0-9]+(\.[0-9]+){3}$') { throw "Not a version: $version" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Version $version"
+
+      - name: Build, unit tests, import check
+        shell: pwsh
+        run: .\scripts\package.ps1 -Version ${{ steps.version.outputs.version }}
+
+      - name: Upload the binaries to sign
+        id: binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: binaries-unsigned
+          path: |
+            build-release/bin/PredictiveInputTIP.dll
+            build-release/bin/PredictiveInputTray.exe
+          if-no-files-found: error
+
+      - name: Sign the binaries (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: binaries
+          github-artifact-id: ${{ steps.binaries.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-binaries
+
+      - name: Use the signed binaries in the installer
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          # The signed artifact may come back as the zip it was sent in.
+          Get-ChildItem signed-binaries -Filter *.zip | ForEach-Object { Expand-Archive $_.FullName signed-binaries -Force }
+          foreach ($file in "PredictiveInputTIP.dll", "PredictiveInputTray.exe") {
+            $signed = Get-ChildItem signed-binaries -Recurse -Filter $file | Select-Object -First 1 -ExpandProperty FullName
+            if (-not $signed) { throw "No signed $file came back." }
+            $signature = Get-AuthenticodeSignature $signed
+            if ($signature.Status -ne "Valid") { throw "$file is not validly signed: $($signature.StatusMessage)" }
+            Copy-Item $signed (Join-Path "build-release\bin" $file) -Force
+            Write-Host "$file signed by $($signature.SignerCertificate.Subject)"
+          }
+
+      - name: Installer
+        shell: pwsh
+        run: .\scripts\installer.ps1 -SkipBuild -Version ${{ steps.version.outputs.version }}
+
+      - name: Upload the installer
+        id: installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-unsigned
+          path: dist/TapCorrect-Setup-${{ steps.version.outputs.version }}.exe
+          if-no-files-found: error
+
+      - name: Sign the installer (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed-installer
+
+      - name: Check the signed installer
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          Get-ChildItem signed-installer -Filter *.zip | ForEach-Object { Expand-Archive $_.FullName signed-installer -Force; Remove-Item $_.FullName }
+          $setup = Get-ChildItem signed-installer -Recurse -Filter "TapCorrect-Setup-*.exe" | Select-Object -First 1
+          if (-not $setup) { throw "No signed installer came back." }
+          $signature = Get-AuthenticodeSignature $setup.FullName
+          if ($signature.Status -ne "Valid") { throw "The installer is not validly signed: $($signature.StatusMessage)" }
+          Write-Host "$($setup.Name) signed by $($signature.SignerCertificate.Subject)"
+          (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower() | Tee-Object -FilePath "$($setup.FullName).sha256"
+
+      - name: Upload the signed installer
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: TapCorrect-Setup-${{ steps.version.outputs.version }}
+          path: signed-installer/
+          if-no-files-found: error

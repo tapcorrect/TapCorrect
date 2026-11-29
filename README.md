@@ -41,7 +41,8 @@ can read and delete.
 Download the installer from [tapcorrect.com/download](https://tapcorrect.com/download)
 (it comes from the
 [releases repository](https://github.com/tapcorrect/PredictiveInput-Releases))
-and run it. The installer isn't code-signed yet, so Windows SmartScreen asks once
+and run it. Releases are built on GitHub from this repository
+([code signing policy](CODE_SIGNING_POLICY.md)). The installer isn't code-signed yet, so Windows SmartScreen asks once
 ("More info" -> "Run anyway"); with Smart App Control turned on, Windows
 blocks unsigned programs entirely.
 
@@ -111,6 +112,7 @@ Bug reports with the word you typed and what you got are the most useful
 thing. Code contributions need a short contributor agreement; see
 [CONTRIBUTING.md](CONTRIBUTING.md). Security problems go privately to
 hello@tapcorrect.com, not into an issue; see [SECURITY.md](SECURITY.md).
+Please keep to the [code of conduct](CODE_OF_CONDUCT.md).
 
 ---
 
