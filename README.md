@@ -99,8 +99,11 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works.
 
 ## Support
 
-TapCorrect is a one-person project: no ads, no data collection, free for
-everyone. If it saves you some typing, you can
+TapCorrect is open source and free for everyone: no ads, no data
+collection, and no company behind it; I pay the costs myself. For Windows
+to trust TapCorrect and stop warning about the installer, it needs a
+code-signing certificate that costs money every year. If TapCorrect saves
+you some typing, you can
 **[buy me a coffee ☕](https://buy.stripe.com/fZu28k3pOaUa7Mb89s4ko01)**
 (5 € each, as many as you like). It goes towards a code-signing certificate,
 so Windows stops warning about the installer, and towards new features.
@@ -136,7 +139,10 @@ Nichts, was du tippst, verlässt deinen PC. Kein Konto, keine Telemetrie.
 [GPL-3.0](LICENSE), privat und beruflich. Wer eine veränderte Fassung
 weitergibt, gibt sie ebenfalls unter der GPL-3.0 und mit Quellcode weiter.
 
-**Unterstützen:** Wenn dir TapCorrect Tipparbeit spart,
+**Unterstützen:** TapCorrect ist Open Source und für alle kostenlos,
+ohne Firma dahinter; die Kosten trage ich selbst. Damit Windows nicht mehr
+warnt, braucht es ein Zertifikat, das jedes Jahr Geld kostet. Wenn dir
+TapCorrect Tipparbeit spart,
 [spendier mir einen Kaffee ☕](https://buy.stripe.com/fZu28k3pOaUa7Mb89s4ko01)
 (5 € pro Kaffee, so viele du magst). Das hilft beim Zertifikat, damit
 Windows nicht mehr warnt, und bei neuen Funktionen.
