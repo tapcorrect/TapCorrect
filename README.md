@@ -105,8 +105,8 @@ to trust TapCorrect and stop warning about the installer, it needs a
 code-signing certificate that costs money every year. If TapCorrect saves
 you some typing, you can
 **[buy me a coffee ☕](https://buy.stripe.com/fZu28k3pOaUa7Mb89s4ko01)**
-(5 € each, as many as you like). It goes towards a code-signing certificate,
-so Windows stops warning about the installer, and towards new features.
+(5 € each, as many as you like). It goes towards that certificate and
+towards new features.
 
 ## Contributing
 
