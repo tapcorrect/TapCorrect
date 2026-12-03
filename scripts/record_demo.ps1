@@ -12,12 +12,15 @@
     en or de: the sentence and the predictor language.
 .PARAMETER Out
     Folder for the frames (frame-0000.png ...).
+.PARAMETER Clip
+    The longer video clip: three lines instead of one, in a taller field.
 #>
 param(
     [ValidateSet("en", "de")]
     [string]$Language = "en",
     [string]$Out = (Join-Path $env:TEMP "tapcorrect-demo"),
-    [string]$WorkDir = (Join-Path $env:TEMP "tapcorrect-demo-page")
+    [string]$WorkDir = (Join-Path $env:TEMP "tapcorrect-demo-page"),
+    [switch]$Clip
 )
 
 $ErrorActionPreference = "Stop"
@@ -137,10 +140,18 @@ public static class Demo
 }
 '@
 
-$sentence = @{
-    en = "i cant beleive teh weather is so nic"
-    de = "ich hab das nciht gewsust"
+$lines = @{
+    en = @("i cant beleive teh weather is so nic")
+    de = @("ich hab das nciht gewsust")
 }[$Language]
+if ($Clip) {
+    $lines = @{
+        en = @("i cant beleive teh weather is so nic", "my mesage will arrive tomorow befroe lunch", "it works in evrey app on my computer")
+        de = @("ich hab das nciht gewsust", "morgn shcreibe ich dri eine nachricth", "es fuktioniert ienfach in jedre app")
+    }[$Language]
+}
+$fieldHeight = if ($Clip) { 260 } else { 150 }
+$windowHeight = if ($Clip) { 440 } else { 330 }
 $title = "Notes"
 
 if ([Demo]::SetSharedField(4, 1) -lt 0) { throw "The tray isn't running." }
@@ -151,7 +162,7 @@ New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
 $page = Join-Path $WorkDir "demo.html"
 Set-Content -Path $page -Encoding ASCII -Value ("<!doctype html><title>$title</title>" +
     "<style>html,body{margin:0;height:100%;overflow:hidden;background:#f3f4f6;font-family:'Segoe UI',sans-serif}" +
-    "textarea{box-sizing:border-box;display:block;margin:70px auto 0;width:820px;height:150px;padding:22px 26px;" +
+    "textarea{box-sizing:border-box;display:block;margin:70px auto 0;width:820px;height:${fieldHeight}px;padding:22px 26px;" +
     "font:30px 'Segoe UI',sans-serif;color:#111;border:1px solid #d1d5db;border-radius:14px;background:#fff;outline:none;resize:none;" +
     "box-shadow:0 6px 24px rgba(0,0,0,.06)}</style><textarea autofocus spellcheck=false></textarea>")
 
@@ -161,7 +172,7 @@ if (-not $edge) { $edge = Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\App
 $profileDir = Join-Path $WorkDir "profile-$Language-$(Get-Date -Format HHmmss)"
 Start-Process -FilePath $edge -ArgumentList @("--user-data-dir=`"$profileDir`"", "--no-first-run", "--no-default-browser-check",
     "--disable-features=msEdgeWelcomePage,msEdgeFRE", "--hide-crash-restore-bubble",
-    "--window-size=920,330", "--window-position=60,60", "--app=`"file:///$($page -replace '\\', '/')`"")
+    "--window-size=920,$windowHeight", "--window-position=60,60", "--app=`"file:///$($page -replace '\\', '/')`"")
 
 $hwnd = [IntPtr]::Zero
 for ($i = 0; $i -lt 100 -and $hwnd -eq [IntPtr]::Zero; $i++) {
@@ -183,10 +194,13 @@ $width = ($rect.Right - $rect.Left) - 34; $height = ($rect.Bottom - $rect.Top) -
 [Demo]::StartRecording($left, $top, $width, $height, 100)
 Start-Sleep -Milliseconds 800
 
-foreach ($word in $sentence.Split(" ")) {
-    foreach ($c in $word.ToCharArray()) { [Demo]::Type($c, 30, 75) }
-    Start-Sleep -Milliseconds 550      # the bar, with the correction in the middle
-    [Demo]::Type(' ', 30, 350)
+for ($line = 0; $line -lt $lines.Count; $line++) {
+    if ($line -gt 0) { [Demo]::Type("`r", 30, 600) }
+    foreach ($word in $lines[$line].Split(" ")) {
+        foreach ($c in $word.ToCharArray()) { [Demo]::Type($c, 30, 75) }
+        Start-Sleep -Milliseconds 550      # the bar, with the correction in the middle
+        [Demo]::Type(' ', 30, 350)
+    }
 }
 Start-Sleep -Milliseconds 1800         # the finished sentence
 

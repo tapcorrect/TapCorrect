@@ -281,12 +281,15 @@ try {
         $app, $language, $field = $suite.Split(":")
         $log = Join-Path $results ($suite.Replace(":", "_") + ".log")
         # "demo:en", "demo:de": the README's demo, recorded as frames
-        # (record_demo.ps1), no checks.
+        # (record_demo.ps1), no checks; "demo:de:clip" the longer clip.
         if ($app -eq "demo") {
             Write-Host "=== $suite"
             $ErrorActionPreference = "Continue"
+            $clipArgs = @()
+            $outName = "demo-$language"
+            if ($field -eq "clip") { $clipArgs = @("-Clip"); $outName += "-clip" }
             & powershell -NoProfile -ExecutionPolicy Bypass -File "C:\pi\scripts\record_demo.ps1" -Language $language `
-                -Out (Join-Path $results "demo-$language") *> $log
+                -Out (Join-Path $results $outName) @clipArgs *> $log
             $ErrorActionPreference = "Stop"
             Write-Host "    exit code $LASTEXITCODE"
             continue
