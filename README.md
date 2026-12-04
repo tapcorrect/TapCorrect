@@ -11,7 +11,7 @@ and you get your word back. A small bar above the cursor shows the word as
 typed, the correction or completion, and a second suggestion. It works in
 English and German, in browsers, Word, Notepad, chat apps and web editors.
 
-**[Download](https://tapcorrect.com/download)** · [Website](https://tapcorrect.com) · **[☕ Buy me a coffee](https://buy.stripe.com/fZu28k3pOaUa7Mb89s4ko01)**
+**[Download](https://tapcorrect.com/download)** · [Website](https://tapcorrect.com) · **[☕ Buy me a coffee](https://tapcorrect.com/en/#coffee)**
 
 ![TapCorrect fixing typos as they are typed](docs/demo-en.gif)
 
@@ -104,7 +104,7 @@ collection, and no company behind it; I pay the costs myself. For Windows
 to trust TapCorrect and stop warning about the installer, it needs a
 code-signing certificate that costs money every year. If TapCorrect saves
 you some typing, you can
-**[buy me a coffee ☕](https://buy.stripe.com/fZu28k3pOaUa7Mb89s4ko01)**
+**[buy me a coffee ☕](https://tapcorrect.com/en/#coffee)**
 (5 € each, as many as you like). It goes towards that certificate and
 towards new features.
 
@@ -143,6 +143,6 @@ weitergibt, gibt sie ebenfalls unter der GPL-3.0 und mit Quellcode weiter.
 ohne Firma dahinter; die Kosten trage ich selbst. Damit Windows nicht mehr
 warnt, braucht es ein Zertifikat, das jedes Jahr Geld kostet. Wenn dir
 TapCorrect Tipparbeit spart,
-[spendier mir einen Kaffee ☕](https://buy.stripe.com/fZu28k3pOaUa7Mb89s4ko01)
-(5 € pro Kaffee, so viele du magst). Das hilft beim Zertifikat, damit
+[spendier mir einen Kaffee ☕](https://tapcorrect.com/#kaffee)
+(ab 5 €, so viele Kaffee du magst). Das hilft beim Zertifikat, damit
 Windows nicht mehr warnt, und bei neuen Funktionen.
