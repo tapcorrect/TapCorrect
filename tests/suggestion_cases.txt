@@ -265,6 +265,25 @@ de | 1 Ersteller | 1 Ersteller
 de | 1 ersteller | 1 Ersteller
 de | 1 Schaltfläche | 1 Schaltfläche
 de | 1 Fehlermeldungen | 1 Fehlermeldungen
+# Popup, Email(s), Validierung, Verlinkung were only known from the counts,
+# so their typos stayed; the list had "email" small, so it stayed small.
+de | 1 verlnikung | 1 Verlinkung
+de | 1 validierugn | 1 Validierung
+de | 1 validierne | 1 validieren
+de | 1 popuo | 1 Popup
+de | 1 emials | 1 Emails
+de | 1 email | 1 Email
+de | 1 Emails | 1 Emails
+en | 1 email | 1 email
+# Adjectives the list had only capitalized (from sentence starts in the
+# subtitles): "spezifisch" got a capital mid-sentence.
+de | das ist spezifisch | das ist spezifisch
+de | das ist spezifiscj | das ist spezifisch
+de | 1 spezifische | 1 spezifische
+de | das wirkt hektisch | das wirkt hektisch
+de | 1 spezif | 1 spezifisch
+de | Spezifisch | Spezifisch
+de | ich spreche englisch | ich spreche Englisch
 en | press Strg | press Strg
 en | 1 ctrl | 1 Ctrl
 en | 1 Esc | 1 Esc

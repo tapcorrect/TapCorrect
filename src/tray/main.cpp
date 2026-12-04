@@ -46,6 +46,9 @@ namespace
     // A while after the first start of a new version: which open apps still
     // run the old text service (stale_apps.h).
     constexpr UINT_PTR kTimerRestartNotice = 1;
+    // Hourly: the bar's key hints end a week after the first start
+    // (LanguageState::PublishKeyHints), also for a tray left running.
+    constexpr UINT_PTR kTimerKeyHints = 2;
     constexpr UINT kRestartNoticeDelayMs = 10000;
     constexpr wchar_t kSettingsKey[] = L"Software\\PredictiveInput";
     // The version the restart notice was last considered for, and the apps
@@ -73,6 +76,7 @@ namespace
     constexpr UINT kMenuIdInstallUpdate = 1008;
     constexpr UINT kMenuIdCheckForUpdates = 1009;
     constexpr UINT kMenuIdUpdateNow = 1014;
+    constexpr UINT kMenuIdGuide = 1015;
     // "Diagnostics" submenu (common/diagnostics.h).
     constexpr UINT kMenuIdDiagnostics = 1010;
     constexpr UINT kMenuIdDiagnosticsOpen = 1011;
@@ -799,6 +803,7 @@ namespace
             AppendMenuW(menu, MF_STRING, kMenuIdUpdateNow, L"Update now");
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, kMenuIdGuide, L"Quick guide");
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, VersionText().c_str());
         AppendMenuW(menu, MF_STRING, kMenuIdExit, L"Exit");
 
@@ -858,6 +863,8 @@ namespace
                 KillTimer(hwnd, kTimerRestartNotice);
                 ShowRestartNotice();
             }
+            else if (wParam == kTimerKeyHints)
+                LanguageState::PublishKeyHints();
             return 0;
 
         case kUpdateFoundMessage:
@@ -959,6 +966,15 @@ namespace
                 break;
             case kMenuIdExit:
                 DestroyWindow(hwnd);
+                break;
+            case kMenuIdGuide:
+                // One page on the website: the keys and this menu. German for
+                // a German Windows, English otherwise (the site still follows
+                // a language picked there).
+                ShellExecuteW(nullptr, L"open",
+                    PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN
+                        ? L"https://tapcorrect.com/anleitung" : L"https://tapcorrect.com/en/guide",
+                    nullptr, nullptr, SW_SHOWNORMAL);
                 break;
             case kMenuIdInstallUpdate:
                 Updater::Download(hwnd, kUpdateDownloadedMessage);
@@ -1115,6 +1131,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     // (and, for enabled/disabled, so it starts working at all - TIP
     // instances treat "tray not running" as inactive regardless of what
     // was last published before the tray exited).
+    // Before the language is saved: a saved one marks a user from before
+    // the key hints (PublishKeyHints).
+    LanguageState::PublishKeyHints();
     LanguageState::Write(LanguageState::Read());
     LanguageState::WriteEnabled(LanguageState::IsEnabledSetting());
     LanguageState::WriteShowPopup(LanguageState::IsShowPopupSetting());
@@ -1171,6 +1190,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
 
     Updater::StartChecking(hwnd, kUpdateFoundMessage);
     ScheduleRestartNotice(hwnd);
+    SetTimer(hwnd, kTimerKeyHints, 60 * 60 * 1000, nullptr);
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0))

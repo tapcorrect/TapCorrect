@@ -41,7 +41,7 @@
 param(
     # edge: Microsoft Edge (Chromium, like Chrome) - what Windows Sandbox
     # has (scripts\e2e_sandbox.ps1).
-    [ValidateSet("chrome", "edge", "notepad", "word", "marktext")]
+    [ValidateSet("chrome", "edge", "firefox", "notepad", "word", "marktext")]
     [string]$App = "chrome",
 
     # Predictor language for the test (en: "teh" -> "the", de: "haus" ->
@@ -75,13 +75,18 @@ param(
     # -App marktext: the MarkText executable (an Electron app with the Muya
     # editor, opened on a .md file). The sandbox copies the repo's
     # build\marktext to C:\marktext (sandbox_inside.ps1).
-    [string]$MarkTextExe = "C:\marktext\marktext.exe"
+    [string]$MarkTextExe = "C:\marktext\marktext.exe",
+
+    # -App firefox: the Firefox executable. The sandbox copies the repo's
+    # build\firefox (the host's installation folder) to C:\firefox; on a
+    # real desktop the installed one.
+    [string]$FirefoxExe = ""
 )
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $tipDll = if ($TipDll) { $TipDll } else { Join-Path $repoRoot "build\bin\PredictiveInputTIP.dll" }
-$isBrowser = $App -eq "chrome" -or $App -eq "edge"
+$isBrowser = $App -eq "chrome" -or $App -eq "edge" -or $App -eq "firefox"
 
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -630,7 +635,7 @@ New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
 # a Notepad tab left open from an earlier run must never match the Chrome
 # test (see the process check below too).
 $marker = "pi_e2e_$App"
-$expectedProcess = @{ chrome = "chrome"; edge = "msedge"; notepad = "Notepad"; word = "WINWORD"; marktext = "marktext" }[$App]
+$expectedProcess = @{ chrome = "chrome"; edge = "msedge"; firefox = "firefox"; notepad = "Notepad"; word = "WINWORD"; marktext = "marktext" }[$App]
 
 $previousEnabled = [PiE2E]::SetSharedField(4, 1)
 if ($previousEnabled -lt 0) { throw "PredictiveInputTray.exe isn't running, or is an older build - (re)start it first." }
@@ -680,11 +685,14 @@ $wordDoc = $null
 try {
     $hwnd = [IntPtr]::Zero
     if ($isBrowser) {
-        $browserExe = @{ chrome = "chrome.exe"; edge = "msedge.exe" }[$App]
+        $browserExe = @{ chrome = "chrome.exe"; edge = "msedge.exe"; firefox = "firefox.exe" }[$App]
         $chrome = (Get-ItemProperty "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$browserExe" -ErrorAction SilentlyContinue).'(default)'
         if (-not $chrome) { $chrome = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$browserExe" -ErrorAction SilentlyContinue).'(default)' }
         if (-not $chrome -and $App -eq "chrome") { $chrome = Join-Path $env:LOCALAPPDATA "Google\Chrome\Application\chrome.exe" }
         if (-not $chrome -and $App -eq "edge") { $chrome = Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\Application\msedge.exe" }
+        if ($App -eq "firefox") {
+            $chrome = if ($FirefoxExe) { $FirefoxExe } elseif (Test-Path "C:\firefox\firefox.exe") { "C:\firefox\firefox.exe" } elseif ($chrome) { $chrome } else { Join-Path $env:ProgramFiles "Mozilla Firefox\firefox.exe" }
+        }
         $page = Join-Path $WorkDir "$marker.html"
         # F8 puts in the rest of the test word the way an app's own
         # autocomplete does (accepted with Tab): text that arrives without
@@ -719,7 +727,20 @@ try {
             $title = [PiE2E]::WindowTitle([PiE2E]::Target)
             if ($title -match '(?s)\|[^|]*\|([^|]*)$') { $matches[1] } else { '' }
         }
-        if ($Field -eq "textarea") {
+        if ($Field -eq "textarea" -and $App -eq "firefox") {
+            # Firefox: the text is mirrored into the window title, between
+            # bars (its UI Automation tree isn't reliable for a textarea),
+            # and the field takes the focus again whenever the window gets
+            # it, so the text service sees a focus change in the page.
+            Set-Content -Path $page -Encoding ASCII -Value ("<!doctype html><title>$marker||</title><textarea id=t autofocus style='width:600px;height:200px'></textarea>" +
+                "<script>var t=document.getElementById('t');t.addEventListener('input',function(){document.title='$marker|'+t.value.split(String.fromCharCode(10)).join(String.fromCharCode(8629))+'|';});" +
+                "window.addEventListener('focus',function(){t.blur();t.focus();});</script>$autocomplete$navigation")
+            # A title holds no line break: the page writes it as U+21B5.
+            $script:ReadText = {
+                $title = [PiE2E]::WindowTitle([PiE2E]::Target)
+                if ($title -match '(?s)\|(.*)\|') { $matches[1].Replace([char]0x00A0, ' ').Replace([string][char]0x21B5, "`n") } else { $null }
+            }
+        } elseif ($Field -eq "textarea") {
             Set-Content -Path $page -Encoding ASCII -Value "<!doctype html><title>$marker</title><textarea autofocus style='width:600px;height:200px'></textarea>$autocomplete$navigation"
         } elseif ($Field -eq "rich") {
             # Paragraph markup like a rich-text editor's; its text is
@@ -786,6 +807,30 @@ try {
         # A crash (ours is loaded into it) leaves a dump under this profile's
         # Crashpad folder; the sandbox keeps it (scripts\sandbox_inside.ps1).
         $profileDir = Join-Path $WorkDir "chrome-profile"
+        if ($App -eq "firefox") {
+            # A fresh throwaway profile each run, without first-run pages,
+            # session restore or the default-browser question.
+            $profileDir = Join-Path $WorkDir "firefox-profile"
+            Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory -Force -Path $profileDir | Out-Null
+            @(
+                'user_pref("browser.shell.checkDefaultBrowser", false);',
+                'user_pref("browser.startup.homepage_override.mstone", "ignore");',
+                'user_pref("startup.homepage_welcome_url", "");',
+                'user_pref("startup.homepage_welcome_url.additional", "");',
+                'user_pref("browser.aboutwelcome.enabled", false);',
+                'user_pref("browser.startup.page", 0);',
+                'user_pref("browser.sessionstore.resume_from_crash", false);',
+                'user_pref("datareporting.policy.dataSubmissionEnabled", false);',
+                'user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);',
+                'user_pref("app.update.disabledForTesting", true);',
+                'user_pref("app.normandy.enabled", false);',
+                'user_pref("browser.startup.preXulSkeletonUI", false);',
+                'user_pref("browser.preonboarding.enabled", false);'
+            ) | Set-Content -Path (Join-Path $profileDir "user.js") -Encoding ASCII
+            Start-Process -FilePath $chrome -ArgumentList @(
+                "-no-remote", "-new-instance", "-profile", "`"$profileDir`"", "`"file:///$($page -replace '\\', '/')`"")
+        } else {
         # The previous suite ended the browser by force, so it would offer to
         # restore pages ("Seiten wiederherstellen") and that bubble takes the
         # focus mid-suite: the profile is marked as closed normally first,
@@ -799,6 +844,7 @@ try {
         Start-Process -FilePath $chrome -ArgumentList @(
             "--user-data-dir=`"$profileDir`"", "--no-first-run", "--no-default-browser-check", "--disable-features=msEdgeWelcomePage,msEdgeFRE",
             "--hide-crash-restore-bubble", "--disable-session-crashed-bubble", "--new-window", "`"file:///$($page -replace '\\', '/')`"")
+        }
     } elseif ($App -eq "notepad") {
         $file = Join-Path $WorkDir "$marker.txt"
         Set-Content -Path $file -Value "" -NoNewline
@@ -867,7 +913,7 @@ try {
     }
     Start-Sleep -Milliseconds $(if ($App -eq "marktext") { 4000 } else { 1500 })  # page load + autofocus
     # This editor comes over the network, and keys before it's there are lost.
-    if ($Field -eq "prosemirror" -or $Field -eq "slate" -or $Field -eq "lexical" -or $Field -eq "quill") {
+    if ($Field -eq "prosemirror" -or $Field -eq "slate" -or $Field -eq "lexical" -or $Field -eq "quill" -or $App -eq "firefox") {
         for ($i = 0; $i -lt 150 -and [PiE2E]::WindowTitle($hwnd) -notmatch '\|'; $i++) { Start-Sleep -Milliseconds 200 }
         if ([PiE2E]::WindowTitle($hwnd) -notmatch '\|') { throw "The editor didn't load." }
         Start-Sleep -Milliseconds 300
@@ -919,6 +965,15 @@ try {
         $shot = New-Object System.Drawing.Bitmap(($r.Right - $r.Left), ($r.Bottom - $r.Top))
         $g = [System.Drawing.Graphics]::FromImage($shot)
         $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $shot.Size)
+        $shot.Save($PopupScreenshot)
+        $g.Dispose(); $shot.Dispose()
+    } elseif ($PopupScreenshot) {
+        # No popup: the whole screen instead, to see what took the keys.
+        Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+        $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $shot = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+        $g = [System.Drawing.Graphics]::FromImage($shot)
+        $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $shot.Size)
         $shot.Save($PopupScreenshot)
         $g.Dispose(); $shot.Dispose()
     }
@@ -1317,7 +1372,7 @@ try {
     # the way it does for any change. The exclusion is undone in the
     # finally block below if anything fails.
     $exclusionsKey = "HKCU:\Software\PredictiveInput\ExcludedApps"
-    $excludedExe = @{ chrome = "chrome.exe"; edge = "msedge.exe"; notepad = "notepad.exe"; word = "winword.exe" }[$App]
+    $excludedExe = @{ chrome = "chrome.exe"; edge = "msedge.exe"; firefox = "firefox.exe"; notepad = "notepad.exe"; word = "winword.exe" }[$App]
     $script:undoExclusion = $null
     if (-not [PiE2E]::TrayPublishesExclusions()) {
         Write-Host "The tray app is an older build that doesn't publish the exclusion list - restart it; skipping the exclusion cases." -ForegroundColor Yellow

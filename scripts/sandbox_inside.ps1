@@ -276,6 +276,17 @@ try {
         Copy-Item "C:\pi\build\marktext" "C:\marktext" -Recurse -Force
         Write-Host "MarkText copied to C:\marktext"
     }
+    # Firefox (e2e_typing.ps1 -App firefox) the same way: build\firefox is a
+    # copy of the host's installation folder.
+    if (($Suites | Where-Object { $_ -like "firefox:*" }) -and -not (Test-Path "C:\firefox\firefox.exe")) {
+        if (-not (Test-Path "C:\pi\build\firefox\firefox.exe")) { throw "build\firefox is missing - copy the Firefox folder there first." }
+        Copy-Item "C:\pi\build\firefox" "C:\firefox" -Recurse -Force
+        # A fresh profile opens with a terms-of-use dialog that takes every
+        # key; the enterprise policy accepts them for this throwaway copy.
+        New-Item -ItemType Directory -Force "C:\firefox\distribution" | Out-Null
+        Set-Content -Path "C:\firefox\distribution\policies.json" -Encoding ASCII -Value '{"policies":{"SkipTermsOfUse":true,"DisableAppUpdate":true,"DontCheckDefaultBrowser":true,"OverrideFirstRunPage":"","OverridePostUpdatePage":""}}'
+        Write-Host "Firefox copied to C:\firefox"
+    }
 
     foreach ($suite in $Suites) {
         $app, $language, $field = $suite.Split(":")
@@ -302,8 +313,10 @@ try {
             # Its errors go to the log; with "Stop", the first one would end
             # this whole script (and the suites after it).
             $ErrorActionPreference = "Continue"
+            # The first word's popup, or the screen when there's none.
+            $shot = Join-Path $results ($suite.Replace(":", "_") + ".png")
             & powershell -NoProfile -ExecutionPolicy Bypass -File "C:\pi\scripts\e2e_typing.ps1" -App $app -Language $language -Field $field `
-                -TipDll $dll -WorkDir "C:\e2e" *> $log
+                -TipDll $dll -WorkDir "C:\e2e" -PopupScreenshot $shot *> $log
             $ErrorActionPreference = "Stop"
             Write-Host "    exit code $LASTEXITCODE"
             if (-not (Select-String -Path $log -Pattern "^ABORTED:" -Quiet)) { break }

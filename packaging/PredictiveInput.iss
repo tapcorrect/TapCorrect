@@ -76,6 +76,8 @@ de.AutoStart=Mit Windows starten
 en.AutoStart=Start with Windows
 de.LaunchTray=TapCorrect jetzt starten
 en.LaunchTray=Start TapCorrect now
+de.OpenGuide=Kurzanleitung öffnen (eine Seite)
+en.OpenGuide=Open the quick guide (one page)
 
 [Tasks]
 Name: "autostart"; Description: "{cm:AutoStart}"
@@ -103,6 +105,9 @@ Root: HKCU; Subkey: "Software\PredictiveInput"; Flags: uninsdeletekey dontcreate
 [Run]
 ; As the user, not elevated like the installer itself.
 Filename: "{app}\PredictiveInputTray.exe"; Description: "{cm:LaunchTray}"; Flags: nowait postinstall runasoriginaluser skipifsilent
+; The one-page guide on the website (not on a silent update).
+Filename: "https://tapcorrect.com/anleitung"; Description: "{cm:OpenGuide}"; Languages: de; Flags: shellexec nowait postinstall runasoriginaluser skipifsilent
+Filename: "https://tapcorrect.com/en/guide"; Description: "{cm:OpenGuide}"; Languages: en; Flags: shellexec nowait postinstall runasoriginaluser skipifsilent
 ; An update from the tray runs silently: the tray it closed comes back.
 Filename: "{app}\PredictiveInputTray.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent
 

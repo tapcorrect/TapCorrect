@@ -29,6 +29,11 @@ public:
     // a passive completion suggestion (click-only, no highlight).
     void SetCandidates(std::wstring left, std::wstring middle, std::wstring right, bool middleActive);
 
+    // Small key names under the middle and the right word ("Space",
+    // "Ctrl") for a new user; empty strings for none. Takes effect on the
+    // next ShowAt.
+    void SetKeyHints(std::wstring middle, std::wstring right);
+
     // Fill and text color of the active middle slot - chosen in
     // the tray's "Highlight color" menu (default: white, dark text).
     void SetActiveColors(COLORREF fill, COLORREF text);
@@ -66,7 +71,10 @@ private:
 
     HWND _hwnd;
     HFONT _font;
+    HFONT _hintFont = nullptr;
     UINT _fontDpi;
+    std::array<std::wstring, 3> _hints;
+    int _hintHeight = 0; // the hint line's height, 0 without hints (Layout)
 
     std::array<std::wstring, 3> _candidates;
     bool _middleActive;

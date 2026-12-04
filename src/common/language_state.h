@@ -99,4 +99,14 @@ namespace LanguageState
     // Tray-app-only, the build without diagnostics: publishes -1, so a test
     // (scripts\e2e_typing.ps1) can tell "not in this build" from "off".
     void MarkDiagnosticsUnavailable();
+
+    // Whether the bar names its keys under the words ("Space" under the
+    // middle, "Ctrl" under the right one) - for a new user, the first days
+    // after the tray's first start. False under a tray built before the
+    // field existed.
+    bool AreKeyHintsOn();
+    // Tray-app-only: remembers the first start and publishes whether that's
+    // less than kKeyHintDays ago.
+    void PublishKeyHints();
+    constexpr int kKeyHintDays = 7;
 }

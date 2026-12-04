@@ -26,6 +26,12 @@ namespace
     // context needs (currently just the prefix itself).
     constexpr LONG kContextWindow = 64;
 
+    // The bar's key hints (LanguageState::AreKeyHintsOn) go in an app once
+    // its key has taken a word this often there.
+    constexpr int kKeyHintUses = 3;
+    std::atomic<int> g_spaceUses{ 0 };
+    std::atomic<int> g_ctrlUses{ 0 };
+
     // WindowPosHookProc runs on the hooked thread and needs to find its way
     // back to the TextService that installed it; there's no user-data
     // parameter for WH_CALLWNDPROC hooks like there is for SetWindowSubclass.
@@ -1268,6 +1274,13 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
             HighlightColors::Colors colors = HighlightColors::Resolve(highlight.color, highlight.strong);
             _caretOverlay.SetActiveColors(colors.fill, colors.text);
             _caretOverlay.SetCandidates(L"\"" + _currentWord + L"\"", _middleSuggestion, _rightSuggestion, _middleIsAutocorrect);
+            // A new user's first days: the keys named under the words, in
+            // each app until each key has been used a few times.
+            bool hints = LanguageState::AreKeyHintsOn();
+            bool german = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
+            _caretOverlay.SetKeyHints(
+                hints && _middleIsAutocorrect && g_spaceUses < kKeyHintUses ? (german ? L"Leertaste" : L"Space") : L"",
+                hints && !_rightSuggestion.empty() && g_ctrlUses < kKeyHintUses ? (german ? L"Strg" : L"Ctrl") : L"");
             _caretOverlay.ShowAt(rect);
         }
         else
@@ -1558,11 +1571,17 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
     auto self = HoldRef(this);
     auto pic = HoldRef(_focusedContext);
     auto queued = std::make_shared<bool>(false);
+    // A host that calls OnKeyDown only for keys its test ate (Firefox) also
+    // drops the key when the text changed while handling it: there the key
+    // is eaten and its character written with the word, as for a queued
+    // edit.
+    bool hostDropsKey = _keyDownOnlyWhenTestEats;
+    auto ateKey = std::make_shared<bool>(false);
     auto steps = std::make_shared<StepwiseReplace>();
     steps->pic = pic;
 
     CallbackEditSession *session = new (std::nothrow) CallbackEditSession(
-        [self, pic, action, trailing, queued, steps, lettersTyped](TfEditCookie ec)
+        [self, pic, action, trailing, queued, steps, lettersTyped, hostDropsKey, ateKey](TfEditCookie ec)
         {
             TF_SELECTION sel{};
             ULONG fetched = 0;
@@ -1626,6 +1645,11 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
             // The word becomes the suggestion, with the key's character
             // unless the app types it - in steps (StepwiseReplace), the
             // first of them here.
+            if (hostDropsKey && keyPasses)
+            {
+                keyPasses = false;
+                *ateKey = true;
+            }
             std::wstring word = s.word;
             std::wstring text = chosen;
             if (!keyPasses)
@@ -1665,6 +1689,10 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
                 Logging::Debug(L"Autocorrect: [" + Logging::Text(word) + L"] -> [" + Logging::Text(chosen + trailing) + L"]");
                 self->Note(event, how, { word, chosen });
                 self->_typedWords.Add(chosen);
+                if (how == L"space")
+                    ++g_spaceUses;
+                else if (how == L"ctrl")
+                    ++g_ctrlUses;
             };
             steps->Step(ec);
             self->NoteOwnEdit(ec, *steps);
@@ -1688,7 +1716,7 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
         RunSteps(steps);
     _keyFollows = false;
     // No manual cleanup here - see AcceptCandidate.
-    return SUCCEEDED(hr) && *queued;
+    return SUCCEEDED(hr) && (*queued || *ateKey);
 }
 
 bool TextService::PunctuationAfterCorrection(wchar_t mark, bool &eatKey)
@@ -1987,7 +2015,7 @@ catch (...)
     return E_FAIL;
 }
 
-STDMETHODIMP TextService::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARAM /*lParam*/, BOOL *pfEaten)
+STDMETHODIMP TextService::OnTestKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lParam, BOOL *pfEaten)
 try
 {
     if (pfEaten == nullptr)
@@ -1997,6 +2025,28 @@ try
     Brake::Timer timer(L"key test");
     if (pic != _focusedContext || Brake::Engaged())
         return S_OK;
+
+    // A host that calls OnKeyDown only for keys eaten here (see
+    // _keyDownOnlyWhenTestEats). A second test of the same message (a
+    // peek before the message is removed) isn't a new key.
+    if (!_keyDownOnlyWhenTestEats)
+    {
+        bool sameMessage = wParam == _testedVk && lParam == _testedLParam;
+        if (_testAwaitingKeyDown && !sameMessage && ++_testsWithoutKeyDown >= 2)
+        {
+            _keyDownOnlyWhenTestEats = true;
+            LogInProcess(L"OnKeyDown comes only for keys OnTestKeyDown eats: claiming every key");
+        }
+        _testAwaitingKeyDown = true;
+        _testedVk = wParam;
+        _testedLParam = lParam;
+    }
+    if (_keyDownOnlyWhenTestEats)
+    {
+        // OnKeyDown decides; a key it doesn't eat goes to the app.
+        *pfEaten = TRUE;
+        return S_OK;
+    }
 
     if (wParam == VK_BACK)
     {
@@ -2038,6 +2088,9 @@ try
     *pfEaten = FALSE;
 
     Brake::Timer timer(L"key");
+    // The key its test announced arrived (_keyDownOnlyWhenTestEats).
+    _testAwaitingKeyDown = false;
+    _testsWithoutKeyDown = 0;
     // Stepped aside in this app (Brake): every key is the app's alone.
     if (pic != _focusedContext || Brake::Engaged())
     {

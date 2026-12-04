@@ -453,6 +453,18 @@ private:
     // mutates both by the time KeyUp arrives.
     WPARAM _pendingEatenVk = 0;
 
+    // Hosts that drive ITfKeystrokeMgr themselves in the documented order
+    // (Firefox) call OnKeyDown only for a key OnTestKeyDown ate; the TSF
+    // hook other hosts rely on calls it either way. A test whose key never
+    // reached OnKeyDown, twice in a row, marks such a host: from then on
+    // OnTestKeyDown claims every key and OnKeyDown decides as everywhere
+    // else - a key it doesn't eat goes to the app as usual.
+    bool _keyDownOnlyWhenTestEats = false;
+    bool _testAwaitingKeyDown = false;
+    WPARAM _testedVk = 0;
+    LPARAM _testedLParam = 0;
+    int _testsWithoutKeyDown = 0;
+
     // Ctrl is down and no other key has been pressed since (NoteKeyForCtrlTap).
     struct CtrlTap
     {
