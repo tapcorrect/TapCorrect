@@ -105,7 +105,7 @@ to trust TapCorrect and stop warning about the installer, it needs a
 code-signing certificate that costs money every year. If TapCorrect saves
 you some typing, you can
 **[buy me a coffee ☕](https://tapcorrect.com/en/#coffee)**
-(from 2 €, any amount you like). It goes towards that certificate and
+(any amount you like). It goes towards that certificate and
 towards new features.
 
 ## Contributing
@@ -144,5 +144,5 @@ ohne Firma dahinter; die Kosten trage ich selbst. Damit Windows nicht mehr
 warnt, braucht es ein Zertifikat, das jedes Jahr Geld kostet. Wenn dir
 TapCorrect Tipparbeit spart,
 [spendier mir einen Kaffee ☕](https://tapcorrect.com/#kaffee)
-(ab 2 €, so viel du magst). Das hilft beim Zertifikat, damit
+(so viel du magst). Das hilft beim Zertifikat, damit
 Windows nicht mehr warnt, und bei neuen Funktionen.
