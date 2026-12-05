@@ -18,12 +18,13 @@ English and German, in browsers, Word, Notepad, chat apps and web editors.
 - **Corrects while you type:** slips, swapped and missing letters, noun
   capitals in German, sentence starts, contractions (`dont` -> `don't`,
   `gehts` -> `geht's`).
-- **Learns your words:** a word you keep twice after undoing its correction
-  is learned. The tray menu lists them and forgets them on a click.
+- **Learns your words:** a word you keep three times after undoing its
+  correction is learned. The settings window lists them; check the ones to
+  forget.
 - **Detects the language:** the tray sets English or German; three clearly
   typed words of the other language switch it for that text.
 - **Stays out of the way:** never in password, URL, e-mail or number
-  fields; an app can be excluded from the tray menu; Ctrl+Shift+Q turns it
+  fields; an app can be excluded with one click in the tray menu; Ctrl+Shift+Q turns it
   off, Ctrl+Shift+W switches the language.
 - **Native and fast:** a Windows text service (TSF) written in C++, under a
   millisecond per word. No account, no cloud.
@@ -46,8 +47,11 @@ and run it. The installer isn't code-signed yet, so Windows SmartScreen asks onc
 blocks unsigned programs entirely.
 
 After installing, TapCorrect runs in the notification area. Its menu has
-the language, the excluded apps, learned words, the highlight colour,
-"Start with Windows" and "Update now".
+on/off, the language and a one-click switch for the app you were just in;
+"Settings..." opens a window with the rest: start with Windows, the bar,
+language detection, the highlight colour, excluded apps, learned words and
+updates. Menu and window are in German on a German Windows, otherwise in
+English.
 
 ## Licence
 

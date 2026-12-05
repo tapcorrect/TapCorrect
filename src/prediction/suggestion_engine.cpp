@@ -723,6 +723,27 @@ int SuggestionEngine::BestCompletionFrequency(const std::wstring &lowerWord) con
     return 0;
 }
 
+std::pair<std::wstring, int> SuggestionEngine::CommonestWithInnerLetter(const std::wstring &lowerWord) const
+{
+    // a-z and the German letters (0x00E4 0x00F6 0x00FC 0x00DF); a letter
+    // the list doesn't have just finds nothing.
+    static const std::wstring kLetters = std::wstring(L"abcdefghijklmnopqrstuvwxyz") + wchar_t(0x00E4) + wchar_t(0x00F6) +
+        wchar_t(0x00FC) + wchar_t(0x00DF);
+    const Dictionary &dictionary = _predictor.GetDictionary();
+    std::pair<std::wstring, int> best{ L"", 0 };
+    for (size_t at = 1; at < lowerWord.size(); ++at)
+    {
+        for (wchar_t letter : kLetters)
+        {
+            std::wstring candidate = lowerWord.substr(0, at) + letter + lowerWord.substr(at);
+            int frequency = dictionary.FrequencyOf(candidate);
+            if (frequency > best.second)
+                best = { candidate, frequency };
+        }
+    }
+    return best;
+}
+
 bool SuggestionEngine::IsUnfinishedWord(const std::wstring &lowerWord, const std::wstring &word) const
 {
     // Letters only, 2 to 4 of them.
@@ -1167,6 +1188,38 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
         capitalized = Capitalize(word);
     }
 
+    // A short word with one letter left out of a very common one: "ih" is
+    // "ich", "bem" "beim", "alo" "also". Without this, two letters are never
+    // corrected and a completion wins ("ihr"), and on three a key next to the
+    // last letter costs less than any missing letter ("Ben", "all"). Only
+    // when the word with the letter is far more common than both of those -
+    // a phone keyboard reads it the same way - and the typed word isn't one
+    // of its own (a word the counts know about as well, a compound, a form,
+    // a word of the other language, an abbreviation).
+    bool innerLetterWins = false;
+    bool firstCapitalOnly = std::iswupper(word[0]) && word.substr(1) == lowerWord.substr(1);
+    if (notInLists && lettersOnly && (word == lowerWord || firstCapitalOnly) && lowerWord.size() >= 2 &&
+        lowerWord.size() <= kInnerLetterMaxTyped && !isCapsAbbreviation && !isRareWord && !isOtherLanguageWord &&
+        !isForm && !isCompound)
+    {
+        auto [inner, innerFrequency] = CommonestWithInnerLetter(lowerWord);
+        int rival = BestCompletionFrequency(lowerWord);
+        if (wordCorrection)
+            rival = (std::max)(rival, FrequencyOf(ToLower(wordCorrection->text)));
+        if (nameCorrection)
+            rival = (std::max)(rival, FrequencyOf(ToLower(nameCorrection->text)));
+        if (innerFrequency >= kInnerLetterMinFrequency &&
+            static_cast<int64_t>(innerFrequency) >=
+                static_cast<int64_t>(rival) * (lowerWord.size() == 2 ? kInnerLetterRatioTwoLetters : kInnerLetterRatio) &&
+            !OccursAsOften(lowerWord, inner, kCountRatioForCompletion))
+        {
+            wordCorrection = Autocorrector::Suggestion{ MatchLeadingCase(word, dictionary.CanonicalCasingOf(inner)),
+                1.0f - 1.0f / static_cast<float>(inner.size()), 1 };
+            nameCorrection.reset();
+            innerLetterWins = true;
+        }
+    }
+
     // Ties are only broken toward the name when both sides actually
     // agree on the same underlying word (e.g. "luckas" vs a language
     // where both dictionaries' closest match is the same word, just
@@ -1255,7 +1308,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
             (completionFrequency < minFrequency ||
              (completionFrequency < kGuessMaxFrequency && lowerWord.size() <= kGuessMaxTypedLength &&
               static_cast<int64_t>(correctionFrequency) >= static_cast<int64_t>(completionFrequency) * kCorrectionOverGuessRatio));
-        if (!sameLengthSlip && !guessOnly && (onlyAddsLetters || completionScore > correctionScore))
+        if (!innerLetterWins && !sameLengthSlip && !guessOnly && (onlyAddsLetters || completionScore > correctionScore))
             wordCorrection.reset();
     }
     if (wordCorrection)
@@ -1264,6 +1317,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     std::wstring &middle = result.middle;
     std::wstring &right = result.right;
     bool &middleIsActive = result.middleIsActive;
+    const wchar_t *&why = result.why;
     // The best completion that isn't what the middle shows.
     auto otherThan = [&](const std::wstring &shown)
     {
@@ -1279,18 +1333,21 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     {
         middle = *contraction;
         middleIsActive = true;
+        why = L"contraction";
         right = otherThan(middle);
     }
     else if (capitalized)
     {
         middle = *capitalized;
         middleIsActive = true;
+        why = L"casing";
         right = otherThan(middle);
     }
     else if (nameWins)
     {
         middle = Capitalize(nameCorrection->text);
         middleIsActive = true;
+        why = L"name";
         // The losing candidate: the word correction, else a completion.
         right = wordCorrection && ToLower(wordCorrection->text) != ToLower(middle) ? wordCorrection->text : otherThan(middle);
     }
@@ -1298,6 +1355,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     {
         middle = wordCorrection->text;
         middleIsActive = true;
+        why = innerLetterWins ? L"inner letter" : L"correction";
         // "dor" -> dir / dort: the lost start is one click or Ctrl away.
         right = otherThan(middle);
     }
@@ -1314,16 +1372,42 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
         // confidently fix.
         // An unfinished word ("is") isn't complete, whatever its casing; an
         // abbreviation in capitals ("MEZ") is, whatever starts with it.
-        bool wordAlreadyComplete = (isDictionaryEntry && !unfinished && (dictionary.IsValidCasing(word) || HasInnerCapital(word))) ||
-            (isDictionaryEntry && !unfinished && MatchLeadingCase(word, dictionary.CanonicalCasingOf(lowerWord)) == word) ||
-            isExtraAsTyped || isCompound || isForm || isCapsAbbreviation || isOtherLanguageWord ||
-            (isRareOtherWord && completions[0].text.size() > word.size() + kRareWordMaxMissing) ||
-            (notInLists && OccursAsOften(lowerWord, ToLower(completions[0].text), kCountRatioForCompletion));
+        bool aWordAsTyped = (isDictionaryEntry && !unfinished && (dictionary.IsValidCasing(word) || HasInnerCapital(word))) ||
+            (isDictionaryEntry && !unfinished && MatchLeadingCase(word, dictionary.CanonicalCasingOf(lowerWord)) == word);
+        bool rareWordAsTyped = isRareOtherWord && completions[0].text.size() > word.size() + kRareWordMaxMissing;
+        bool typedAsOften = notInLists && OccursAsOften(lowerWord, ToLower(completions[0].text), kCountRatioForCompletion);
+        bool wordAlreadyComplete = aWordAsTyped || isExtraAsTyped || isCompound || isForm || isCapsAbbreviation ||
+            isOtherLanguageWord || rareWordAsTyped || typedAsOften;
         // Only a common enough word for so short a start (bl -> bleiben).
         bool sureEnough = FrequencyOf(ToLower(completions[0].text)) >= CompletionMinFrequency(lowerWord.size());
         middle = completions[0].text;
         middleIsActive = !wordAlreadyComplete && sureEnough;
         right = completions.size() > 1 ? completions[1].text : L"";
+        // The first reason that holds, in the order above.
+        if (middleIsActive)
+            why = L"completion";
+        else if (aWordAsTyped)
+            why = L"already a word";
+        else if (isExtraAsTyped)
+            why = L"listed as typed";
+        else if (isCompound)
+            why = L"compound";
+        else if (isForm)
+            why = L"word form";
+        else if (isCapsAbbreviation)
+            why = L"abbreviation";
+        else if (isOtherLanguageWord)
+            why = L"other language";
+        else if (rareWordAsTyped)
+            why = L"rare word";
+        else if (typedAsOften)
+            why = L"typed as often";
+        else
+        {
+            why = L"too rare";
+            result.whyFrequency = FrequencyOf(ToLower(completions[0].text));
+            result.whyNeeded = CompletionMinFrequency(lowerWord.size());
+        }
     }
     // "INtune" (shiftSlip): nothing else on offer, so only the capital is
     // fixed, as for "HAus" - not "Intime".
@@ -1332,6 +1416,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
         right = middle;
         middle = Capitalize(lowerWord);
         middleIsActive = true;
+        why = L"shift slip";
     }
     // "Peters": the name's s stays in the middle (capitalized if typed
     // small), "Peter's" is on offer on the right.
@@ -1339,6 +1424,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     {
         middle = std::iswlower(word[0]) ? Capitalize(word) : word;
         middleIsActive = middle != word;
+        why = L"name genitive";
         right = Capitalize(sStem) + L"'s";
     }
 
@@ -1357,6 +1443,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
         {
             middle.clear();
             middleIsActive = false;
+            why = L"";
         }
     }
     else
@@ -1388,6 +1475,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
             right = std::move(middle);
             middle = Capitalize(word);
             middleIsActive = true;
+            why = L"sentence start";
         }
         right = Capitalize(std::move(right));
     }

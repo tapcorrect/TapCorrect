@@ -305,14 +305,34 @@ namespace
         Check(L"learnIfKept: not for \"1 hallo\" (nothing to change)", !german.Suggest(L"1 hallo", true).learnIfKept);
         Check(L"learnIfKept: \"1 haus\" (a casing fix)", german.Suggest(L"1 haus", true).learnIfKept);
 
+        // Suggestions::why, for the diagnostics file: the rule behind the
+        // middle, or why Space leaves a gray one.
+        auto why = [](const SuggestionEngine &engine, const wchar_t *text)
+        {
+            return std::wstring(engine.Suggest(text, true).why);
+        };
+        Check(L"why: \"1 teh\" is a correction", why(english, L"1 teh") == L"correction");
+        Check(L"why: \"1 haus\" is casing", why(german, L"1 haus") == L"casing");
+        Check(L"why: \"1 ih\" is an inner letter", why(german, L"1 ih") == L"inner letter");
+        Check(L"why: \"1 hel\" is a completion", why(english, L"1 hel") == L"completion");
+        Suggestions bl = german.Suggest(L"1 bl", true);
+        Check(L"why: \"1 bl\" (bleiben) stays gray, too rare (" + std::wstring(bl.why) + L")",
+            std::wstring(bl.why) == L"too rare" && !bl.middleIsActive && bl.whyFrequency < bl.whyNeeded);
+        Suggestions word = german.Suggest(L"1 Haus", true);
+        Check(L"why: \"1 Haus\" with a gray middle is already a word (" + std::wstring(word.why) + L")",
+            word.middle.empty() || word.middleIsActive || std::wstring(word.why) == L"already a word");
+        Check(L"why: \"hallo\" at the field start is the sentence start", why(german, L"hallo") == L"sentence start");
+
         // Before: "gehr" (a surname) is in no list, one slip from "geht", and
         // the counts don't know it, so it's corrected. ("hehr" was the
         // example until the counts kept it: a real word, two slips from any
         // correction.)
         Check(L"de: \"gehr\" is corrected while unknown", space(german, L"1 gehr") != L"1 gehr ");
-        // Kept once: not learned yet (it is learned the second time).
+        // Kept once or twice: not learned yet (it is learned the third time).
         keep({ L"gehr" }, 1);
         Check(L"de: \"gehr\" kept once: still corrected", space(german, L"1 gehr") != L"1 gehr ");
+        keep({ L"gehr" }, 2);
+        Check(L"de: \"gehr\" kept twice: still corrected", space(german, L"1 gehr") != L"1 gehr ");
         learn({ L"gehr" });
         Check(L"de: learned \"gehr\" stays", space(german, L"1 gehr") == L"1 gehr ");
         Check(L"de: learned \"gehr\" still gets a sentence-start capital", space(german, L"gehr") == L"Gehr ");
@@ -332,18 +352,40 @@ namespace
         Check(L"en: learned \"iPredict\" at a sentence start stays \"iPredict\"", space(english, L"iPredict") == L"iPredict ");
         Check(L"en: \"ipredict\" at a sentence start -> \"iPredict\"", space(english, L"ipredict") == L"iPredict ");
 
-        // Overruling the word list: the same, kept twice.
+        // Overruling the word list: the same, kept three times.
         keep({ L"haus" }, 1);
         Check(L"de: \"haus\" kept once: still \"Haus\"", space(german, L"1 haus") == L"1 Haus ");
         learn({ L"haus" });
-        Check(L"de: \"haus\" kept twice: stays \"haus\"", space(german, L"1 haus") == L"1 haus ");
+        Check(L"de: \"haus\" kept three times: stays \"haus\"", space(german, L"1 haus") == L"1 haus ");
         Check(L"de: ... and \"Haus\" is still fine", space(german, L"1 Haus") == L"1 Haus ");
         Check(L"de: ... and \"hau\" completes to the learned casing", german.Suggest(L"1 hau", true).middle != L"Haus");
         keep({ L"im" }, 1);
         Check(L"en: \"im\" kept once: still \"I'm\"", space(english, L"1 im") == L"1 I'm ");
         learn({ L"im" });
-        Check(L"en: \"im\" kept twice: stays \"im\"", space(english, L"1 im") == L"1 im ");
+        Check(L"en: \"im\" kept three times: stays \"im\"", space(english, L"1 im") == L"1 im ");
         Check(L"de: ... German \"im\" unaffected", space(german, L"1 im") == L"1 im ");
+        // Words learned when two keeps were enough stay learned
+        // (KeepLearnedFrom, run once by the tray); a word kept once stays
+        // kept once.
+        {
+            LearnedWords before;
+            before.Add(L"gehr");
+            before.Add(L"gehr");
+            before.Add(L"Kowalski");
+            before.Add(L"Kowalski");
+            before.Add(L"Kowalski");
+            before.Add(L"once");
+            Check(L"learned: raising the count keeps the words kept twice", before.KeepLearnedFrom(LearnedWords::kTimesToLearnBefore) == 1);
+            LearnedWords after;
+            after.Parse(before.Serialize());
+            Check(L"learned: ... \"gehr\" learned", after.TimesKept(L"gehr") == LearnedWords::kTimesToLearn);
+            Check(L"learned: ... \"Kowalski\" unchanged", after.TimesKept(L"Kowalski") == 3);
+            Check(L"learned: ... \"once\" still once", after.TimesKept(L"once") == 1);
+            Check(L"learned: ... a second run changes nothing", after.KeepLearnedFrom(LearnedWords::kTimesToLearnBefore) == 0);
+            english.SetLearnedWords(after);
+            german.SetLearnedWords(after);
+            Check(L"de: ... and \"gehr\" stays", space(german, L"1 gehr") == L"1 gehr ");
+        }
         // A word the list already has as typed teaches nothing.
         learn({ L"the" });
         Check(L"en: learning a known word adds nothing", english.GetLearnedWords().WordCount() == 0);
@@ -830,6 +872,12 @@ namespace
         wprintf(L"word:        \"%s\"\n", Show(s.word).c_str());
         wprintf(L"middle:      \"%s\"%s\n", Show(s.middle).c_str(),
             s.middle.empty() ? L"" : s.middleIsActive ? L" (Space applies it)" : L" (click only)");
+        if (*s.why != 0)
+        {
+            std::wstring numbers = s.whyNeeded > 0
+                ? L" (" + std::to_wstring(s.whyFrequency) + L", needs " + std::to_wstring(s.whyNeeded) + L")" : L"";
+            wprintf(L"why:         %s%s\n", s.why, numbers.c_str());
+        }
         wprintf(L"right:       \"%s\"\n", Show(s.right).c_str());
         wprintf(L"after Space: \"%s\"\n", Show(AfterSpace(text, s)).c_str());
         // What autocorrect alone would say, before the engine's own rules

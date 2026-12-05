@@ -537,6 +537,18 @@ function Check-PopupShown([string]$name) {
         Expected = "visible"; Actual = $(if ($shown) { "visible" } else { "hidden" }); Polls = 1 })
 }
 
+# The count Check-Kept reads, once (no waiting).
+function Get-Kept([string]$word) {
+    $kept = 0
+    if (Test-Path $learnedPath) {
+        foreach ($line in [IO.File]::ReadAllLines($learnedPath, [Text.Encoding]::UTF8)) {
+            if ($line -ceq $word) { $kept++ }
+            elseif ($line -ceq "-$word" -and $kept -gt 0) { $kept-- }
+        }
+    }
+    return $kept
+}
+
 # How often the learned-words file has word kept (exact casing): one line
 # each time, a "-word" line takes one back (src/prediction/learned_words.h).
 # Polls: the text service writes the file on a thread of its own, a moment
@@ -874,7 +886,24 @@ try {
         Start-Sleep -Milliseconds 200
         $hwnd = [PiE2E]::FindWindowByTitle($marker)
     }
-    if ($hwnd -eq [IntPtr]::Zero) { throw "Test window didn't appear." }
+    if ($hwnd -eq [IntPtr]::Zero) {
+        # What was on screen instead: the visible windows and a picture
+        # (next to the popup picture when one was asked for).
+        $titles = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "$($_.ProcessName): '$($_.MainWindowTitle)'" })
+        Write-Host "Windows on screen: $($titles -join '; ')"
+        $shotPath = if ($PopupScreenshot) { [IO.Path]::ChangeExtension($PopupScreenshot, ".nowindow.png") } else { Join-Path $WorkDir "nowindow.png" }
+        try {
+            Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $shot = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+            $g = [System.Drawing.Graphics]::FromImage($shot)
+            $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $shot.Size)
+            $shot.Save($shotPath)
+            $g.Dispose(); $shot.Dispose()
+            Write-Host "Screen: $shotPath"
+        } catch { Write-Host "No screenshot: $_" }
+        throw "Test window didn't appear."
+    }
     $targetPid = [uint32]0
     [PiE2E]::TargetThread = [PiE2E]::GetWindowThreadProcessId($hwnd, [ref]$targetPid)
     $ownerName = (Get-Process -Id $targetPid).ProcessName
@@ -995,13 +1024,13 @@ try {
     if ($diagnosticsBuild) {
         $recordedKind = if ($word -ieq $expectedCorrection) { "casing" } else { "correct" }
         Check-Recorded "diagnostics: the correction recorded" @($recordedKind, "space", $word, $expectedCorrection)
-        Check-Recorded "diagnostics: the undo recorded" @("undo", $word, $expectedCorrection)
+        Check-Recorded "diagnostics: the undo recorded" @("undo", $recordedKind, $word, $expectedCorrection)
     }
 
     # Then Space keeps it rather than correcting it again: kept once. A word
-    # is learned the second time it's kept (LearnedWords::kTimesToLearn),
-    # quietly - no notice. So typed again it's still corrected; undone and
-    # kept again, it's learned and stays the third time. Any existing
+    # is learned the third time it's kept (LearnedWords::kTimesToLearn),
+    # quietly - no notice. So typed again it's still corrected, twice;
+    # undone and kept a third time, it's learned and stays. Any existing
     # learned words are put back right after.
     [PiE2E]::Tap(0x20)
     Settle 700
@@ -1015,11 +1044,18 @@ try {
     Check "typed again -> still corrected" "$prefix$word $corrected "
     [PiE2E]::Tap(0x08); Settle 700
     [PiE2E]::Tap(0x20); Settle 700
-    Check-Kept "undone and kept again -> learned" $word 2
+    Check-Kept "undone and kept again -> not learned yet" $word 2
     [PiE2E]::TypeWord($word)
     [PiE2E]::Tap(0x20)
     Settle 700
-    Check "typed a third time -> stays" "$prefix$word $word $word "
+    Check "typed a third time -> still corrected" "$prefix$word $word $corrected "
+    [PiE2E]::Tap(0x08); Settle 700
+    [PiE2E]::Tap(0x20); Settle 700
+    Check-Kept "undone and kept a third time -> learned" $word 3
+    [PiE2E]::TypeWord($word)
+    [PiE2E]::Tap(0x20)
+    Settle 700
+    Check "typed a fourth time -> stays" "$prefix$word $word $word $word "
     & $script:restoreLearned
 
     # An undone word that's edited instead: the diagnostics file says what
@@ -1284,18 +1320,26 @@ try {
     }
 
     # Ctrl+Z right after a key taught a word takes that keep back: undone and
-    # kept twice (learned), then Ctrl+Z - kept once again, and typed, the word
-    # is corrected as before.
+    # kept until learned, then Ctrl+Z - kept twice again, and typed, the word
+    # is corrected as before. Until learned, not three times: a word no list
+    # knows is also learned when typed unchanged three times
+    # (kTimesTypedToLearn), and each keep counts as one of those, as do its
+    # earlier uses in this run - it may be learned at the second keep.
     Clear-Field
     [PiE2E]::TypeText("1 $word"); [PiE2E]::Tap(0x20); Settle 700
     [PiE2E]::Tap(0x08); Settle 700
-    [PiE2E]::Tap(0x20); Settle 700
-    [PiE2E]::TypeWord($word); [PiE2E]::Tap(0x20); Settle 700
-    [PiE2E]::Tap(0x08); Settle 700
     [PiE2E]::Tap(0x20); Settle 400
-    Check-Kept "undone and kept twice -> learned" $word 2
+    for ($round = 2; $round -le 3 -and (Get-Kept $word) -lt 3; $round++) {
+        # The file is written a moment after the key (BackgroundWriter).
+        Start-Sleep -Milliseconds 300
+        if ((Get-Kept $word) -ge 3) { break }
+        [PiE2E]::TypeWord($word); [PiE2E]::Tap(0x20); Settle 700
+        [PiE2E]::Tap(0x08); Settle 700
+        [PiE2E]::Tap(0x20); Settle 400
+    }
+    Check-Kept "undone and kept until learned" $word 3
     [PiE2E]::Chord(0x11, 0x5A); Settle 400   # Ctrl+Z
-    Check-Kept "then Ctrl+Z -> kept once again" $word 1
+    Check-Kept "then Ctrl+Z -> kept twice again" $word 2
     Clear-Field
     [PiE2E]::TypeText("1 $word"); [PiE2E]::Tap(0x20); Settle 700
     Check "Ctrl+Z after a keep: corrected again" "1 $corrected "

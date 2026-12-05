@@ -331,7 +331,7 @@ void TextService::Learn(const std::wstring &word, bool fromUse)
 {
     if (!LearnedWords::IsLearnable(word))
         return;
-    // Kept once more - learned the second time (LearnedWords::kTimesToLearn).
+    // Kept once more - learned the third time (LearnedWords::kTimesToLearn).
     // Typed often enough without changing it: learned right away. Quietly:
     // the tray's "Learned words" menu lists them.
     int times = fromUse ? std::max(1, LearnedWords::kTimesToLearn - _learnedWords.TimesKept(word)) : 1;
@@ -369,7 +369,8 @@ void TextService::Unlearn(const std::wstring &word)
     Note(L"unlearn", L"", { word });
 }
 
-void TextService::Note(const wchar_t *event, std::wstring_view how, std::initializer_list<std::wstring_view> words) const
+void TextService::Note(const wchar_t *event, std::wstring_view how, std::initializer_list<std::wstring_view> words,
+    std::wstring_view detail) const
 {
     if (!Diagnostics::IsAvailableInThisBuild())
         return;
@@ -381,6 +382,8 @@ void TextService::Note(const wchar_t *event, std::wstring_view how, std::initial
         fields.push_back(how);
     for (const std::wstring &word : masked)
         fields.push_back(word);
+    if (!detail.empty())
+        fields.push_back(detail);
     // However many words there are, all of them are recorded.
     Diagnostics::Record(_typingGerman ? L"de" : L"en", event, std::span<const std::wstring_view>(fields));
 }
@@ -1212,6 +1215,10 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
         {
             _typingGerman = at.german;
             Logging::Debug(at.german ? L"language: German" : L"language: English");
+            // Which word tipped it, and whether detection or the tray's
+            // choice did.
+            if (!at.suggestions.word.empty())
+                Note(L"lang", LanguageState::IsAutoDetectOn() ? L"detected" : L"chosen", { at.suggestions.word });
         }
         suggestions = at.suggestions;
         // Not typed - pasted, or more letters at once than keys typed: left
@@ -1261,6 +1268,7 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
         _rightSuggestion = suggestions.right;
         _learnIfKept = suggestions.learnIfKept;
         _middleOnlyAddsLetters = suggestions.middleOnlyAddsLetters;
+        _middleWhy = suggestions.why;
 
         // Suggestion state (_middleSuggestion/_middleIsAutocorrect/etc.) is
         // always computed and kept live regardless of this setting -
@@ -1341,7 +1349,10 @@ bool TextService::ReadWordAtCaret(TfEditCookie ec, ITfRange *caret, WordAtCaret 
     // the language ("und" became "understand" after pasted English). The word at the
     // caret counts unless it was pasted or dismissed.
     bool wordAtCaretTyped = !_pasting && (_dismissedWord.empty() || !out.before.ends_with(_dismissedWord));
-    out.german = _detector.Detect(out.before, tray, &_typedWords, wordAtCaretTyped) == LanguageDetector::Language::German;
+    // With detection off in the tray, always the selected language.
+    out.german = LanguageState::IsAutoDetectOn()
+        ? _detector.Detect(out.before, tray, &_typedWords, wordAtCaretTyped) == LanguageDetector::Language::German
+        : tray == LanguageDetector::Language::German;
     out.suggestions = (out.german ? _german : _english).Suggest(out.before, out.reachesDocumentStart);
 
     if (out.suggestions.word.empty())
@@ -1625,6 +1636,15 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
             // Space or a mark in a session that ran at once: the app types
             // the key's character after our edit, whatever became of it.
             bool keyPasses = action != KeyAction::TakeRight && !*queued;
+            // Space with a gray middle: the word stays, and why it wasn't
+            // blue - what to look at when a wanted word wasn't taken.
+            if (!apply && action == KeyAction::Space && !behind && !s.middle.empty() && s.middle != s.word)
+            {
+                std::wstring why = leftAlone ? L"left alone" : s.why;
+                if (!leftAlone && s.whyNeeded > 0)
+                    why += L" " + std::to_wstring(s.whyFrequency) + L"<" + std::to_wstring(s.whyNeeded);
+                self->Note(L"passive", why, { s.word, s.middle, s.right });
+            }
             if (!apply)
             {
                 // A tap of Ctrl types nothing of its own, and a key the app
@@ -1657,11 +1677,12 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
             bool learnIfKept = action != KeyAction::TakeRight && s.learnIfKept;
             // For the diagnostics file.
             const wchar_t *event = action == KeyAction::TakeRight ? L"right" : MiddleKind(s.middleOnlyAddsLetters, word, chosen);
+            const wchar_t *why = action == KeyAction::TakeRight ? L"" : s.why;
             std::wstring how = action == KeyAction::TakeRight ? L"ctrl" : action == KeyAction::Space ? L"space" : L"mark " + std::wstring(1, trailing);
             steps->range = HoldRef(at.wordRange);
             steps->text = text;
             steps->keyFollows = keyPasses;
-            steps->done = [self, word, chosen, trailing, keyPasses, learnIfKept, event, how](TfEditCookie ec, StepwiseReplace &st, bool ok)
+            steps->done = [self, word, chosen, trailing, keyPasses, learnIfKept, event, why, how](TfEditCookie ec, StepwiseReplace &st, bool ok)
             {
                 if (!ok)
                 {
@@ -1686,8 +1707,9 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
                 self->_lastCorrection.replacement = chosen + trailing;
                 self->_lastCorrection.typedKey = keyPasses ? trailing : 0;
                 self->_lastCorrection.learnIfKept = learnIfKept;
+                self->_lastCorrection.event = event;
                 Logging::Debug(L"Autocorrect: [" + Logging::Text(word) + L"] -> [" + Logging::Text(chosen + trailing) + L"]");
-                self->Note(event, how, { word, chosen });
+                self->Note(event, how, { word, chosen }, why);
                 self->_typedWords.Add(chosen);
                 if (how == L"space")
                     ++g_spaceUses;
@@ -1846,6 +1868,7 @@ bool TextService::AcceptCandidate(int index, wchar_t trailing)
         MiddleKind(_middleOnlyAddsLetters, original, _middleSuggestion);
     std::wstring offered = index == 0 ? _middleSuggestion : replacement;
     std::wstring how = index == 0 && _middleIsAutocorrect ? L"click active" : L"click";
+    const wchar_t *why = index == 2 ? L"" : _middleWhy;
     // The undo record covers the trailing character too: Backspace right
     // after "the," gives back "teh", as after "the " - it undoes what the
     // last key did.
@@ -1867,7 +1890,7 @@ bool TextService::AcceptCandidate(int index, wchar_t trailing)
         ITfRange *range = RangeBeforeCaret(ec, st.pic.get(), original);
         st.range = range != nullptr ? TakeRef(range) : stored;
     };
-    steps->done = [self, replacement, original, isCorrection, learnIfKept, event, offered, how](TfEditCookie ec, StepwiseReplace &st, bool ok)
+    steps->done = [self, replacement, original, isCorrection, learnIfKept, event, why, offered, how](TfEditCookie ec, StepwiseReplace &st, bool ok)
     {
         if (!ok)
             return;
@@ -1879,8 +1902,9 @@ bool TextService::AcceptCandidate(int index, wchar_t trailing)
             self->_lastCorrection.replacement = replacement;
             self->_lastCorrection.typedKey = 0;
             self->_lastCorrection.learnIfKept = learnIfKept;
+            self->_lastCorrection.event = event;
         }
-        self->Note(event, how, { original, offered });
+        self->Note(event, how, { original, offered }, why);
         self->_typedWords.Add(replacement);
     };
 
@@ -1910,6 +1934,8 @@ bool TextService::RevertLastCorrection()
 
     std::wstring original = _lastCorrection.original;
     std::wstring written = _lastCorrection.replacement;
+    // What is taken back, for the diagnostics file.
+    const wchar_t *kind = _lastCorrection.event;
     auto steps = std::make_shared<StepwiseReplace>();
     steps->pic = HoldRef(_focusedContext);
     steps->text = original;
@@ -1955,7 +1981,7 @@ bool TextService::RevertLastCorrection()
         _undone = {};
     }
     else
-        Note(L"undo", L"", { original, result });
+        Note(L"undo", kind, { original, result });
 
     // Ownership cleanup (_lastCorrection.active) is the caller's job
     // (OnKeyDown calls ClearPendingCorrection() right after this) - this

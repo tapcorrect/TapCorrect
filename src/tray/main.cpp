@@ -1,11 +1,11 @@
-// PredictiveInputTray.exe - the only UI for choosing English vs German.
+// PredictiveInputTray.exe - the settings of the text service.
 // Deliberately not part of PredictiveInputTIP.dll:
 // the DLL has no independent lifetime of its own (it's loaded reactively
 // into whichever host process currently has focus), so it can't own a
 // persistent taskbar icon. This is a small standalone process whose only
-// job is showing that icon, its right-click menu and the global shortcuts
-// (Ctrl+Shift+Q on/off, Ctrl+Shift+W language), the "Excluded apps" and
-// "Learned words" lists, and publishing the choices via
+// job is showing that icon, its short right-click menu, the settings window
+// (settings_window.h) and the global shortcuts (Ctrl+Shift+Q on/off,
+// Ctrl+Shift+W language), and publishing the choices via
 // LanguageState/AppExclusions for every TIP instance to read.
 #include "../common/app_exclusions.h"
 #include "../common/language_state.h"
@@ -18,8 +18,11 @@
 #include "../prediction/utf8.h"
 #include "open_apps.h"
 #include "osd.h"
+#include "settings_window.h"
 #include "stale_apps.h"
+#include "tray_commands.h"
 #include "tray_icon.h"
+#include "tray_text.h"
 #include "updater.h"
 
 #include <windows.h>
@@ -27,6 +30,7 @@
 #include <algorithm>
 #include <cwctype>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -56,35 +60,13 @@ namespace
     // test (sandbox_inside.ps1) can see what it said.
     constexpr wchar_t kRestartNoticeVersionValue[] = L"RestartNoticeVersion";
     constexpr wchar_t kRestartNoticeAppsValue[] = L"RestartNoticeApps";
+    // When the text service was first installed for this user (FILETIME
+    // ticks, REG_QWORD); 0 for a user from before it was kept, who then
+    // isn't told about apps open since before the install.
+    constexpr wchar_t kInstalledAtValue[] = L"InstalledAt";
 
-    constexpr UINT kMenuIdEnglish = 1001;
-    constexpr UINT kMenuIdGerman = 1002;
-    constexpr UINT kMenuIdAutoStart = 1003;
-    constexpr UINT kMenuIdExit = 1004;
-    constexpr UINT kMenuIdEnabled = 1005;
-    constexpr UINT kMenuIdShowPopup = 1006;
-    // "Highlight color": kMenuIdHighlightBase + preset index, and soft/strong.
-    constexpr UINT kMenuIdHighlightBase = 1100;
-    constexpr UINT kMenuIdHighlightStrong = 1099;
-    // "Excluded apps" entries: kMenuIdAppBase + index into g_menuApps.
-    constexpr UINT kMenuIdAppBase = 2000;
-    constexpr UINT kMaxMenuApps = 500;
-    // "Learned words" entries: kMenuIdWordBase + index into g_menuWords.
-    constexpr UINT kMenuIdWordBase = 3000;
-    constexpr UINT kMaxMenuWords = 1000;
-    constexpr UINT kMenuIdForgetAll = 1007;
-    constexpr UINT kMenuIdInstallUpdate = 1008;
-    constexpr UINT kMenuIdCheckForUpdates = 1009;
-    constexpr UINT kMenuIdUpdateNow = 1014;
-    constexpr UINT kMenuIdGuide = 1015;
-    // "Diagnostics" submenu (common/diagnostics.h).
-    constexpr UINT kMenuIdDiagnostics = 1010;
-    constexpr UINT kMenuIdDiagnosticsOpen = 1011;
-    constexpr UINT kMenuIdDiagnosticsFolder = 1012;
-    constexpr UINT kMenuIdDiagnosticsClear = 1013;
-    // The newest learned words are listed right in the submenu, the rest
-    // under "Older".
-    constexpr size_t kRecentWords = 20;
+    using namespace TrayCommands;
+    using TrayText::Pick;
 
     // Global shortcuts, kept in this one place so they are easy to change. RegisterHotKey makes them take precedence over
     // every app: Ctrl+Shift+W otherwise closes the window in Chrome, Edge
@@ -94,8 +76,12 @@ namespace
     constexpr UINT kHotkeyModifiers = MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
     constexpr UINT kToggleEnabledKey = 'Q';
     constexpr UINT kSwitchLanguageKey = 'W';
-    constexpr wchar_t kToggleEnabledShortcut[] = L"Ctrl+Shift+Q";
-    constexpr wchar_t kSwitchLanguageShortcut[] = L"Ctrl+Shift+W";
+
+    // "Ctrl+Shift+Q", or "Strg+Umschalt+Q" as a German keyboard says it.
+    std::wstring ShortcutLabel(wchar_t key)
+    {
+        return std::wstring(Pick(L"Ctrl+Shift+", L"Strg+Umschalt+")) + key;
+    }
 
     NOTIFYICONDATAW g_notifyIconData{};
     HICON g_icon = nullptr;
@@ -109,20 +95,9 @@ namespace
     bool g_toggleEnabledHotkeyRegistered = false;
     bool g_switchLanguageHotkeyRegistered = false;
 
-    // The apps behind the "Excluded apps" entries of the menu currently
-    // open, by command ID (kMenuIdAppBase + index). Rebuilt on every open.
-    std::vector<AppExclusions::App> g_menuApps;
-    // The same for the "Learned words" entries.
-    std::vector<std::wstring> g_menuWords;
-    // Which of them were clicked while the menu is open: the menu stays open
-    // (forgetting a few words shouldn't take reopening it each time), a
-    // clicked word turns gray, a second click keeps it after all.
-    // Forgotten when the menu closes.
-    std::vector<bool> g_menuWordForgotten;
-    // The item the mouse or the arrow keys are on (WM_MENUSELECT), and the
-    // menu it's in - what a click or Enter acts on.
-    UINT g_menuSelectedId = 0;
-    HMENU g_menuSelectedIn = nullptr;
+    // The app the menu's "Turn off in ..." entry is for, while it's open.
+    std::optional<AppExclusions::App> g_menuLastApp;
+    HINSTANCE g_instance = nullptr;
     // Signaled by the registry when the "Excluded apps" list changes.
     HANDLE g_exclusionsChanged = nullptr;
 
@@ -133,9 +108,9 @@ namespace
     {
         constexpr char version[] = PI_VERSION;
         std::wstring text = sizeof(version) > 1 ? L"Version " + std::wstring(version, version + sizeof(version) - 1)
-                                                : std::wstring(L"Development build");
+                                                : std::wstring(Pick(L"Development build", L"Entwicklungsversion"));
         if (Diagnostics::IsAvailableInThisBuild())
-            text += L" (diagnostics)";
+            text += Pick(L" (diagnostics)", L" (Diagnose)");
         return text;
     }
 
@@ -199,6 +174,28 @@ namespace
         LanguageState::PublishLearnedWordsChanged();
     }
 
+    // A word counts as learned after LearnedWords::kTimesToLearn keeps. When
+    // that count was raised, words learned under the lower one would quietly
+    // be corrected again; once per user, they're kept up to the new count.
+    // The registry remembers which count the file was last brought up to.
+    void KeepWordsLearnedUnderEarlierRule()
+    {
+        constexpr wchar_t kRuleValue[] = L"LearnedWordsRule";
+        DWORD rule = 0;
+        DWORD size = sizeof(rule);
+        if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, kRuleValue, RRF_RT_REG_DWORD, nullptr, &rule, &size) !=
+            ERROR_SUCCESS)
+            rule = LearnedWords::kTimesToLearnBefore;
+        if (static_cast<int>(rule) >= LearnedWords::kTimesToLearn)
+            return;
+        LearnedWords learned;
+        learned.Parse(LearnedWordsFile::Read());
+        if (learned.KeepLearnedFrom(static_cast<int>(rule)) > 0 && !LearnedWordsFile::Write(learned.Serialize()))
+            return; // tried again at the next start
+        DWORD now = LearnedWords::kTimesToLearn;
+        RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, kRuleValue, REG_DWORD, &now, sizeof(now));
+    }
+
     void OnLearnedWordsChanged(HWND hwnd)
     {
         if (g_learnedWordsChanged != nullptr && !FindNextChangeNotification(g_learnedWordsChanged))
@@ -217,14 +214,19 @@ namespace
 
     const wchar_t *LanguageName(LanguageState::Language language)
     {
-        return language == LanguageState::Language::German ? L"German" : L"English";
+        if (language == LanguageState::Language::German)
+            return Pick(L"German", L"Deutsch");
+        return Pick(L"English", L"Englisch");
     }
 
     // Menu label with the shortcut right-aligned (the "\t" convention), or
     // a note that another app has taken it.
-    std::wstring WithShortcut(const wchar_t *label, const wchar_t *shortcut, bool registered)
+    std::wstring WithShortcut(const wchar_t *label, wchar_t key, bool registered)
     {
-        return std::wstring(label) + L"\t" + (registered ? std::wstring(shortcut) : std::wstring(shortcut) + L" (in use by another app)");
+        std::wstring shortcut = ShortcutLabel(key);
+        if (!registered)
+            shortcut += Pick(L" (in use by another app)", L" (von einer anderen App belegt)");
+        return std::wstring(label) + L"\t" + shortcut;
     }
 
     // The icon (src/tray/tray_icon.cpp) drawn for the taskbar's current
@@ -239,11 +241,9 @@ namespace
         if (icon != nullptr)
             g_notifyIconData.hIcon = icon;
 
-        const wchar_t *langName =
-            LanguageState::Read() == LanguageState::Language::German ? L"German" : L"English";
-        std::wstring tip = std::wstring(Product::kDisplayName) + L" \x2014 " + langName;
+        std::wstring tip = std::wstring(Product::kDisplayName) + L" \x2014 " + LanguageName(LanguageState::Read());
         if (!enabled)
-            tip += L" (disabled)";
+            tip += Pick(L" (off)", L" (aus)");
         tip += wchar_t(0x000A) + VersionText();
         wcsncpy_s(g_notifyIconData.szTip, tip.c_str(), _TRUNCATE);
         Shell_NotifyIconW(NIM_MODIFY, &g_notifyIconData);
@@ -285,81 +285,21 @@ namespace
         return escaped;
     }
 
-    // "Excluded apps" submenu: a one-click entry for the app the user was
-    // last in, every open app (checked = excluded), and the excluded apps
-    // that aren't open in a submenu of their own.
-    HMENU BuildExcludedAppsMenu()
-    {
-        g_menuApps.clear();
-        std::vector<AppExclusions::App> excluded = AppExclusions::List();
-        auto isExcluded = [&](const std::wstring &exe)
-        {
-            return std::any_of(excluded.begin(), excluded.end(),
-                [&](const AppExclusions::App &app) { return app.exe == exe; });
-        };
-        auto commandFor = [](const AppExclusions::App &app)
-        {
-            g_menuApps.push_back(app);
-            return kMenuIdAppBase + static_cast<UINT>(g_menuApps.size() - 1);
-        };
-
-        HMENU menu = CreatePopupMenu();
-        if (auto last = OpenApps::LastApp())
-        {
-            std::wstring label = (isExcluded(last->exe) ? L"Include again: " : L"Exclude: ") + last->displayName;
-            AppendMenuW(menu, MF_STRING, commandFor(*last), MenuText(label).c_str());
-            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        }
-
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Open apps (checked = excluded)");
-        std::vector<AppExclusions::App> open = OpenApps::List();
-        for (const auto &app : open)
-        {
-            if (g_menuApps.size() >= kMaxMenuApps)
-                break;
-            AppendMenuW(menu, MF_STRING | (isExcluded(app.exe) ? MF_CHECKED : 0), commandFor(app),
-                MenuText(app.displayName).c_str());
-        }
-
-        HMENU notOpen = CreatePopupMenu();
-        int notOpenCount = 0;
-        for (const auto &app : excluded)
-        {
-            bool isOpen = std::any_of(open.begin(), open.end(),
-                [&](const AppExclusions::App &o) { return o.exe == app.exe; });
-            if (isOpen || g_menuApps.size() >= kMaxMenuApps)
-                continue;
-            AppendMenuW(notOpen, MF_STRING | MF_CHECKED, commandFor(app), MenuText(app.displayName).c_str());
-            ++notOpenCount;
-        }
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        if (notOpenCount > 0)
-        {
-            std::wstring label = L"Excluded, not open (" + std::to_wstring(notOpenCount) + L")";
-            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(notOpen), label.c_str());
-        }
-        else
-        {
-            DestroyMenu(notOpen);
-            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"No other excluded apps");
-        }
-        return menu;
-    }
-
-    // Shared by every "Excluded apps" entry: flips the app, confirms it on
-    // screen like the shortcuts do.
+    // The menu's entry for the last app: flips it, confirms it on screen
+    // like the shortcuts do. The settings window's list just ticks the box.
     void ToggleExcluded(const AppExclusions::App &app)
     {
         bool exclude = !AppExclusions::IsExcluded(app.exe);
         AppExclusions::SetExcluded(app, exclude);
-        g_osd.Show((exclude ? L"Autocorrect off in " : L"Autocorrect on in ") + app.displayName);
+        g_osd.Show((exclude ? Pick(L"Autocorrect off in ", L"Autokorrektur aus in ")
+                            : Pick(L"Autocorrect on in ", L"Autokorrektur an in ")) + app.displayName);
     }
 
-    // "Learned words" submenu: the words
-    // the text service learned (src/prediction/learned_words.h), newest
-    // first, each with a close mark - a click forgets it - and "Forget
-    // all...". Empty, it says how a word gets learned. Returns the number
-    // of words for the parent menu's label.
+    void SetExcluded(const AppExclusions::App &app, bool excluded)
+    {
+        AppExclusions::SetExcluded(app, excluded);
+    }
+
     // The learned words, newest first, one entry per word: forgetting takes
     // every casing ("haus" and "Haus" kept separately), so they're listed
     // once.
@@ -387,107 +327,6 @@ namespace
         return words;
     }
 
-    HMENU BuildLearnedWordsMenu(size_t &wordCount)
-    {
-        g_menuWords.clear();
-        std::vector<std::wstring> words = LearnedWordList();
-        wordCount = words.size();
-
-        HMENU menu = CreatePopupMenu();
-        if (words.empty())
-        {
-            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"No learned words yet");
-            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Keep a word twice (Backspace after a correction),");
-            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"or type a new word 3 times");
-            return menu;
-        }
-
-        auto append = [&](HMENU target, const std::wstring &word)
-        {
-            if (g_menuWords.size() >= kMaxMenuWords)
-                return;
-            UINT id = kMenuIdWordBase + static_cast<UINT>(g_menuWords.size());
-            g_menuWords.push_back(word);
-            AppendMenuW(target, MF_STRING, id, MenuText(word).c_str());
-            MENUITEMINFOW item{};
-            item.cbSize = sizeof(item);
-            item.fMask = MIIM_BITMAP;
-            item.hbmpItem = HBMMENU_POPUP_CLOSE;
-            SetMenuItemInfoW(target, id, FALSE, &item);
-        };
-
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Click words to forget them");
-        for (size_t i = 0; i < words.size() && i < kRecentWords; ++i)
-            append(menu, words[i]);
-        if (words.size() > kRecentWords)
-        {
-            HMENU older = CreatePopupMenu();
-            for (size_t i = kRecentWords; i < words.size(); ++i)
-                append(older, words[i]);
-            std::wstring label = L"Older (" + std::to_wstring(words.size() - kRecentWords) + L")";
-            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(older), label.c_str());
-        }
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, kMenuIdForgetAll, L"Forget all...");
-        return menu;
-    }
-
-    // A click (or Enter) on a learned word, caught before the menu would
-    // close: the word is marked and the menu stays open.
-    bool IsWordItem(UINT id)
-    {
-        return id >= kMenuIdWordBase && id - kMenuIdWordBase < g_menuWords.size();
-    }
-
-    BOOL CALLBACK InvalidateMenuWindow(HWND window, LPARAM)
-    {
-        wchar_t className[16] = {};
-        GetClassNameW(window, className, 16);
-        if (wcscmp(className, L"#32768") == 0)
-            InvalidateRect(window, nullptr, TRUE);
-        return TRUE;
-    }
-
-    void ToggleForgottenMark(UINT id)
-    {
-        size_t index = id - kMenuIdWordBase;
-        bool forgotten = !g_menuWordForgotten[index];
-        g_menuWordForgotten[index] = forgotten;
-        // Gray with the restore mark: forgotten when the menu closes; the
-        // close mark again: kept. (A plain menu has no strike-through, and
-        // longer text wouldn't fit the menu's width once it's open.)
-        MENUITEMINFOW item{};
-        item.cbSize = sizeof(item);
-        item.fMask = MIIM_STATE | MIIM_BITMAP;
-        item.fState = forgotten ? MFS_GRAYED : MFS_ENABLED;
-        item.hbmpItem = forgotten ? HBMMENU_POPUP_RESTORE : HBMMENU_POPUP_CLOSE;
-        SetMenuItemInfoW(g_menuSelectedIn, id, FALSE, &item);
-        EnumThreadWindows(GetCurrentThreadId(), InvalidateMenuWindow, 0);
-    }
-
-    LRESULT CALLBACK MenuFilterProc(int code, WPARAM wParam, LPARAM lParam)
-    {
-        if (code == MSGF_MENU && g_menuSelectedIn != nullptr && IsWordItem(g_menuSelectedId))
-        {
-            const MSG *msg = reinterpret_cast<const MSG *>(lParam);
-            bool key = msg->message == WM_KEYDOWN && (msg->wParam == VK_RETURN || msg->wParam == VK_SPACE);
-            bool click = false;
-            if (msg->message == WM_LBUTTONUP)
-            {
-                // Only on the menu itself - a click elsewhere closes it, as always.
-                wchar_t className[16] = {};
-                GetClassNameW(WindowFromPoint(msg->pt), className, 16);
-                click = wcscmp(className, L"#32768") == 0;
-            }
-            if (click || key)
-            {
-                ToggleForgottenMark(g_menuSelectedId);
-                return TRUE; // eaten: the menu doesn't run the command and stays open
-            }
-        }
-        return CallNextHookEx(nullptr, code, wParam, lParam);
-    }
-
     void ForgetWords(const std::vector<std::wstring> &words)
     {
         if (words.empty())
@@ -498,116 +337,32 @@ namespace
             learned.Remove(word);
         if (!LearnedWordsFile::Write(learned.Serialize()))
             return;
-        g_osd.Show(words.size() == 1 ? L"Forgotten: " + words[0]
-            : L"Forgotten: " + std::to_wstring(words.size()) + L" words");
+        g_osd.Show(words.size() == 1 ? Pick(L"Forgotten: ", L"Vergessen: ") + words[0]
+            : Pick(L"Forgotten: ", L"Vergessen: ") + std::to_wstring(words.size()) + Pick(L" words", L" W\x00F6rter"));
     }
 
-    void ForgetWord(const std::wstring &word)
+    // A question is asked over the settings window when it's in front.
+    HWND DialogOwner(HWND hwnd)
     {
-        LearnedWords learned;
-        learned.Parse(LearnedWordsFile::Read());
-        learned.Remove(word);
-        if (LearnedWordsFile::Write(learned.Serialize()))
-            g_osd.Show(L"Forgotten: " + word);
+        HWND front = GetForegroundWindow();
+        DWORD process = 0;
+        GetWindowThreadProcessId(front, &process);
+        return front != nullptr && process == GetCurrentProcessId() ? front : hwnd;
     }
 
     void ForgetAllWords(HWND hwnd)
     {
         size_t count = LearnedWordList().size();
-        std::wstring question = L"Forget all " + std::to_wstring(count) + (count == 1 ? L" learned word?" : L" learned words?") +
-            L"\n\nThey'll be corrected again like any word the dictionary doesn't know.";
-        if (MessageBoxW(hwnd, question.c_str(), Product::kDisplayName, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND) != IDYES)
+        std::wstring question = TrayText::German()
+            ? L"Alle " + std::to_wstring(count) + (count == 1 ? L" gelernte Wort vergessen?" : L" gelernten W\x00F6rter vergessen?") +
+                L"\n\nSie werden dann wieder korrigiert wie jedes Wort, das das W\x00F6rterbuch nicht kennt."
+            : L"Forget all " + std::to_wstring(count) + (count == 1 ? L" learned word?" : L" learned words?") +
+                L"\n\nThey'll be corrected again like any word the dictionary doesn't know.";
+        if (MessageBoxW(DialogOwner(hwnd), question.c_str(), Product::kDisplayName,
+                MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND) != IDYES)
             return;
         if (LearnedWordsFile::Write(""))
-            g_osd.Show(L"Learned words forgotten");
-    }
-
-    // "Highlight color" submenu: the color of the suggestion Space will
-    // apply (radio items), and whether it's a soft tint or the full color.
-    // Takes effect in every app on the next keystroke.
-    // A small color square for a menu item: 32-bit premultiplied ARGB with a
-    // gray outline, so even white shows. The caller deletes it.
-    HBITMAP CreateSwatch(COLORREF color, int size)
-    {
-        BITMAPINFO info{};
-        info.bmiHeader.biSize = sizeof(info.bmiHeader);
-        info.bmiHeader.biWidth = size;
-        info.bmiHeader.biHeight = -size; // top-down
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        info.bmiHeader.biCompression = BI_RGB;
-        void *bits = nullptr;
-        HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (bitmap == nullptr)
-            return nullptr;
-        auto *pixels = static_cast<DWORD *>(bits);
-        const int inset = (std::max)(1, size / 8); // breathing room inside the menu's icon column
-        for (int y = 0; y < size; ++y)
-        {
-            for (int x = 0; x < size; ++x)
-            {
-                DWORD pixel = 0; // transparent
-                bool inside = x >= inset && x < size - inset && y >= inset && y < size - inset;
-                if (inside)
-                {
-                    bool edge = x == inset || x == size - inset - 1 || y == inset || y == size - inset - 1;
-                    COLORREF c = edge ? RGB(128, 128, 128) : color;
-                    pixel = 0xFF000000 | (GetRValue(c) << 16) | (GetGValue(c) << 8) | GetBValue(c);
-                }
-                pixels[y * size + x] = pixel;
-            }
-        }
-        return bitmap;
-    }
-
-    // Swatch bitmaps of the menu currently open; freed once it closes.
-    std::vector<HBITMAP> g_menuBitmaps;
-
-    HMENU BuildHighlightMenu()
-    {
-        LanguageState::Highlight current = LanguageState::HighlightSetting();
-        HMENU menu = CreatePopupMenu();
-        const int swatchSize = GetSystemMetrics(SM_CYMENUCHECK);
-        for (int i = 0; i < HighlightColors::kCount; ++i)
-        {
-            AppendMenuW(menu, MF_STRING, kMenuIdHighlightBase + i, HighlightColors::kPresets[i].name);
-            // Each color as it would look with the current soft/strong choice.
-            HBITMAP swatch = CreateSwatch(HighlightColors::Resolve(i, current.strong).fill, swatchSize);
-            if (swatch != nullptr)
-            {
-                g_menuBitmaps.push_back(swatch);
-                MENUITEMINFOW item{};
-                item.cbSize = sizeof(item);
-                item.fMask = MIIM_BITMAP;
-                item.hbmpItem = swatch;
-                SetMenuItemInfoW(menu, kMenuIdHighlightBase + i, FALSE, &item);
-            }
-        }
-        int selected = (current.color >= 0 && current.color < HighlightColors::kCount) ? current.color : 0;
-        CheckMenuRadioItem(menu, kMenuIdHighlightBase, kMenuIdHighlightBase + HighlightColors::kCount - 1,
-            kMenuIdHighlightBase + selected, MF_BYCOMMAND);
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        // White has no strong version.
-        AppendMenuW(menu, MF_STRING | (current.strong ? MF_CHECKED : 0) | (selected == 0 ? MF_GRAYED : 0),
-            kMenuIdHighlightStrong, L"Strong colors");
-        return menu;
-    }
-
-    // A notification of the tray icon's; a click on it installs the update.
-    // The local diagnostics file (common/diagnostics.h): the switch, and
-    // the file itself to read or empty. Off by default; the entry says what
-    // it is, since it records the words typed.
-    HMENU BuildDiagnosticsMenu()
-    {
-        HMENU menu = CreatePopupMenu();
-        bool on = Diagnostics::IsEnabledSetting();
-        AppendMenuW(menu, MF_STRING | (on ? MF_CHECKED : 0), kMenuIdDiagnostics, L"Record corrections to a local file");
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Single words only, never sent anywhere");
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, kMenuIdDiagnosticsOpen, L"Open the file");
-        AppendMenuW(menu, MF_STRING, kMenuIdDiagnosticsFolder, L"Show in Explorer");
-        AppendMenuW(menu, MF_STRING, kMenuIdDiagnosticsClear, L"Clear the file...");
-        return menu;
+            g_osd.Show(Pick(L"Learned words forgotten", L"Gelernte W\x00F6rter vergessen"));
     }
 
     void ToggleDiagnostics()
@@ -633,7 +388,7 @@ namespace
 
     void ClearDiagnosticsFile(HWND hwnd)
     {
-        if (MessageBoxW(hwnd, L"Empty the diagnostics file?", Product::kDisplayName,
+        if (MessageBoxW(DialogOwner(hwnd), Pick(L"Empty the diagnostics file?", L"Die Diagnosedatei leeren?"), Product::kDisplayName,
             MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND) != IDYES)
         {
             return;
@@ -656,8 +411,9 @@ namespace
         g_lastBalloon = Balloon::UpdateOffered;
         NOTIFYICONDATAW info = g_notifyIconData;
         info.uFlags = NIF_INFO;
-        wcsncpy_s(info.szInfoTitle, (std::wstring(Product::kDisplayName) + L" update").c_str(), _TRUNCATE);
-        wcsncpy_s(info.szInfo, (L"Version " + version + L" is ready. Click to install.").c_str(), _TRUNCATE);
+        wcsncpy_s(info.szInfoTitle, (std::wstring(Product::kDisplayName) + Pick(L" update", L"-Update")).c_str(), _TRUNCATE);
+        wcsncpy_s(info.szInfo, (L"Version " + version + Pick(L" is ready. Click to install.",
+            L" ist bereit. Zum Installieren klicken.")).c_str(), _TRUNCATE);
         info.dwInfoFlags = NIIF_INFO;
         Shell_NotifyIconW(NIM_MODIFY, &info);
     }
@@ -702,6 +458,64 @@ namespace
         RegCloseKey(key);
     }
 
+    bool IsGermanUi()
+    {
+        return TrayText::German();
+    }
+
+    ULONGLONG ReadInstalledAt()
+    {
+        ULONGLONG value = 0;
+        DWORD size = sizeof(value);
+        if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, kInstalledAtValue, RRF_RT_REG_QWORD, nullptr, &value, &size) !=
+            ERROR_SUCCESS)
+        {
+            return 0;
+        }
+        return value;
+    }
+
+    // At the first start: when the install happened, so apps open since
+    // before it can be named (StaleApps::FindNotYetActive). The creation time
+    // of the registered file, not now: the first start may come later, at the
+    // next sign-in, after apps that already got the text service. Before the
+    // language is saved: a saved one marks a user from before this existed.
+    void NoteInstallTime()
+    {
+        HKEY key = nullptr;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, kSettingsKey, 0, nullptr, REG_OPTION_NON_VOLATILE,
+                KEY_QUERY_VALUE | KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS)
+        {
+            return;
+        }
+        if (RegQueryValueExW(key, kInstalledAtValue, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS)
+        {
+            bool usedBefore = RegQueryValueExW(key, L"Language", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
+            ULONGLONG at = 0;
+            if (!usedBefore)
+            {
+                FILETIME now{};
+                GetSystemTimeAsFileTime(&now);
+                ULONGLONG nowTicks = (static_cast<ULONGLONG>(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+                at = StaleApps::RegisteredSince();
+                if (at == 0 || at > nowTicks)
+                    at = nowTicks;
+            }
+            RegSetValueExW(key, kInstalledAtValue, 0, REG_QWORD, reinterpret_cast<const BYTE *>(&at), sizeof(at));
+        }
+        RegCloseKey(key);
+    }
+
+    // "Starte Chrome und Word neu ..." for the notice; the menu's two lines.
+    // German for a German Windows (tray_text.h).
+    std::wstring NotYetActiveNotice(const std::wstring &names)
+    {
+        if (IsGermanUi())
+            return L"Starte " + names + L" neu, dann klappt es auch dort. Was du ab jetzt " + std::wstring(1, 0x00F6) +
+                L"ffnest, hat es sofort.";
+        return L"Restart " + names + L" to use it there. Apps you open from now on have it right away.";
+    }
+
     // The first start of a new version (an update, or the first install):
     // the restart notice is due once, a little later.
     void ScheduleRestartNotice(HWND hwnd)
@@ -722,9 +536,26 @@ namespace
         if (!StaleApps::CanCheck())
             return;
         auto stale = StaleApps::Find();
-        std::wstring names = StaleApps::JoinNames(stale);
+        std::wstring names = StaleApps::JoinNames(stale, IsGermanUi());
         if (stale.empty())
         {
+            // The first install: apps open since before it don't have the
+            // text service yet. Said once; the menu keeps saying it.
+            bool firstNotice = ReadSettingString(kRestartNoticeVersionValue).empty();
+            auto notYet = firstNotice ? StaleApps::FindNotYetActive(ReadInstalledAt()) : std::vector<AppExclusions::App>{};
+            names = StaleApps::JoinNames(notYet, IsGermanUi());
+            if (!notYet.empty())
+            {
+                NOTIFYICONDATAW info = g_notifyIconData;
+                info.uFlags = NIF_INFO;
+                wcsncpy_s(info.szInfoTitle,
+                    (std::wstring(Product::kDisplayName) + (IsGermanUi() ? L" ist bereit" : L" is ready")).c_str(), _TRUNCATE);
+                wcsncpy_s(info.szInfo, NotYetActiveNotice(names).c_str(), _TRUNCATE);
+                info.dwInfoFlags = NIIF_INFO;
+                if (!Shell_NotifyIconW(NIM_MODIFY, &info))
+                    return;
+                g_lastBalloon = Balloon::RestartApps;
+            }
             WriteSettingString(kRestartNoticeAppsValue, names);
             WriteSettingString(kRestartNoticeVersionValue, ThisVersion());
             return;
@@ -733,7 +564,9 @@ namespace
         info.uFlags = NIF_INFO;
         wcsncpy_s(info.szInfoTitle, (std::wstring(Product::kDisplayName) + L" " + ThisVersion()).c_str(), _TRUNCATE);
         wcsncpy_s(info.szInfo,
-            (L"Restart " + names + L" to use the new version there. Apps opened since the update already have it.").c_str(),
+            (IsGermanUi() ? L"Starte " + names + L" neu, dann hat es dort die neue Version. Was du seit dem Update "
+                    L"ge\x00F6" L"ffnet hast, hat sie schon."
+                : L"Restart " + names + L" to use the new version there. Apps opened since the update already have it.").c_str(),
             _TRUNCATE);
         info.dwInfoFlags = NIIF_INFO;
         if (!Shell_NotifyIconW(NIM_MODIFY, &info))
@@ -743,10 +576,13 @@ namespace
         WriteSettingString(kRestartNoticeVersionValue, ThisVersion());
     }
 
+    // The menu: what's needed often or right away. Everything else is in
+    // the settings window ("Settings...").
     void ShowContextMenu(HWND hwnd)
     {
         POINT pt;
         GetCursorPos(&pt);
+        bool german = IsGermanUi();
 
         HMENU menu = CreatePopupMenu();
         Updater::CheckSoon();
@@ -755,85 +591,90 @@ namespace
         if (!stale.empty())
         {
             AppendMenuW(menu, MF_STRING | MF_GRAYED, 0,
-                MenuText(L"Still on the old version: " + StaleApps::JoinNames(stale)).c_str());
+                MenuText(Pick(L"Still on the old version: ", L"Noch die alte Version: ") +
+                    StaleApps::JoinNames(stale, german)).c_str());
+            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, german
+                ? (stale.size() == 1 ? L"Starte die App neu, dann hat sie die neue" : L"Starte sie neu, dann haben sie die neue")
+                : (stale.size() == 1 ? L"Restart it to update" : L"Restart them to update"));
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
+        // Apps open since before the install, for as long as they are.
+        auto notYet = StaleApps::FindNotYetActive(ReadInstalledAt());
+        if (!notYet.empty())
+        {
+            std::wstring names = StaleApps::JoinNames(notYet, german);
             AppendMenuW(menu, MF_STRING | MF_GRAYED, 0,
-                stale.size() == 1 ? L"Restart it to update" : L"Restart them to update");
+                MenuText(Pick(L"Not active yet in: ", L"Noch nicht aktiv in: ") + names).c_str());
+            const wchar_t *restart = german
+                ? (notYet.size() == 1 ? L"Starte die App neu, dann klappt es dort" : L"Starte sie neu, dann klappt es dort")
+                : (notYet.size() == 1 ? L"Restart it to use TapCorrect there" : L"Restart them to use TapCorrect there");
+            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, restart);
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         }
         if (auto version = Updater::OfferedVersion())
         {
-            AppendMenuW(menu, MF_STRING, kMenuIdInstallUpdate, (L"Install update (" + *version + L")").c_str());
+            AppendMenuW(menu, MF_STRING, kMenuIdInstallUpdate,
+                (Pick(L"Install update (", L"Update installieren (") + *version + L")").c_str());
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         }
-        std::wstring enabledLabel = WithShortcut(L"Enabled", kToggleEnabledShortcut, g_toggleEnabledHotkeyRegistered);
+        std::wstring enabledLabel = WithShortcut(Pick(L"Enabled", L"Aktiviert"), kToggleEnabledKey,
+            g_toggleEnabledHotkeyRegistered);
         AppendMenuW(menu, MF_STRING | (LanguageState::IsEnabledSetting() ? MF_CHECKED : 0),
             kMenuIdEnabled, enabledLabel.c_str());
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         // The language shortcut toggles between the two, so both show it.
+        // The language of this Windows first.
         LanguageState::Language current = LanguageState::Read();
-        bool isEnglish = current == LanguageState::Language::English;
-        std::wstring englishLabel = WithShortcut(L"English", kSwitchLanguageShortcut, g_switchLanguageHotkeyRegistered);
-        std::wstring germanLabel = WithShortcut(L"German", kSwitchLanguageShortcut, g_switchLanguageHotkeyRegistered);
-        AppendMenuW(menu, MF_STRING | (isEnglish ? MF_CHECKED : 0), kMenuIdEnglish, englishLabel.c_str());
-        AppendMenuW(menu, MF_STRING | (!isEnglish ? MF_CHECKED : 0), kMenuIdGerman, germanLabel.c_str());
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(BuildExcludedAppsMenu()), L"Excluded apps");
-        size_t learnedCount = 0;
-        HMENU learnedMenu = BuildLearnedWordsMenu(learnedCount);
-        std::wstring learnedLabel = learnedCount > 0
-            ? L"Learned words (" + std::to_wstring(learnedCount) + L")" : std::wstring(L"Learned words");
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(learnedMenu), learnedLabel.c_str());
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING | (LanguageState::IsAutoStartEnabled() ? MF_CHECKED : 0),
-            kMenuIdAutoStart, L"Start with Windows");
-        AppendMenuW(menu, MF_STRING | (LanguageState::IsShowPopupSetting() ? MF_CHECKED : 0),
-            kMenuIdShowPopup, L"Show popup");
-        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(BuildHighlightMenu()), L"Highlight color");
-        if (Diagnostics::IsAvailableInThisBuild())
+        auto appendLanguage = [&](LanguageState::Language language, UINT id)
         {
-            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(BuildDiagnosticsMenu()),
-                Diagnostics::IsEnabledSetting() ? L"Diagnostics (recording)" : L"Diagnostics");
-        }
-        if (Updater::IsAvailableInThisBuild())
+            std::wstring label = WithShortcut(LanguageName(language), kSwitchLanguageKey, g_switchLanguageHotkeyRegistered);
+            AppendMenuW(menu, MF_STRING | (current == language ? MF_CHECKED : 0), id, label.c_str());
+        };
+        if (german)
+            appendLanguage(LanguageState::Language::German, kMenuIdGerman);
+        appendLanguage(LanguageState::Language::English, kMenuIdEnglish);
+        if (!german)
+            appendLanguage(LanguageState::Language::German, kMenuIdGerman);
+        AppendMenuW(menu, MF_STRING | (LanguageState::IsAutoDetectSetting() ? MF_CHECKED : 0), kMenuIdAutoDetect,
+            Pick(L"Detect the language", L"Sprache automatisch erkennen"));
+        // One click for the app the user was just in.
+        g_menuLastApp = OpenApps::LastApp();
+        if (g_menuLastApp)
         {
-            AppendMenuW(menu, MF_STRING | (Updater::IsCheckingEnabled() ? MF_CHECKED : 0),
-                kMenuIdCheckForUpdates, L"Check for updates");
-            // Checks at once and installs a newer version right away: one
-            // click, not "find, then offer".
-            AppendMenuW(menu, MF_STRING, kMenuIdUpdateNow, L"Update now");
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            bool excluded = AppExclusions::IsExcluded(g_menuLastApp->exe);
+            std::wstring label = german
+                ? L"In " + g_menuLastApp->displayName + (excluded ? L" wieder einschalten" : L" ausschalten")
+                : (excluded ? L"Turn on again in " : L"Turn off in ") + g_menuLastApp->displayName;
+            AppendMenuW(menu, MF_STRING, kMenuIdLastApp, MenuText(label).c_str());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING, kMenuIdGuide, L"Quick guide");
+        AppendMenuW(menu, MF_STRING, kMenuIdSettings, Pick(L"Settings...", L"Einstellungen..."));
+        AppendMenuW(menu, MF_STRING, kMenuIdGuide, Pick(L"Quick guide", L"Kurzanleitung"));
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, VersionText().c_str());
-        AppendMenuW(menu, MF_STRING, kMenuIdExit, L"Exit");
+        AppendMenuW(menu, MF_STRING, kMenuIdExit, Pick(L"Exit", L"Beenden"));
+        SetMenuDefaultItem(menu, kMenuIdSettings, FALSE);
 
         // SetForegroundWindow + the follow-up WM_NULL post is a documented
         // Win32 quirk: without it, the popup menu doesn't reliably close
         // when the user clicks elsewhere.
         SetForegroundWindow(hwnd);
-        g_menuWordForgotten.assign(g_menuWords.size(), false);
-        g_menuSelectedId = 0;
-        g_menuSelectedIn = nullptr;
-        HHOOK menuFilter = SetWindowsHookExW(WH_MSGFILTER, MenuFilterProc, nullptr, GetCurrentThreadId());
         TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, nullptr);
-        if (menuFilter != nullptr)
-            UnhookWindowsHookEx(menuFilter);
         PostMessageW(hwnd, WM_NULL, 0, 0);
-        // The words marked while it was open, forgotten in one go.
-        std::vector<std::wstring> forgotten;
-        for (size_t i = 0; i < g_menuWords.size() && i < g_menuWordForgotten.size(); ++i)
-        {
-            if (g_menuWordForgotten[i])
-                forgotten.push_back(g_menuWords[i]);
-        }
-        ForgetWords(forgotten);
-        g_menuWordForgotten.clear();
-        g_menuSelectedIn = nullptr;
-
         DestroyMenu(menu);
-        for (HBITMAP bitmap : g_menuBitmaps)
-            DeleteObject(bitmap);
-        g_menuBitmaps.clear();
+    }
+
+    void ShowSettings(HWND hwnd)
+    {
+        SettingsWindow::Hooks hooks;
+        hooks.tray = hwnd;
+        hooks.learnedWords = LearnedWordList;
+        hooks.forgetWords = ForgetWords;
+        hooks.setExcluded = SetExcluded;
+        hooks.enabledShortcutWorks = g_toggleEnabledHotkeyRegistered;
+        hooks.languageShortcutWorks = g_switchLanguageHotkeyRegistered;
+        SettingsWindow::Show(g_instance, hooks);
     }
 
     LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -855,6 +696,7 @@ namespace
 
         case kLearnedWordsChangedMessage:
             OnLearnedWordsChanged(hwnd);
+            SettingsWindow::Refresh();
             return 0;
 
         case WM_TIMER:
@@ -880,7 +722,9 @@ namespace
                 Updater::RunDownloadedInstaller(hwnd);
                 break;
             case Updater::DownloadFailed:
-                MessageBoxW(hwnd, L"The update couldn't be downloaded. It stays on offer in the menu.", Product::kDisplayName, MB_ICONWARNING);
+                MessageBoxW(DialogOwner(hwnd), Pick(L"The update couldn't be downloaded. It stays on offer in the menu.",
+                    L"Das Update lie\x00DF sich nicht herunterladen. Es bleibt im Men\x00FC" L" zur Auswahl."),
+                    Product::kDisplayName, MB_ICONWARNING);
                 break;
             default:
                 break;
@@ -891,18 +735,25 @@ namespace
             if (wParam == Updater::Installing)
             {
                 auto version = Updater::OfferedVersion();
-                NotifyText(L"Installing version " + version.value_or(L"") + L". " + Product::kDisplayName +
-                    L" restarts by itself in a moment.");
+                NotifyText(IsGermanUi()
+                    ? L"Version " + version.value_or(L"") + L" wird installiert. " + Product::kDisplayName +
+                        L" startet gleich von selbst neu."
+                    : L"Installing version " + version.value_or(L"") + L". " + Product::kDisplayName +
+                        L" restarts by itself in a moment.");
             }
             else if (wParam == Updater::UpToDate)
-                NotifyText(std::wstring(Product::kDisplayName) + L" is up to date (" + ThisVersion() + L").");
+                NotifyText(std::wstring(Product::kDisplayName) + Pick(L" is up to date (", L" ist aktuell (") +
+                    ThisVersion() + L").");
             else
-                NotifyText(L"Couldn't check for updates. Is the PC online?", NIIF_WARNING);
+                NotifyText(Pick(L"Couldn't check for updates. Is the PC online?",
+                    L"Die Suche nach Updates hat nicht geklappt. Ist der PC online?"), NIIF_WARNING);
+            SettingsWindow::Refresh();
             return 0;
 
         case kExclusionsChangedMessage:
             AppExclusions::NotifyOnChange(g_exclusionsChanged);
             AppExclusions::Publish();
+            SettingsWindow::Refresh();
             return 0;
 
         case kTrayCallbackMessage:
@@ -927,7 +778,8 @@ namespace
             // visual feedback of its own.
             if (wParam == kHotkeyIdToggleEnabled)
             {
-                g_osd.Show(ToggleEnabled() ? L"Autocorrect on" : L"Autocorrect off");
+                g_osd.Show(ToggleEnabled() ? Pick(L"Autocorrect on", L"Autokorrektur an")
+                                           : Pick(L"Autocorrect off", L"Autokorrektur aus"));
             }
             else if (wParam == kHotkeyIdSwitchLanguage)
             {
@@ -935,15 +787,10 @@ namespace
                     ? LanguageState::Language::English : LanguageState::Language::German;
                 std::wstring text = LanguageName(SetLanguage(next));
                 if (!LanguageState::IsEnabledSetting())
-                    text += L" (autocorrect is off)";
+                    text += Pick(L" (autocorrect is off)", L" (Autokorrektur ist aus)");
                 g_osd.Show(text);
             }
-            return 0;
-
-        case WM_MENUSELECT:
-            // What a click or Enter in the open menu would act on (MenuFilterProc).
-            g_menuSelectedId = (HIWORD(wParam) & MF_POPUP) ? 0 : LOWORD(wParam);
-            g_menuSelectedIn = reinterpret_cast<HMENU>(lParam);
+            SettingsWindow::Refresh();
             return 0;
 
         case WM_COMMAND:
@@ -964,6 +811,16 @@ namespace
             case kMenuIdShowPopup:
                 LanguageState::WriteShowPopup(!LanguageState::IsShowPopupSetting());
                 break;
+            case kMenuIdAutoDetect:
+                LanguageState::WriteAutoDetect(!LanguageState::IsAutoDetectSetting());
+                break;
+            case kMenuIdSettings:
+                ShowSettings(hwnd);
+                break;
+            case kMenuIdLastApp:
+                if (g_menuLastApp)
+                    ToggleExcluded(*g_menuLastApp);
+                break;
             case kMenuIdExit:
                 DestroyWindow(hwnd);
                 break;
@@ -972,7 +829,7 @@ namespace
                 // a German Windows, English otherwise (the site still follows
                 // a language picked there).
                 ShellExecuteW(nullptr, L"open",
-                    PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN
+                    IsGermanUi()
                         ? L"https://tapcorrect.com/anleitung" : L"https://tapcorrect.com/en/guide",
                     nullptr, nullptr, SW_SHOWNORMAL);
                 break;
@@ -1008,15 +865,7 @@ namespace
                 break;
             }
             default:
-                if (LOWORD(wParam) >= kMenuIdAppBase && LOWORD(wParam) - kMenuIdAppBase < g_menuApps.size())
-                {
-                    ToggleExcluded(g_menuApps[LOWORD(wParam) - kMenuIdAppBase]);
-                }
-                else if (LOWORD(wParam) >= kMenuIdWordBase && LOWORD(wParam) - kMenuIdWordBase < g_menuWords.size())
-                {
-                    ForgetWord(g_menuWords[LOWORD(wParam) - kMenuIdWordBase]);
-                }
-                else if (LOWORD(wParam) >= kMenuIdHighlightBase &&
+                if (LOWORD(wParam) >= kMenuIdHighlightBase &&
                          LOWORD(wParam) < kMenuIdHighlightBase + HighlightColors::kCount)
                 {
                     LanguageState::Highlight highlight = LanguageState::HighlightSetting();
@@ -1025,6 +874,7 @@ namespace
                 }
                 break;
             }
+            SettingsWindow::Refresh();
             return 0;
 
         case WM_DESTROY:
@@ -1044,15 +894,19 @@ namespace
 // until it's gone, which signing out and in again makes sure of.
 static void ShowBlockedMessage()
 {
-    MessageBoxW(nullptr, L"Another program is blocking the settings TapCorrect shares with your apps, so it can't start. "
+    MessageBoxW(nullptr, TrayText::Pick(
+        L"Another program is blocking the settings TapCorrect shares with your apps, so it can't start. "
         L"Sign out of Windows and in again (or restart the PC), then start TapCorrect again.",
+        L"Ein anderes Programm blockiert die Einstellungen, die TapCorrect mit deinen Apps teilt, deshalb startet es "
+        L"nicht. Melde dich bei Windows ab und wieder an (oder starte den PC neu) und starte TapCorrect dann noch einmal."),
         Product::kDisplayName, MB_ICONWARNING);
 }
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
 {
     // "--stale-apps <file>": writes every open app that has the text service
-    // loaded, "older" or "current" (stale_apps.h), one per line, and exits -
+    // loaded, "older" or "current", and those open since before the install
+    // without it, "notyet" (stale_apps.h), one per line, and exits -
     // for the sandbox test (sandbox_inside.ps1) and for a look on a real PC.
     int argc = 0;
     LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -1061,10 +915,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
         FILE *out = nullptr;
         if (_wfopen_s(&out, argv[2], L"w, ccs=UTF-8") == 0 && out != nullptr)
         {
-            for (const auto &holder : StaleApps::Check())
+            for (const auto &holder : StaleApps::Check(ReadInstalledAt()))
             {
-                fwprintf(out, L"%s\t%s\t%s\n", holder.older ? L"older" : L"current", holder.app.exe.c_str(),
-                    holder.app.displayName.c_str());
+                const wchar_t *state = holder.older ? L"older" : holder.current ? L"current" : L"notyet";
+                fwprintf(out, L"%s\t%s\t%s\n", state, holder.app.exe.c_str(), holder.app.displayName.c_str());
             }
             fclose(out);
         }
@@ -1085,6 +939,31 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
         LocalFree(argv);
         return 0;
     }
+    // "--settings-shots <folder> [--sample-words]": every page of the
+    // settings window as a picture (SettingsWindow::SaveScreenshots), and
+    // exits. Changes nothing. --sample-words lists made-up learned words
+    // instead of the real ones.
+    if (argv != nullptr && argc >= 3 && wcscmp(argv[1], L"--settings-shots") == 0)
+    {
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        Gdiplus::GdiplusStartupInput gdiplusInput;
+        ULONG_PTR gdiplusToken = 0;
+        Gdiplus::GdiplusStartup(&gdiplusToken, &gdiplusInput, nullptr);
+        SettingsWindow::Hooks hooks;
+        hooks.learnedWords = LearnedWordList;
+        if (argc >= 4 && wcscmp(argv[3], L"--sample-words") == 0)
+        {
+            hooks.learnedWords = []
+            {
+                return std::vector<std::wstring>{ L"Kowalski", L"gehr", L"TapCorrect", L"vllt", L"Notion", L"iPhone",
+                    L"Zwischenstand", L"ggf" };
+            };
+        }
+        bool saved = SettingsWindow::SaveScreenshots(hInstance, hooks, argv[2]);
+        Gdiplus::GdiplusShutdown(gdiplusToken);
+        LocalFree(argv);
+        return saved ? 0 : 1;
+    }
     if (argv != nullptr)
         LocalFree(argv);
 
@@ -1101,6 +980,15 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
         ShowBlockedMessage();
         return 0;
     default:
+        // Started again (the Start menu, the exe): the running one opens
+        // its settings.
+        if (HWND running = FindWindowW(Product::kTrayWindowClass, nullptr))
+        {
+            DWORD process = 0;
+            GetWindowThreadProcessId(running, &process);
+            AllowSetForegroundWindow(process);
+            PostMessageW(running, WM_COMMAND, TrayCommands::kMenuIdSettings, 0);
+        }
         return 0;
     }
 
@@ -1109,6 +997,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     // being bitmap-stretched (blurry) by Windows.
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
+    g_instance = hInstance;
     const wchar_t *kClassName = Product::kTrayWindowClass;
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -1134,9 +1023,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     // Before the language is saved: a saved one marks a user from before
     // the key hints (PublishKeyHints).
     LanguageState::PublishKeyHints();
+    NoteInstallTime();
     LanguageState::Write(LanguageState::Read());
     LanguageState::WriteEnabled(LanguageState::IsEnabledSetting());
     LanguageState::WriteShowPopup(LanguageState::IsShowPopupSetting());
+    LanguageState::WriteAutoDetect(LanguageState::IsAutoDetectSetting());
     LanguageState::WriteHighlight(LanguageState::HighlightSetting());
     // The diagnostics file, when it's on (common/diagnostics.h): only the
     // tray creates it, so it exists before any text service writes. The
@@ -1167,6 +1058,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     OpenApps::StartTrackingLastApp();
     // The learned-words file exists from the start (only the tray creates
     // it), and its changes are published (learned_words_file.h).
+    LearnedWordsFile::EnsureFile();
+    KeepWordsLearnedUnderEarlierRule();
     WatchLearnedWords(hwnd);
 
     g_notifyIconData.cbSize = sizeof(g_notifyIconData);
@@ -1195,6 +1088,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0))
     {
+        if (SettingsWindow::HandleDialogMessage(&msg))
+            continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }

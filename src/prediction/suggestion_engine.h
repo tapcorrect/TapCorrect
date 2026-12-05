@@ -38,6 +38,15 @@ struct Suggestions
     // Whether the middle only adds letters at the end, so it's a completion:
     // punctuation applies one only if CompletesOnPunctuation says so.
     bool middleOnlyAddsLetters = false;
+
+    // For the diagnostics file: the rule that put the middle there
+    // ("correction", "completion", "casing", ...), or, when it's passive,
+    // why Space leaves it ("already a word", "too rare", ...). Empty when
+    // there's no middle. For "too rare": how common the completion is and
+    // how common it has to be for so short a start.
+    const wchar_t *why = L"";
+    int whyFrequency = 0;
+    int whyNeeded = 0;
 };
 
 // Every decision the text service makes about a typed word - contractions,
@@ -170,6 +179,19 @@ private:
     // The most frequent longer list entry starting with this word, 0 if
     // none - how much a word typed so far looks like the start of another.
     int BestCompletionFrequency(const std::wstring &lowerWord) const;
+    // The most frequent list entry that is this word with one letter added
+    // between two of its letters ("ih" -> "ich", "bem" -> "beim"), with its
+    // frequency; empty and 0 if there is none.
+    std::pair<std::wstring, int> CommonestWithInnerLetter(const std::wstring &lowerWord) const;
+    // A short word one left-out letter from a very common one: that word wins
+    // over a neighbouring key at the end and over a completion, when it is
+    // this many times as common as either, and at least this common.
+    static constexpr size_t kInnerLetterMaxTyped = 4;
+    static constexpr int kInnerLetterMinFrequency = 20000;
+    static constexpr int kInnerLetterRatio = 4;
+    // Two typed letters say less: "ot" stays "other" (out is 4.3 times as
+    // common), "ih" is "ich" (9 times "ihr").
+    static constexpr int kInnerLetterRatioTwoLetters = 6;
     // A list entry of 2-4 letters that is far more often the start of a
     // longer word than a word of its own ("is" for "ist", "au" for "auf",
     // "nich" for "nicht"): Space finishes it, as if it weren't a word.

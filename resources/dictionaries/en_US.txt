@@ -32310,6 +32310,7 @@ iPhone 300
 iPad 300
 iPadOS 300
 macOS 300
+TapCorrect 300
 iOS 300
 Windows 300
 OneDrive 300

@@ -76,6 +76,14 @@ namespace LanguageState
     bool IsShowPopupSetting();
     void WriteShowPopup(bool visible);
 
+    // Whether the language is detected from the words typed (language_detector.h),
+    // with the selected one as the starting point - or always the selected
+    // one. Same pattern as IsPopupVisible; default on. On under a tray built
+    // before the field existed.
+    bool IsAutoDetectOn();
+    bool IsAutoDetectSetting();
+    void WriteAutoDetect(bool on);
+
     // The suggestion bar's highlight color (index into
     // HighlightColors::kPresets, soft or strong). Same pattern as
     // IsPopupVisible: shared memory, registry fallback; default White, soft.

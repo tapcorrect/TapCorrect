@@ -16,10 +16,9 @@
 // separate build with its own installer and update manifest, meant for
 // collecting cases on test machines (its installers are published next to
 // the regular ones, so anyone can install it). The regular build has none
-// of it - no menu, no file, Record a no-op - so it can't be switched on
-// there. In the
-// diagnostics build it's off by default; the switch is the tray menu's
-// "Diagnostics". Only ever a local file - nothing is sent anywhere, so the
+// of it - no settings page, no file, Record a no-op - so it can't be
+// switched on there. In the diagnostics build it's off by default; the
+// switch is the settings window's "Diagnostics" page. Only ever a local file - nothing is sent anywhere, so the
 // product promise stands: nothing typed leaves the machine. The file holds
 // single words, never the text around them, and nothing from a password or
 // other non-prose field (the text service doesn't work there at all).

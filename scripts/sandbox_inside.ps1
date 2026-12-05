@@ -84,8 +84,9 @@ Add-Type -Namespace PI -Name Win32Focus -MemberDefinition '[DllImport("user32.dl
 
 # An Edge window (Chromium), started and focused until
 # its browser process has the text service loaded; that process, or $null
-# after 20 s. Each call gets a fresh profile, so it's a new process.
-function StartWithTextService {
+# after 20 s. Each call gets a fresh profile, so it's a new process. With
+# -WindowOnly, done as soon as its window is there (before an install).
+function StartWithTextService([switch]$WindowOnly) {
     $edge = Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\Application\msedge.exe"
     $profileDir = Join-Path $env:TEMP ("stale-edge-" + [guid]::NewGuid().ToString("N"))
     $before = @(Get-Process msedge -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
@@ -97,6 +98,7 @@ function StartWithTextService {
             Where-Object { $before -notcontains $_.Id -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
         if (-not $window) { continue }
         [void][PI.Win32Focus]::SetForegroundWindow($window.MainWindowHandle)
+        if ($WindowOnly) { return $window }
         if ($window.Modules | Where-Object { $_.ModuleName -eq "PredictiveInputTIP.dll" }) { return $window }
     }
     return $null
@@ -107,7 +109,12 @@ function StartWithTextService {
 function StaleApps([string]$tray) {
     $file = Join-Path $env:TEMP "stale-apps.txt"
     Remove-Item $file -ErrorAction SilentlyContinue
-    Start-Process -FilePath $tray -ArgumentList "--stale-apps", "`"$file`"" -Wait
+    $run = Start-Process -FilePath $tray -ArgumentList "--stale-apps", "`"$file`"" -Wait -PassThru
+    # What was open, for a failed check (inside.log).
+    $edges = @(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } |
+        ForEach-Object { "$($_.Id) '$($_.MainWindowTitle)' started $($_.StartTime.ToString('HH:mm:ss.fff'))" })
+    $listed = if (Test-Path $file) { @(Get-Content $file -Encoding UTF8) -join " | " } else { "" }
+    Write-Host "stale-apps: exit $($run.ExitCode), listed: $listed; Edge windows: $($edges -join '; ')"
     if (Test-Path $file) { return @(Get-Content $file -Encoding UTF8) }
     return @()
 }
@@ -167,6 +174,13 @@ try {
             $openAcross = StartWithTextService
             Report "upgrade: an open app has the old text service" ($null -ne $openAcross)
         }
+        else {
+            # A first install: an app already open can't get the text service
+            # until it restarts; the tray has to name it (FindNotYetActive).
+            $openBefore = StartWithTextService -WindowOnly
+            Report "install: an app is open before it" ($null -ne $openBefore)
+            Start-Sleep -Seconds 2
+        }
         # Not -Wait: that also waits for every descendant, and a silent
         # install starts the tray (PredictiveInput.iss, "Check: WizardSilent"),
         # which never exits. WaitForExit waits for the installer alone.
@@ -188,6 +202,43 @@ try {
         if ($PreviousDir) {
             # Left as it was: its files are no longer registered or started.
             Report "upgrade: the custom folder is left alone" (Test-Path (Join-Path $PreviousDir "PredictiveInputTray.exe"))
+        }
+        if (-not $PreviousSetup) {
+            $tray = Join-Path $install "PredictiveInputTray.exe"
+            # The tray notes the install time at its first start (a silent
+            # install starts it); give it a moment.
+            $installedAt = $null
+            for ($i = 0; $i -lt 20 -and -not $installedAt; $i++) {
+                Start-Sleep -Milliseconds 500
+                $installedAt = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).InstalledAt
+            }
+            Report "install: the install time is noted" ([int64]$installedAt -gt 0) "$installedAt"
+            # Windows loads a newly installed text service into an app that
+            # is already open once it has the focus again (Edge here): then
+            # it's current and needs no restart. Only an app that really runs
+            # without it is "notyet" and named in the notice - never one that
+            # has it.
+            $edgeState = @(StaleApps $tray | Where-Object { $_ -like "*msedge.exe*" }) -join "; "
+            Report "install: the app open before it has it or is named" ($edgeState -match "^(current|notyet)") $edgeState
+            # The notice is decided about 10 s after the tray's first start.
+            $version = [regex]::Match((Split-Path -Leaf $Setup), '[0-9]+(\.[0-9]+)+').Value
+            $noticeVersion = ""
+            for ($i = 0; $i -lt 40 -and $noticeVersion -ne $version; $i++) {
+                Start-Sleep -Milliseconds 500
+                $noticeVersion = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).RestartNoticeVersion
+            }
+            $noticeApps = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).RestartNoticeApps
+            $noticeRight = if ($edgeState -like "notyet*") { $noticeApps -like "*Edge*" } else { $noticeApps -notlike "*Edge*" }
+            Report "install: the notice names exactly the apps without it" ($noticeVersion -eq $version -and $noticeRight) "$noticeVersion`: '$noticeApps' (Edge: $edgeState)"
+            Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+            $restarted = StartWithTextService
+            $after = @(StaleApps $tray)
+            Report "install: after a restart it has it" ($null -ne $restarted -and ($after -join " ") -like "*current*msedge.exe*" -and ($after -join " ") -notlike "*notyet*msedge*") ($after -join "; ")
+            Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            # The notice would keep the foreground from every suite (below).
+            Get-Process ShellExperienceHost, ShellHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 3
         }
         if ($PreviousSetup) {
             $tray = Join-Path $install "PredictiveInputTray.exe"
@@ -242,9 +293,13 @@ try {
         if ($registration.ExitCode -ne 0) { throw "Registering the text service failed ($($registration.ExitCode))." }
     }
 
-    # (A silent install doesn't start it - the finish page's checkbox does.)
-    Start-Process -FilePath (Join-Path $install "PredictiveInputTray.exe")
-    Start-Sleep -Seconds 3
+    # A silent install starts the tray (PredictiveInput.iss, "Check:
+    # WizardSilent"); the local copy needs starting. Not a second time: that
+    # opens the running tray's settings window.
+    if (-not (Get-Process PredictiveInputTray -ErrorAction SilentlyContinue)) {
+        Start-Process -FilePath (Join-Path $install "PredictiveInputTray.exe")
+        Start-Sleep -Seconds 3
+    }
 
     # About half a minute after logon Windows runs a regional settings
     # update in a console window (rgnupdt.exe) that takes the focus, and the
@@ -382,12 +437,24 @@ public static class TrayMenuShot {
             [TrayMenuShot]::GetWindowRect($menuWindow, [ref]$r) | Out-Null
             $shot = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.Right - $r.Left)), ([Math]::Max(1, $r.Bottom - $r.Top))
             $g = [System.Drawing.Graphics]::FromImage($shot)
-            $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $shot.Size)
-            $shot.Save((Join-Path $results "tray-menu.png"))
+            # Only a picture: a screen that can't be read (the sandbox's
+            # window not drawn) doesn't end the installer test.
+            try {
+                $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $shot.Size)
+                $shot.Save((Join-Path $results "tray-menu.png"))
+            } catch { Write-Host "tray menu picture: $_" }
             $g.Dispose(); $shot.Dispose()
             Add-Type -AssemblyName System.Windows.Forms
             [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
         }
+
+        # The settings window, every page as a picture (General, Language,
+        # Appearance, Excluded apps, Learned words, Updates).
+        $settingsShots = Join-Path $results "settings"
+        New-Item -ItemType Directory -Force -Path $settingsShots | Out-Null
+        $shotRun = Start-Process -FilePath $tray -ArgumentList @("--settings-shots", "`"$settingsShots`"") -PassThru -Wait
+        $pages = @(Get-ChildItem $settingsShots -Filter *.png -ErrorAction SilentlyContinue)
+        Report "settings: every page drawn" ($shotRun.ExitCode -eq 0 -and $pages.Count -ge 6) "exit $($shotRun.ExitCode), $($pages.Count) pages"
 
         # The uninstaller deletes the data folder with administrator rights:
         # a link in it must be removed, never followed.

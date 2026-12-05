@@ -27,10 +27,13 @@ public:
         int timesKept = 0;
     };
 
-    // How often a word has to be kept before it counts as learned: once
-    // may have been about that one place. A word learned from use is
+    // How often a word has to be kept before it counts as learned: once or
+    // twice may have been about that one place. A word learned from use is
     // written this often at once.
-    static constexpr int kTimesToLearn = 2;
+    static constexpr int kTimesToLearn = 3;
+    // What it was before: a word kept this often was learned then, and
+    // stays learned (KeepLearnedFrom).
+    static constexpr int kTimesToLearnBefore = 2;
 
     // Replaces the content with the file's (UTF-8 bytes).
     void Parse(const std::string &utf8);
@@ -46,6 +49,11 @@ public:
     void TakeBack(std::wstring_view word);
 
     int TimesKept(std::wstring_view word) const;
+
+    // Every word kept at least `times` but fewer than kTimesToLearn times
+    // is kept up to kTimesToLearn: the words learned under an earlier,
+    // lower count stay learned. Returns how many words that were.
+    int KeepLearnedFrom(int times);
 
     // Oldest first (by when each word was first kept).
     const std::vector<Entry> &Entries() const { return _entries; }

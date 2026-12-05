@@ -39,6 +39,9 @@ namespace
         LONG diagnostics;
         // The bar's key hints (AreKeyHintsOn).
         LONG keyHints;
+        // 1: language detection off, the selected language always
+        // (IsAutoDetectOn) - 0, a new section's value, is on.
+        LONG autoDetectOff;
     };
 
     HANDLE g_mappingHandle = nullptr;
@@ -161,6 +164,7 @@ namespace
             g_mappedState->highlightStrong = static_cast<LONG>(ReadDwordFromRegistry(L"HighlightStrong", 0));
             g_mappedState->learnedWordsVersion = 1;
             g_mappedState->diagnostics = static_cast<LONG>(ReadDwordFromRegistry(L"Diagnostics", 0));
+            g_mappedState->autoDetectOff = ReadDwordFromRegistry(L"AutoDetectLanguage", 1) == 0 ? 1 : 0;
         }
     }
 
@@ -301,6 +305,35 @@ namespace LanguageState
         EnsureMappingOpenForWrite();
         if (g_mappedState != nullptr)
             g_mappedState->showPopup = visible ? 1 : 0;
+    }
+
+    bool IsAutoDetectOn()
+    {
+        HANDLE mapping = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
+        if (mapping == nullptr)
+            return IsAutoDetectSetting();
+        bool result = true;
+        LPVOID view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedState));
+        if (view != nullptr)
+        {
+            result = static_cast<const SharedState *>(view)->autoDetectOff != 1;
+            UnmapViewOfFile(view);
+        }
+        CloseHandle(mapping);
+        return result;
+    }
+
+    bool IsAutoDetectSetting()
+    {
+        return ReadDwordFromRegistry(L"AutoDetectLanguage", 1) != 0;
+    }
+
+    void WriteAutoDetect(bool on)
+    {
+        WriteDwordToRegistry(L"AutoDetectLanguage", on ? 1 : 0);
+        EnsureMappingOpenForWrite();
+        if (g_mappedState != nullptr)
+            g_mappedState->autoDetectOff = on ? 0 : 1;
     }
 
     bool IsAutoStartEnabled()

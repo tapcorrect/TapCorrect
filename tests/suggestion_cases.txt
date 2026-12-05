@@ -20,6 +20,13 @@ en | 1 hos | 1 how
 # Words shorter than 3 letters are never corrected, but still completed.
 en | 1 ot | 1 other
 
+# A letter left out of a very common short word: that word, not a
+# completion ("ihr"), not a key next to the last letter ("Ben", "all").
+de | 1 ih | 1 ich
+de | Ih | Ich
+de | 1 bem | 1 beim
+de | 1 alo | 1 also
+
 # --- Completion ----------------------------------------------------------
 # Not a word yet: Space finishes it, to the most frequent completion
 # ("help" 666,286 over "hello" 405,534).
@@ -362,6 +369,14 @@ en | 1 paypal | 1 PayPal
 en | 1 github | 1 GitHub
 en | github | GitHub
 en | 1 whatsapp | 1 WhatsApp
+# The product's own name, in both languages.
+de | 1 tapcorrect | 1 TapCorrect
+de | 1 TapCorrect | 1 TapCorrect
+de | tapcorrect | TapCorrect
+de | 1 tapcorect | 1 TapCorrect
+en | 1 tapcorrect | 1 TapCorrect
+en | 1 TapCorrect | 1 TapCorrect
+en | 1 tapcorrcet | 1 TapCorrect
 en | 1 javascript | 1 JavaScript
 en | 1 ebay | 1 eBay
 # In German these are only names; in English also plain words.

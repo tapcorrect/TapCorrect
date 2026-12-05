@@ -85,6 +85,20 @@ int LearnedWords::TimesKept(std::wstring_view word) const
     return 0;
 }
 
+int LearnedWords::KeepLearnedFrom(int times)
+{
+    int raised = 0;
+    for (Entry &entry : _entries)
+    {
+        if (entry.timesKept >= times && entry.timesKept < kTimesToLearn)
+        {
+            entry.timesKept = kTimesToLearn;
+            ++raised;
+        }
+    }
+    return raised;
+}
+
 std::string LearnedWords::Serialize() const
 {
     std::string text;

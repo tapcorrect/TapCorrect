@@ -1,6 +1,10 @@
 add_executable(PredictiveInputTray WIN32
     main.cpp
     osd.h
+    settings_window.h
+    settings_window.cpp
+    tray_commands.h
+    tray_text.h
     osd.cpp
     open_apps.h
     open_apps.cpp
@@ -57,4 +61,5 @@ target_link_libraries(PredictiveInputTray PRIVATE
     winhttp
     bcrypt
     netapi32
+    comctl32
 )

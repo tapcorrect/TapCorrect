@@ -127,12 +127,17 @@ foreach ($key in @(@{ Vk = [uint32][char]'W'; Name = "Ctrl+Shift+W" }, @{ Vk = [
 
 $startLanguage = [PiHotkeys]::ReadShared(0)
 $startEnabled = [PiHotkeys]::ReadShared(4)
-$languageName = @{ 0 = "English"; 1 = "German" }
+# The tray speaks German on a German Windows (src/tray/tray_text.h).
+$german = (Get-UICulture).TwoLetterISOLanguageName -eq "de"
+$languageName = if ($german) { @{ 0 = "Englisch"; 1 = "Deutsch" } } else { @{ 0 = "English"; 1 = "German" } }
+$offNote = if ($german) { " (Autokorrektur ist aus)" } else { " (autocorrect is off)" }
+$onText = if ($german) { "Autokorrektur an" } else { "Autocorrect on" }
+$offText = if ($german) { "Autokorrektur aus" } else { "Autocorrect off" }
 
 # Ctrl+Shift+W twice: switch language, then back.
 foreach ($round in 1, 2) {
     $expectedLanguage = if ($round -eq 1) { 1 - $startLanguage } else { $startLanguage }
-    $expectedText = $languageName[$expectedLanguage] + $(if ($startEnabled -eq 0) { " (autocorrect is off)" } else { "" })
+    $expectedText = $languageName[$expectedLanguage] + $(if ($startEnabled -eq 0) { $offNote } else { "" })
     [PiHotkeys]::PressCtrlShift([uint16][char]'W')
     Start-Sleep -Milliseconds 300
     Check "Ctrl+Shift+W #$round -> language (shared memory)" $expectedLanguage ([PiHotkeys]::ReadShared(0))
@@ -145,7 +150,7 @@ foreach ($round in 1, 2) {
 # Ctrl+Shift+Q twice: toggle on/off, then back.
 foreach ($round in 1, 2) {
     $expectedEnabled = if ($round -eq 1) { 1 - $startEnabled } else { $startEnabled }
-    $expectedText = if ($expectedEnabled -eq 1) { "Autocorrect on" } else { "Autocorrect off" }
+    $expectedText = if ($expectedEnabled -eq 1) { $onText } else { $offText }
     [PiHotkeys]::PressCtrlShift([uint16][char]'Q')
     Start-Sleep -Milliseconds 300
     Check "Ctrl+Shift+Q #$round -> enabled (shared memory)" $expectedEnabled ([PiHotkeys]::ReadShared(4))

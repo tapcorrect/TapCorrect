@@ -1,0 +1,48 @@
+#pragma once
+
+#include "../common/app_exclusions.h"
+
+#include <windows.h>
+#include <string>
+#include <vector>
+
+// The settings window: what used to fill the tray menu, on pages with a
+// sidebar (General, Language, Appearance, Excluded apps, Learned words,
+// Updates, and Diagnostics in the build that has it). Simple switches send
+// the tray window the same commands as its menu (tray_commands.h), so both
+// act alike; the rest goes through the hooks. Native Win32, per-monitor DPI
+// aware, German on a German Windows (tray_text.h).
+namespace SettingsWindow
+{
+    struct Hooks
+    {
+        // Gets the commands; owns every setting.
+        HWND tray = nullptr;
+        // The learned words, newest first, and forgetting some of them.
+        std::vector<std::wstring> (*learnedWords)() = nullptr;
+        void (*forgetWords)(const std::vector<std::wstring> &words) = nullptr;
+        // Excluding an app, or including it again.
+        void (*setExcluded)(const AppExclusions::App &app, bool excluded) = nullptr;
+        // Whether the global shortcuts could be registered (another app may
+        // own one).
+        bool enabledShortcutWorks = true;
+        bool languageShortcutWorks = true;
+    };
+
+    // Opens the window, or brings it to the front if it's open.
+    void Show(HINSTANCE instance, const Hooks &hooks);
+
+    // A setting changed elsewhere (the menu, a shortcut, the learned-words
+    // file): the open window follows. Nothing if it isn't open.
+    void Refresh();
+
+    // For the message loop: Tab, Space, Esc and the like in the window.
+    // True if the message was handled.
+    bool HandleDialogMessage(MSG *msg);
+
+    // Every page as a PNG in folder (general.png, language.png, ...), from
+    // a window placed off screen, then closed - to look at the window
+    // without clicking through it (sandbox_inside.ps1, --settings-shots).
+    // GDI+ must be started. False if a picture couldn't be saved.
+    bool SaveScreenshots(HINSTANCE instance, const Hooks &hooks, const std::wstring &folder);
+}

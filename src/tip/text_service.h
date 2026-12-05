@@ -211,7 +211,10 @@ private:
     // word), undo (Backspace after a correction), esc, learn, unlearn. how
     // is free text (space, click, mark ,); every word is masked unless it's
     // a plain word (Diagnostics::Masked) - never a password.
-    void Note(const wchar_t *event, std::wstring_view how, std::initializer_list<std::wstring_view> words) const;
+    // detail is written as it is, after the words (a rule's name, never
+    // typed text).
+    void Note(const wchar_t *event, std::wstring_view how, std::initializer_list<std::wstring_view> words,
+        std::wstring_view detail = {}) const;
 
     // Esc on the popup, and text put in by pasting: the word at the caret
     // is left alone - no popup, Space and punctuation just go in,
@@ -359,6 +362,8 @@ private:
     // From the last refresh: whether the middle is a completion
     // (Suggestions::middleOnlyAddsLetters).
     bool _middleOnlyAddsLetters = false;
+    // From the last refresh: Suggestions::why, for the diagnostics file.
+    const wchar_t *_middleWhy = L"";
     // For NoticeFinishedWord: the word at the caret at the last refresh,
     // whether finishing it as it is would count, and the counts so far.
     std::wstring _lastWordAtCaret;
@@ -428,6 +433,8 @@ private:
         std::wstring replacement;
         wchar_t typedKey = 0;
         bool learnIfKept = false;
+        // What it was, for the diagnostics file's "undo" line (MiddleKind).
+        const wchar_t *event = L"";
     } _lastCorrection;
 
     // During an edit for Space or a mark: the app types that key next, so

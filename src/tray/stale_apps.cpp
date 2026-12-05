@@ -75,7 +75,8 @@ namespace
 
     enum class Holds
     {
-        Nothing,   // no text service loaded, or we may not look
+        Nothing,   // we may not look, or couldn't read it
+        Absent,    // looked: no text service loaded
         Current,
         Older,
     };
@@ -87,6 +88,7 @@ namespace
         DWORD needed = 0;
         if (EnumProcessModulesEx(process, modules, sizeof(modules), &needed, LIST_MODULES_64BIT))
         {
+            result = Holds::Absent;
             DWORD count = std::min<DWORD>(needed / sizeof(HMODULE), static_cast<DWORD>(std::size(modules)));
             for (DWORD i = 0; i < count; ++i)
             {
@@ -96,10 +98,12 @@ namespace
                 BYTE header[4096];
                 SIZE_T read = 0;
                 if (!ReadProcessMemory(process, modules[i], header, sizeof(header), &read))
+                {
+                    result = Holds::Nothing;
                     break;
+                }
                 auto loaded = ParseHeaders(header, read);
-                if (loaded)
-                    result = *loaded == current ? Holds::Current : Holds::Older;
+                result = !loaded ? Holds::Nothing : *loaded == current ? Holds::Current : Holds::Older;
                 break;
             }
         }
@@ -110,38 +114,52 @@ namespace
     // list costs a remote read per module, and the menu asks on every open,
     // so the answer is kept: a loaded DLL stays loaded until the process
     // exits (the start time tells a reused pid apart), and the registered
-    // file changes only with an update. "Nothing" is asked again after a
-    // while - the text service may load later.
+    // file changes only with an update. "Nothing" and "Absent" are asked
+    // again after a while - the text service may load later.
     struct Remembered
     {
         ULONGLONG started = 0;
         PeIdentity current;
         Holds holds = Holds::Nothing;
+        bool appContainer = false;
         ULONGLONG checkedAt = 0;
     };
     std::map<DWORD, Remembered> g_remembered;
     constexpr ULONGLONG kRecheckNothingMs = 30000;
 
-    Holds WhatProcessHolds(DWORD pid, const PeIdentity &current)
+    bool IsAppContainer(HANDLE process)
+    {
+        HANDLE token = nullptr;
+        if (!OpenProcessToken(process, TOKEN_QUERY, &token))
+            return false;
+        DWORD isAppContainer = 0;
+        DWORD size = 0;
+        BOOL ok = GetTokenInformation(token, TokenIsAppContainer, &isAppContainer, sizeof(isAppContainer), &size);
+        CloseHandle(token);
+        return ok && isAppContainer != 0;
+    }
+
+    Remembered WhatProcessHolds(DWORD pid, const PeIdentity &current)
     {
         HANDLE process = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid);
         if (process == nullptr)
-            return Holds::Nothing;
+            return {};
         FILETIME created{}, exited{}, kernel{}, user{};
         GetProcessTimes(process, &created, &exited, &kernel, &user);
         ULONGLONG started = (static_cast<ULONGLONG>(created.dwHighDateTime) << 32) | created.dwLowDateTime;
         ULONGLONG now = GetTickCount64();
         auto known = g_remembered.find(pid);
         if (known != g_remembered.end() && known->second.started == started && known->second.current == current &&
-            (known->second.holds != Holds::Nothing || now - known->second.checkedAt < kRecheckNothingMs))
+            ((known->second.holds != Holds::Nothing && known->second.holds != Holds::Absent) ||
+                now - known->second.checkedAt < kRecheckNothingMs))
         {
             CloseHandle(process);
-            return known->second.holds;
+            return known->second;
         }
-        Holds holds = ReadWhatProcessHolds(process, current);
+        Remembered found{ started, current, ReadWhatProcessHolds(process, current), IsAppContainer(process), now };
         CloseHandle(process);
-        g_remembered[pid] = { started, current, holds, now };
-        return holds;
+        g_remembered[pid] = found;
+        return found;
     }
 }
 
@@ -152,7 +170,16 @@ namespace StaleApps
         return FileIdentity(RegisteredTipPath()).has_value();
     }
 
-    std::vector<Checked> Check()
+    ULONGLONG RegisteredSince()
+    {
+        WIN32_FILE_ATTRIBUTE_DATA data{};
+        std::wstring path = RegisteredTipPath();
+        if (path.empty() || !GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data))
+            return 0;
+        return (static_cast<ULONGLONG>(data.ftCreationTime.dwHighDateTime) << 32) | data.ftCreationTime.dwLowDateTime;
+    }
+
+    std::vector<Checked> Check(ULONGLONG installedAt)
     {
         std::vector<Checked> holders;
         auto current = FileIdentity(RegisteredTipPath());
@@ -168,14 +195,23 @@ namespace StaleApps
                 continue;
             }
             checked.push_back(pid);
-            Holds holds = WhatProcessHolds(pid, *current);
-            if (holds == Holds::Nothing)
+            Remembered found = WhatProcessHolds(pid, *current);
+            bool older = found.holds == Holds::Older;
+            bool isCurrent = found.holds == Holds::Current;
+            // Open since before the install, without the text service.
+            bool notYet = found.holds == Holds::Absent && installedAt != 0 && found.started != 0 &&
+                found.started < installedAt && !found.appContainer;
+            if (!isCurrent && !older && !notYet)
                 continue;
             auto known = std::find_if(holders.begin(), holders.end(), [&](const Checked &c) { return c.app.exe == app.exe; });
             if (known == holders.end())
-                holders.push_back({ std::move(app), holds == Holds::Older });
+                holders.push_back({ std::move(app), older, notYet, isCurrent });
             else
-                known->older = known->older || holds == Holds::Older;
+            {
+                known->older = known->older || older;
+                known->notYet = known->notYet || notYet;
+                known->current = known->current || isCurrent;
+            }
         }
         return holders;
     }
@@ -192,8 +228,24 @@ namespace StaleApps
         return stale;
     }
 
-    std::wstring JoinNames(const std::vector<AppExclusions::App> &apps)
+    std::vector<AppExclusions::App> FindNotYetActive(ULONGLONG installedAt)
     {
+        std::vector<AppExclusions::App> notYet;
+        if (installedAt == 0)
+            return notYet;
+        for (auto &holder : Check(installedAt))
+        {
+            // An app with another window that has it already isn't named.
+            if (holder.notYet && !holder.older && !holder.current)
+                notYet.push_back(std::move(holder.app));
+        }
+        OpenApps::SortByName(notYet);
+        return notYet;
+    }
+
+    std::wstring JoinNames(const std::vector<AppExclusions::App> &apps, bool german)
+    {
+        const wchar_t *and_ = german ? L" und " : L" and ";
         // At most four names, so the notice and the menu line stay short.
         constexpr size_t kMaxNames = 4;
         size_t named = apps.size() <= kMaxNames ? apps.size() : kMaxNames - 1;
@@ -201,11 +253,11 @@ namespace StaleApps
         for (size_t i = 0; i < named; ++i)
         {
             if (i > 0)
-                text += i + 1 == named && named == apps.size() ? L" and " : L", ";
+                text += i + 1 == named && named == apps.size() ? and_ : L", ";
             text += apps[i].displayName;
         }
         if (named < apps.size())
-            text += L" and " + std::to_wstring(apps.size() - named) + L" more";
+            text += and_ + std::to_wstring(apps.size() - named) + (german ? L" weitere" : L" more");
         return text;
     }
 }
