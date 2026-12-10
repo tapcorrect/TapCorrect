@@ -50,9 +50,6 @@ namespace
     // A while after the first start of a new version: which open apps still
     // run the old text service (stale_apps.h).
     constexpr UINT_PTR kTimerRestartNotice = 1;
-    // Hourly: the bar's key hints end a week after the first start
-    // (LanguageState::PublishKeyHints), also for a tray left running.
-    constexpr UINT_PTR kTimerKeyHints = 2;
     constexpr UINT kRestartNoticeDelayMs = 10000;
     constexpr wchar_t kSettingsKey[] = L"Software\\PredictiveInput";
     // The version the restart notice was last considered for, and the apps
@@ -68,19 +65,18 @@ namespace
     using namespace TrayCommands;
     using TrayText::Pick;
 
-    // Global shortcuts, kept in this one place so they are easy to change. RegisterHotKey makes them take precedence over
-    // every app: Ctrl+Shift+W otherwise closes the window in Chrome, Edge
-    // and VS Code, and Ctrl+Shift+Q quits Firefox (accepted trade-off).
+    // Global shortcuts (Shortcuts::Action::ToggleEnabled and
+    // SwitchLanguage), Ctrl+Shift+Q and Ctrl+Shift+W unless the user changed
+    // them. RegisterHotKey makes them take precedence over every app:
+    // Ctrl+Shift+W otherwise closes the window in Chrome, Edge and VS Code,
+    // and Ctrl+Shift+Q quits Firefox (accepted trade-off).
     constexpr int kHotkeyIdToggleEnabled = 1;
     constexpr int kHotkeyIdSwitchLanguage = 2;
-    constexpr UINT kHotkeyModifiers = MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
-    constexpr UINT kToggleEnabledKey = 'Q';
-    constexpr UINT kSwitchLanguageKey = 'W';
 
     // "Ctrl+Shift+Q", or "Strg+Umschalt+Q" as a German keyboard says it.
-    std::wstring ShortcutLabel(wchar_t key)
+    std::wstring ShortcutLabel(Shortcuts::Action action)
     {
-        return std::wstring(Pick(L"Ctrl+Shift+", L"Strg+Umschalt+")) + key;
+        return Shortcuts::Name(Shortcuts::Read(action), TrayText::German());
     }
 
     NOTIFYICONDATAW g_notifyIconData{};
@@ -94,6 +90,56 @@ namespace
     // a shortcut that doesn't work.
     bool g_toggleEnabledHotkeyRegistered = false;
     bool g_switchLanguageHotkeyRegistered = false;
+    HWND g_trayWindow = nullptr;
+
+    // (Re)registers both global shortcuts as saved. Off while the settings
+    // window records a new key (pause), so pressing one there records it.
+    void RegisterHotkeys(bool pause = false)
+    {
+        UnregisterHotKey(g_trayWindow, kHotkeyIdToggleEnabled);
+        UnregisterHotKey(g_trayWindow, kHotkeyIdSwitchLanguage);
+        if (pause)
+            return;
+        Shortcuts::Key toggle = Shortcuts::Read(Shortcuts::Action::ToggleEnabled);
+        Shortcuts::Key language = Shortcuts::Read(Shortcuts::Action::SwitchLanguage);
+        g_toggleEnabledHotkeyRegistered = RegisterHotKey(g_trayWindow, kHotkeyIdToggleEnabled,
+            Shortcuts::HotkeyModifiers(toggle), toggle.vk) != FALSE;
+        g_switchLanguageHotkeyRegistered = RegisterHotKey(g_trayWindow, kHotkeyIdSwitchLanguage,
+            Shortcuts::HotkeyModifiers(language), language.vk) != FALSE;
+    }
+
+    bool ShortcutWorks(Shortcuts::Action action)
+    {
+        if (action == Shortcuts::Action::ToggleEnabled)
+            return g_toggleEnabledHotkeyRegistered;
+        if (action == Shortcuts::Action::SwitchLanguage)
+            return g_switchLanguageHotkeyRegistered;
+        return true;
+    }
+
+    // From the settings window: a new key for action. A global one another
+    // app already owns isn't kept (the old one comes back): false then.
+    bool SetShortcut(Shortcuts::Action action, Shortcuts::Key key)
+    {
+        Shortcuts::Key before = Shortcuts::Read(action);
+        Shortcuts::Write(action, key);
+        if (action == Shortcuts::Action::TakeRight || action == Shortcuts::Action::Keep)
+        {
+            LanguageState::PublishBarKeys();
+            return true;
+        }
+        RegisterHotkeys();
+        if (ShortcutWorks(action))
+            return true;
+        Shortcuts::Write(action, before);
+        RegisterHotkeys();
+        return false;
+    }
+
+    void PauseHotkeys(bool pause)
+    {
+        RegisterHotkeys(pause);
+    }
 
     // The app the menu's "Turn off in ..." entry is for, while it's open.
     std::optional<AppExclusions::App> g_menuLastApp;
@@ -221,9 +267,9 @@ namespace
 
     // Menu label with the shortcut right-aligned (the "\t" convention), or
     // a note that another app has taken it.
-    std::wstring WithShortcut(const wchar_t *label, wchar_t key, bool registered)
+    std::wstring WithShortcut(const wchar_t *label, Shortcuts::Action action, bool registered)
     {
-        std::wstring shortcut = ShortcutLabel(key);
+        std::wstring shortcut = ShortcutLabel(action);
         if (!registered)
             shortcut += Pick(L" (in use by another app)", L" (von einer anderen App belegt)");
         return std::wstring(label) + L"\t" + shortcut;
@@ -617,7 +663,7 @@ namespace
                 (Pick(L"Install update (", L"Update installieren (") + *version + L")").c_str());
             AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         }
-        std::wstring enabledLabel = WithShortcut(Pick(L"Enabled", L"Aktiviert"), kToggleEnabledKey,
+        std::wstring enabledLabel = WithShortcut(Pick(L"Enabled", L"Aktiviert"), Shortcuts::Action::ToggleEnabled,
             g_toggleEnabledHotkeyRegistered);
         AppendMenuW(menu, MF_STRING | (LanguageState::IsEnabledSetting() ? MF_CHECKED : 0),
             kMenuIdEnabled, enabledLabel.c_str());
@@ -627,7 +673,7 @@ namespace
         LanguageState::Language current = LanguageState::Read();
         auto appendLanguage = [&](LanguageState::Language language, UINT id)
         {
-            std::wstring label = WithShortcut(LanguageName(language), kSwitchLanguageKey, g_switchLanguageHotkeyRegistered);
+            std::wstring label = WithShortcut(LanguageName(language), Shortcuts::Action::SwitchLanguage, g_switchLanguageHotkeyRegistered);
             AppendMenuW(menu, MF_STRING | (current == language ? MF_CHECKED : 0), id, label.c_str());
         };
         if (german)
@@ -672,8 +718,9 @@ namespace
         hooks.learnedWords = LearnedWordList;
         hooks.forgetWords = ForgetWords;
         hooks.setExcluded = SetExcluded;
-        hooks.enabledShortcutWorks = g_toggleEnabledHotkeyRegistered;
-        hooks.languageShortcutWorks = g_switchLanguageHotkeyRegistered;
+        hooks.shortcutWorks = ShortcutWorks;
+        hooks.setShortcut = SetShortcut;
+        hooks.pauseHotkeys = PauseHotkeys;
         SettingsWindow::Show(g_instance, hooks);
     }
 
@@ -705,8 +752,6 @@ namespace
                 KillTimer(hwnd, kTimerRestartNotice);
                 ShowRestartNotice();
             }
-            else if (wParam == kTimerKeyHints)
-                LanguageState::PublishKeyHints();
             return 0;
 
         case kUpdateFoundMessage:
@@ -878,8 +923,7 @@ namespace
             return 0;
 
         case WM_DESTROY:
-            UnregisterHotKey(hwnd, kHotkeyIdToggleEnabled);
-            UnregisterHotKey(hwnd, kHotkeyIdSwitchLanguage);
+            RegisterHotkeys(true);
             Shell_NotifyIconW(NIM_DELETE, &g_notifyIconData);
             PostQuitMessage(0);
             return 0;
@@ -1020,9 +1064,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     // (and, for enabled/disabled, so it starts working at all - TIP
     // instances treat "tray not running" as inactive regardless of what
     // was last published before the tray exited).
-    // Before the language is saved: a saved one marks a user from before
-    // the key hints (PublishKeyHints).
-    LanguageState::PublishKeyHints();
+    LanguageState::PublishBarKeys();
     NoteInstallTime();
     LanguageState::Write(LanguageState::Read());
     LanguageState::WriteEnabled(LanguageState::IsEnabledSetting());
@@ -1076,14 +1118,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     UpdateTrayIcon(); // draws it first; the NIM_MODIFY inside fails harmlessly before NIM_ADD
     Shell_NotifyIconW(NIM_ADD, &g_notifyIconData);
 
-    g_toggleEnabledHotkeyRegistered =
-        RegisterHotKey(hwnd, kHotkeyIdToggleEnabled, kHotkeyModifiers, kToggleEnabledKey) != FALSE;
-    g_switchLanguageHotkeyRegistered =
-        RegisterHotKey(hwnd, kHotkeyIdSwitchLanguage, kHotkeyModifiers, kSwitchLanguageKey) != FALSE;
+    g_trayWindow = hwnd;
+    RegisterHotkeys();
 
     Updater::StartChecking(hwnd, kUpdateFoundMessage);
     ScheduleRestartNotice(hwnd);
-    SetTimer(hwnd, kTimerKeyHints, 60 * 60 * 1000, nullptr);
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0))

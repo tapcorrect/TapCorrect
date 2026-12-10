@@ -1,14 +1,15 @@
 #pragma once
 
 #include "../common/app_exclusions.h"
+#include "../common/shortcuts.h"
 
 #include <windows.h>
 #include <string>
 #include <vector>
 
 // The settings window: what used to fill the tray menu, on pages with a
-// sidebar (General, Language, Appearance, Excluded apps, Learned words,
-// Updates, and Diagnostics in the build that has it). Simple switches send
+// sidebar (General, Language, Appearance, Keys, Excluded apps, Learned
+// words, Updates, and Diagnostics in the build that has it). Simple switches send
 // the tray window the same commands as its menu (tray_commands.h), so both
 // act alike; the rest goes through the hooks. Native Win32, per-monitor DPI
 // aware, German on a German Windows (tray_text.h).
@@ -23,10 +24,12 @@ namespace SettingsWindow
         void (*forgetWords)(const std::vector<std::wstring> &words) = nullptr;
         // Excluding an app, or including it again.
         void (*setExcluded)(const AppExclusions::App &app, bool excluded) = nullptr;
-        // Whether the global shortcuts could be registered (another app may
-        // own one).
-        bool enabledShortcutWorks = true;
-        bool languageShortcutWorks = true;
+        // Whether a global shortcut could be registered (another app may own
+        // it); a new key for an action (false: another app owns it, the old
+        // one stays); the global shortcuts off while a key is recorded.
+        bool (*shortcutWorks)(Shortcuts::Action action) = nullptr;
+        bool (*setShortcut)(Shortcuts::Action action, Shortcuts::Key key) = nullptr;
+        void (*pauseHotkeys)(bool pause) = nullptr;
     };
 
     // Opens the window, or brings it to the front if it's open.

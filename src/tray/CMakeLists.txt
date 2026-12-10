@@ -20,6 +20,8 @@ add_executable(PredictiveInputTray WIN32
     ../common/product.h
     ../common/language_state.h
     ../common/language_state.cpp
+    ../common/shortcuts.h
+    ../common/shortcuts.cpp
     ../common/app_exclusions.h
     ../common/app_exclusions.cpp
     ../common/learned_words_file.h
@@ -54,6 +56,7 @@ target_link_libraries(PredictiveInputTray PRIVATE
     advapi32
     gdi32
     shcore
+    imm32
     version
     dwmapi
     psapi

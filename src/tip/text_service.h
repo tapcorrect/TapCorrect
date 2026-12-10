@@ -150,15 +150,23 @@ private:
     {
         Space,        // apply the middle if it's active
         Punctuation,  // apply the middle if this mark does (AppliesOnPunctuation)
-        TakeRight,    // Ctrl tapped: the right word, or nothing at all if there's none
+        TakeRight,    // the right-word key: the right word, or nothing at all if there's none
     };
     // lettersTyped: letters typed in a row right before (_lettersInARow).
     bool ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int lettersTyped);
-    // Ctrl tapped on its own takes the right word: every key down goes
-    // through the first, Ctrl's release through the second.
-    void NoteKeyForCtrlTap(WPARAM vk);
-    void CtrlReleased(ITfContext *pic, WPARAM vk);
-    static constexpr ULONGLONG kCtrlTapMaxMs = 300;
+    // Ctrl or Shift tapped on its own, when it's one of the bar's keys
+    // (Shortcuts: Ctrl takes the right word by default): every key down goes
+    // through the first, the release through the second.
+    void NoteKeyForTap(WPARAM vk);
+    void TapReleased(ITfContext *pic, WPARAM vk);
+    static constexpr ULONGLONG kTapMaxMs = 300;
+    // The keep key (Esc): the bar goes, the word stays as typed. True if the
+    // bar was showing (the key is eaten then).
+    bool KeepTypedWord();
+    // Whether any key may be ours at all: TapCorrect running and on, this app
+    // not excluded, a prose field. Otherwise every key is the app's alone,
+    // as if the text service weren't installed.
+    bool KeysAreOurs() const;
     // A punctuation mark typed right after a correction Space applied
     // replaces that space ("the " + "," -> "the,"), as on a phone. False if
     // the edit failed; eatKey: whether the key must be eaten, as above.
@@ -465,20 +473,26 @@ private:
     // hook other hosts rely on calls it either way. A test whose key never
     // reached OnKeyDown, twice in a row, marks such a host: from then on
     // OnTestKeyDown claims every key and OnKeyDown decides as everywhere
-    // else - a key it doesn't eat goes to the app as usual.
+    // else - a key it doesn't eat goes to the app as usual. Only in Mozilla
+    // windows (_mozillaHost): elsewhere a claimed key reaches the window as
+    // VK_PROCESSKEY and its character is lost - an IMM32 host behind the
+    // TSF hook can look the same to the two-test check.
     bool _keyDownOnlyWhenTestEats = false;
+    bool _mozillaHost = false;
     bool _testAwaitingKeyDown = false;
     WPARAM _testedVk = 0;
     LPARAM _testedLParam = 0;
     int _testsWithoutKeyDown = 0;
 
-    // Ctrl is down and no other key has been pressed since (NoteKeyForCtrlTap).
-    struct CtrlTap
+    // Ctrl or Shift (vk) is down and no other key has been pressed since
+    // (NoteKeyForTap).
+    struct Tap
     {
         bool down = false;
+        UINT vk = 0;
         ULONGLONG since = 0;
     };
-    CtrlTap _ctrlTap;
+    Tap _tap;
 
     // The host window currently watched for WM_WINDOWPOSCHANGED, if any,
     // and which mechanism is watching it.

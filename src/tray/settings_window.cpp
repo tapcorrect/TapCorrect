@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <objidl.h>
 #include <gdiplus.h>
+#include <imm.h>
 #include <shellscalingapi.h>
 
 #pragma comment(linker, "\"/manifestdependency:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
@@ -29,6 +30,7 @@ namespace
         kGeneral,
         kLanguage,
         kAppearance,
+        kKeys,
         kApps,
         kWords,
         kUpdates,
@@ -58,7 +60,11 @@ namespace
         kIdDiagnosticsOpen,
         kIdDiagnosticsFolder,
         kIdDiagnosticsClear,
+        kIdKeysReset,
+        kIdAppsSort,
+        kIdWordsSort,
         kIdSwatchBase = 200,
+        kIdKeyFieldBase = 300,
     };
 
     // Sizes in pixels at 96 DPI.
@@ -100,8 +106,38 @@ namespace
     HWND g_enabled, g_enabledSub, g_autoStart, g_showPopup, g_guide;
     HWND g_autoDetect, g_language, g_languageSub, g_languageNote;
     HWND g_colorLabel, g_colorName, g_strong, g_swatches[HighlightColors::kCount];
-    HWND g_appsNote, g_apps;
-    HWND g_wordsNote, g_words, g_wordsEmpty, g_forget, g_forgetAll;
+    HWND g_appsNote, g_apps, g_appsSortLabel, g_appsSort;
+    HWND g_wordsNote, g_words, g_wordsEmpty, g_forget, g_forgetAll, g_wordsSortLabel, g_wordsSort;
+
+    // How the two lists are sorted, remembered for the next time: newest
+    // first or A to Z (the drop-down's two entries, in this order).
+    enum class SortOrder : DWORD { Newest = 0, Alphabetical = 1 };
+    constexpr wchar_t kSortKeyPath[] = L"Software\\PredictiveInput";
+    constexpr wchar_t kSortAppsValue[] = L"SortExcludedApps";
+    constexpr wchar_t kSortWordsValue[] = L"SortLearnedWords";
+
+    SortOrder ReadSortOrder(const wchar_t *value, SortOrder fallback)
+    {
+        DWORD data = 0;
+        DWORD size = sizeof(data);
+        if (RegGetValueW(HKEY_CURRENT_USER, kSortKeyPath, value, RRF_RT_REG_DWORD, nullptr, &data, &size) != ERROR_SUCCESS)
+            return fallback;
+        return data == 1 ? SortOrder::Alphabetical : SortOrder::Newest;
+    }
+
+    void WriteSortOrder(const wchar_t *value, SortOrder order)
+    {
+        DWORD data = static_cast<DWORD>(order);
+        RegSetKeyValueW(HKEY_CURRENT_USER, kSortKeyPath, value, REG_DWORD, &data, sizeof(data));
+    }
+
+    // Alphabetical as people read it: case and umlauts as the user's
+    // language sorts them ("Ärger" next to "Arbeit", not after "Z").
+    bool AlphabeticallyBefore(const std::wstring &a, const std::wstring &b)
+    {
+        return CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE, a.c_str(), static_cast<int>(a.size()),
+            b.c_str(), static_cast<int>(b.size()), nullptr, nullptr, 0) == CSTR_LESS_THAN;
+    }
     HWND g_checkUpdates, g_updateNow, g_install, g_version;
     HWND g_diagnostics, g_diagnosticsOpen, g_diagnosticsFolder, g_diagnosticsClear;
     // Each row's title and subtitle, for the layout: {title, subtitle, control}.
@@ -113,6 +149,27 @@ namespace
     };
     Row g_rowEnabled, g_rowAutoStart, g_rowShowPopup, g_rowAutoDetect, g_rowLanguage, g_rowStrong, g_rowCheckUpdates,
         g_rowDiagnostics;
+
+    // The Keys page: a field per key (KeyFieldProc), the first one Space's,
+    // which can't be changed (action Count). Clicked, a field records the
+    // next key pressed (g_recording, its index).
+    struct KeyField
+    {
+        HWND title;
+        HWND field;
+        Shortcuts::Action action;
+    };
+    constexpr int kKeyFieldCount = 5;
+    KeyField g_keyFields[kKeyFieldCount];
+    HWND g_keysNote, g_keysMessage, g_keysReset;
+    bool g_keysMessageIsError = false;
+    int g_recording = -1;
+    // While recording: the modifiers pressed so far, and whether a key
+    // other than one modifier came (no tap then).
+    UINT g_recordModifier = 0;
+    bool g_recordOnlyModifier = false;
+    const wchar_t kKeyFieldClass[] = L"TapCorrectKeyField";
+    LRESULT CALLBACK KeyFieldProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
     // Opened for SaveScreenshots: off screen, never activated.
     bool g_offScreen = false;
@@ -143,6 +200,7 @@ namespace
         case kGeneral: return Pick(L"General", L"Allgemein");
         case kLanguage: return Pick(L"Language", L"Sprache");
         case kAppearance: return Pick(L"Appearance", L"Aussehen");
+        case kKeys: return Pick(L"Keys", L"Tasten");
         case kApps: return Pick(L"Excluded apps", L"Ausgeschlossene Apps");
         case kWords: return Pick(L"Learned words", L"Gelernte W\x00F6rter");
         case kUpdates: return L"Updates";
@@ -217,6 +275,23 @@ namespace
         return Add(page, L"BUTTON", text, BS_PUSHBUTTON | WS_TABSTOP, id);
     }
 
+    // "Sort:", right-aligned next to the drop-down.
+    HWND SortLabel(int page)
+    {
+        HWND hwnd = Add(page, L"STATIC", Pick(L"Sort:", L"Sortieren:"), SS_RIGHT | SS_NOPREFIX);
+        g_secondary.push_back(hwnd);
+        return hwnd;
+    }
+
+    // "Newest first" / "A to Z", in SortOrder's order.
+    HWND SortDropDown(int page, int id)
+    {
+        HWND box = Add(page, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, id);
+        SendMessageW(box, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(Pick(L"Newest first", L"Neueste zuerst")));
+        SendMessageW(box, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(Pick(L"A to Z", L"A bis Z")));
+        return box;
+    }
+
     void SetToggle(HWND toggle, bool on, bool enabled = true)
     {
         SetWindowLongPtrW(toggle, GWLP_USERDATA, on ? 1 : 0);
@@ -229,11 +304,45 @@ namespace
         return GetWindowLongPtrW(toggle, GWLP_USERDATA) != 0;
     }
 
-    std::wstring ShortcutNote(const wchar_t *shortcut, bool works)
+    bool ShortcutWorks(Shortcuts::Action action)
     {
-        if (works)
+        return g_hooks.shortcutWorks == nullptr || g_hooks.shortcutWorks(action);
+    }
+
+    // "Strg+Umschalt+Q", and a note if another app owns it.
+    std::wstring ShortcutNote(Shortcuts::Action action)
+    {
+        std::wstring shortcut = Shortcuts::Name(Shortcuts::Read(action), TrayText::German());
+        if (ShortcutWorks(action))
             return shortcut;
-        return std::wstring(shortcut) + Pick(L" (in use by another app)", L" (von einer anderen App belegt)");
+        return shortcut + Pick(L" (in use by another app)", L" (von einer anderen App belegt)");
+    }
+
+    const wchar_t *ActionName(Shortcuts::Action action)
+    {
+        switch (action)
+        {
+        case Shortcuts::Action::TakeRight: return Pick(L"Take the right word", L"Rechtes Wort nehmen");
+        case Shortcuts::Action::Keep: return Pick(L"Keep the word as typed", L"Getipptes Wort behalten");
+        case Shortcuts::Action::ToggleEnabled: return Pick(L"Autocorrect on/off", L"Autokorrektur ein/aus");
+        case Shortcuts::Action::SwitchLanguage: return Pick(L"Switch the language", L"Sprache wechseln");
+        default: return Pick(L"Take the word in the middle", L"Wort in der Mitte nehmen");
+        }
+    }
+
+    // What a field shows: the key, "(tap)" for Ctrl or Shift on its own.
+    std::wstring FieldText(int index)
+    {
+        if (index == g_recording)
+            return Pick(L"Press a key\x2026", L"Taste dr\x00FC" L"cken\x2026");
+        Shortcuts::Action action = g_keyFields[index].action;
+        if (action == Shortcuts::Action::Count)
+            return Pick(L"Space", L"Leertaste");
+        Shortcuts::Key key = Shortcuts::Read(action);
+        std::wstring text = Shortcuts::Name(key, TrayText::German());
+        if (key.IsTap())
+            text += Pick(L" (tap)", L" (kurz tippen)");
+        return text;
     }
 
     void CreateControls()
@@ -243,11 +352,8 @@ namespace
             WS_TABSTOP | WS_VISIBLE, kIdNav);
 
         bool german = TrayText::German();
-        // General
-        std::wstring enabledSub = std::wstring(Pick(L"Corrects as you type in every app. Shortcut: ",
-            L"Korrigiert beim Tippen in jeder App. Umschalten: ")) +
-            ShortcutNote(german ? L"Strg+Umschalt+Q" : L"Ctrl+Shift+Q", g_hooks.enabledShortcutWorks);
-        g_rowEnabled = MakeRow(kGeneral, kIdEnabled, Pick(L"Enabled", L"Aktiviert"), enabledSub.c_str());
+        // General (the shortcut in its subtitle: UpdateStates)
+        g_rowEnabled = MakeRow(kGeneral, kIdEnabled, Pick(L"Enabled", L"Aktiviert"), L"");
         g_rowAutoStart = MakeRow(kGeneral, kIdAutoStart, Pick(L"Start with Windows", L"Mit Windows starten"),
             Pick(L"Starts in the background when you sign in.", L"Startet nach der Anmeldung im Hintergrund."));
         g_rowShowPopup = MakeRow(kGeneral, kIdShowPopup, Pick(L"Show the bar", L"Leiste anzeigen"),
@@ -267,8 +373,7 @@ namespace
             reinterpret_cast<LPARAM>(german ? L"Deutsch" : L"English"));
         SendMessageW(g_rowLanguage.control, CB_ADDSTRING, 0,
             reinterpret_cast<LPARAM>(german ? L"Englisch" : L"German"));
-        g_languageNote = Label(kLanguage, (std::wstring(Pick(L"Switch at any time: ", L"Umschalten jederzeit: ")) +
-            ShortcutNote(german ? L"Strg+Umschalt+W" : L"Ctrl+Shift+W", g_hooks.languageShortcutWorks)).c_str(), true);
+        g_languageNote = Label(kLanguage, L"", true);
 
         // Appearance
         g_colorLabel = Label(kAppearance, Pick(L"Color of the word Space takes", L"Farbe des Worts, das die Leertaste nimmt"));
@@ -278,6 +383,21 @@ namespace
         g_rowStrong = MakeRow(kAppearance, kIdStrong, Pick(L"Strong colors", L"Kr\x00E4" L"ftige Farben"),
             Pick(L"The full color with white letters instead of a light tint.",
                 L"Die volle Farbe mit wei\x00DF" L"er Schrift statt eines hellen Tons."));
+
+        // Keys
+        g_keysNote = Label(kKeys, Pick(L"Click a field, then press the new key. Esc cancels.",
+            L"Feld anklicken, dann die neue Taste dr\x00FC" L"cken. Esc bricht ab."), true);
+        const Shortcuts::Action actions[kKeyFieldCount] = { Shortcuts::Action::Count, Shortcuts::Action::TakeRight,
+            Shortcuts::Action::Keep, Shortcuts::Action::ToggleEnabled, Shortcuts::Action::SwitchLanguage };
+        for (int i = 0; i < kKeyFieldCount; ++i)
+        {
+            g_keyFields[i].action = actions[i];
+            g_keyFields[i].title = Label(kKeys, ActionName(actions[i]));
+            g_keyFields[i].field = Add(kKeys, kKeyFieldClass, ActionName(actions[i]),
+                actions[i] == Shortcuts::Action::Count ? 0 : WS_TABSTOP, kIdKeyFieldBase + i);
+        }
+        g_keysMessage = Label(kKeys, L"", true);
+        g_keysReset = Button(kKeys, kIdKeysReset, Pick(L"Restore the defaults", L"Standard wiederherstellen"));
 
         // Excluded apps
         g_appsNote = Label(kApps, Pick(L"TapCorrect does nothing in checked apps. The list shows the apps open now and "
@@ -290,6 +410,8 @@ namespace
         column.mask = LVCF_WIDTH;
         column.cx = 100;
         ListView_InsertColumn(g_apps, 0, &column);
+        g_appsSortLabel = SortLabel(kApps);
+        g_appsSort = SortDropDown(kApps, kIdAppsSort);
 
         // Learned words
         g_wordsNote = Label(kWords, Pick(L"Words you kept (Backspace right after a correction) or typed three "
@@ -304,6 +426,8 @@ namespace
         wordColumn.mask = LVCF_WIDTH;
         wordColumn.cx = 100;
         ListView_InsertColumn(g_words, 0, &wordColumn);
+        g_wordsSortLabel = SortLabel(kWords);
+        g_wordsSort = SortDropDown(kWords, kIdWordsSort);
         g_wordsEmpty = Label(kWords, Pick(L"No learned words yet.", L"Noch keine gelernten W\x00F6rter."), true);
         g_forget = Button(kWords, kIdForget, Pick(L"Forget", L"Vergessen"));
         g_forgetAll = Button(kWords, kIdForgetAll, Pick(L"Forget all...", L"Alle vergessen..."));
@@ -384,17 +508,38 @@ namespace
         Place(g_colorName, kContentLeft, top + 38 + kSwatch + 8, kContentWidth, 20);
         PlaceRow(g_rowStrong, top + 120);
 
+        constexpr int kKeyRow = 44;
+        constexpr int kFieldWidth = 210;
+        Place(g_keysNote, kContentLeft, top, kContentWidth, 20);
+        for (int i = 0; i < kKeyFieldCount; ++i)
+        {
+            int y = top + 28 + i * kKeyRow;
+            Place(g_keyFields[i].title, kContentLeft, y + 11, kContentWidth - kFieldWidth - 24, 20);
+            Place(g_keyFields[i].field, kContentLeft + kContentWidth - kFieldWidth, y + 6, kFieldWidth, 32);
+        }
+        Place(g_keysMessage, kContentLeft, top + 28 + kKeyFieldCount * kKeyRow + 4, kContentWidth, 34);
+        Place(g_keysReset, kContentLeft, top + 28 + kKeyFieldCount * kKeyRow + 44, 220, 32);
+
+        // The sort drop-down on its own line above the list, at the right.
+        // A drop-down list's height includes the open list: 120.
+        constexpr int kSortWidth = 170;
+        constexpr int kSortLabelWidth = 90;
+        constexpr int kListTop = top + 44 + 36;
         Place(g_appsNote, kContentLeft, top, kContentWidth, 36);
-        Place(g_apps, kContentLeft, top + 44, kContentWidth, kClientHeight - top - 44 - 24);
+        Place(g_appsSortLabel, kContentLeft + kContentWidth - kSortWidth - 8 - kSortLabelWidth, top + 48, kSortLabelWidth, 20);
+        Place(g_appsSort, kContentLeft + kContentWidth - kSortWidth, top + 44, kSortWidth, 120);
+        Place(g_apps, kContentLeft, kListTop, kContentWidth, kClientHeight - kListTop - 24);
         RECT list{};
         GetClientRect(g_apps, &list);
         ListView_SetColumnWidth(g_apps, 0, list.right - GetSystemMetricsForDpi(SM_CXVSCROLL, g_dpi));
 
         Place(g_wordsNote, kContentLeft, top, kContentWidth, 36);
-        Place(g_words, kContentLeft, top + 44, kContentWidth, kClientHeight - top - 44 - 24 - 44);
+        Place(g_wordsSortLabel, kContentLeft + kContentWidth - kSortWidth - 8 - kSortLabelWidth, top + 48, kSortLabelWidth, 20);
+        Place(g_wordsSort, kContentLeft + kContentWidth - kSortWidth, top + 44, kSortWidth, 120);
+        Place(g_words, kContentLeft, kListTop, kContentWidth, kClientHeight - kListTop - 24 - 44);
         GetClientRect(g_words, &list);
         ListView_SetColumnWidth(g_words, 0, list.right - GetSystemMetricsForDpi(SM_CXVSCROLL, g_dpi));
-        Place(g_wordsEmpty, kContentLeft + 12, top + 56, kContentWidth - 24, 20);
+        Place(g_wordsEmpty, kContentLeft + 12, kListTop + 12, kContentWidth - 24, 20);
         Place(g_forget, kContentLeft, kClientHeight - 24 - 32, 170, 32);
         Place(g_forgetAll, kContentLeft + 182, kClientHeight - 24 - 32, 170, 32);
 
@@ -422,6 +567,38 @@ namespace
                 g_listedApps.push_back(app);
         }
         OpenApps::SortByName(g_listedApps);
+        SortOrder order = ReadSortOrder(kSortAppsValue, SortOrder::Alphabetical);
+        SendMessageW(g_appsSort, CB_SETCURSEL, static_cast<WPARAM>(order), 0);
+        if (order == SortOrder::Newest)
+        {
+            // Excluded most recently first; then excluded apps without a
+            // date (the defaults, or excluded before dates were kept); then
+            // the open apps that aren't excluded. Each group by name.
+            struct Key
+            {
+                int group;
+                ULONGLONG since;
+            };
+            auto keyOf = [](const AppExclusions::App &app)
+            {
+                if (!AppExclusions::IsExcluded(app.exe))
+                    return Key{ 2, 0 };
+                ULONGLONG since = AppExclusions::ExcludedSince(app.exe);
+                return Key{ since != 0 ? 0 : 1, since };
+            };
+            std::vector<std::pair<Key, AppExclusions::App>> keyed;
+            for (const auto &app : g_listedApps)
+                keyed.emplace_back(keyOf(app), app);
+            std::stable_sort(keyed.begin(), keyed.end(), [](const auto &a, const auto &b)
+            {
+                if (a.first.group != b.first.group)
+                    return a.first.group < b.first.group;
+                return a.first.since > b.first.since;
+            });
+            g_listedApps.clear();
+            for (auto &entry : keyed)
+                g_listedApps.push_back(std::move(entry.second));
+        }
         for (size_t i = 0; i < g_listedApps.size(); ++i)
         {
             LVITEMW item{};
@@ -452,7 +629,12 @@ namespace
 
     void FillWords()
     {
+        // The hook gives them newest first.
         std::vector<std::wstring> words = g_hooks.learnedWords != nullptr ? g_hooks.learnedWords() : std::vector<std::wstring>{};
+        SortOrder order = ReadSortOrder(kSortWordsValue, SortOrder::Newest);
+        SendMessageW(g_wordsSort, CB_SETCURSEL, static_cast<WPARAM>(order), 0);
+        if (order == SortOrder::Alphabetical)
+            std::stable_sort(words.begin(), words.end(), AlphabeticallyBefore);
         if (words != g_listedWords || ListView_GetItemCount(g_words) != static_cast<int>(words.size()))
         {
             g_listedWords = words;
@@ -482,6 +664,12 @@ namespace
 
     void UpdateStates()
     {
+        SetWindowTextW(g_rowEnabled.sub, (std::wstring(Pick(L"Corrects as you type in every app. Shortcut: ",
+            L"Korrigiert beim Tippen in jeder App. Umschalten: ")) + ShortcutNote(Shortcuts::Action::ToggleEnabled)).c_str());
+        SetWindowTextW(g_languageNote, (std::wstring(Pick(L"Switch at any time: ", L"Umschalten jederzeit: ")) +
+            ShortcutNote(Shortcuts::Action::SwitchLanguage)).c_str());
+        for (const KeyField &field : g_keyFields)
+            InvalidateRect(field.field, nullptr, FALSE);
         SetToggle(g_rowEnabled.control, LanguageState::IsEnabledSetting());
         SetToggle(g_rowAutoStart.control, LanguageState::IsAutoStartEnabled());
         SetToggle(g_rowShowPopup.control, LanguageState::IsShowPopupSetting());
@@ -686,6 +874,236 @@ namespace
         SelectObject(item->hDC, old);
     }
 
+    void SetKeysMessage(const std::wstring &text, bool error)
+    {
+        g_keysMessageIsError = error;
+        SetWindowTextW(g_keysMessage, text.c_str());
+        InvalidateRect(g_keysMessage, nullptr, TRUE);
+    }
+
+    void StopRecording()
+    {
+        if (g_recording < 0)
+            return;
+        HWND field = g_keyFields[g_recording].field;
+        g_recording = -1;
+        if (g_hooks.pauseHotkeys != nullptr)
+            g_hooks.pauseHotkeys(false);
+        InvalidateRect(field, nullptr, FALSE);
+    }
+
+    void StartRecording(int index)
+    {
+        if (g_keyFields[index].action == Shortcuts::Action::Count)
+            return;
+        StopRecording();
+        g_recording = index;
+        g_recordModifier = 0;
+        g_recordOnlyModifier = false;
+        // So the field gets Ctrl+Shift+Q rather than the shortcut acting.
+        if (g_hooks.pauseHotkeys != nullptr)
+            g_hooks.pauseHotkeys(true);
+        SetFocus(g_keyFields[index].field);
+        SetKeysMessage(L"", false);
+        InvalidateRect(g_keyFields[index].field, nullptr, FALSE);
+    }
+
+    // The key recorded: kept if it may do the action, else why not.
+    void Recorded(Shortcuts::Key key)
+    {
+        Shortcuts::Action action = g_keyFields[g_recording].action;
+        StopRecording();
+        bool german = TrayText::German();
+        std::wstring name = Shortcuts::Name(key, german);
+        switch (Shortcuts::Check(action, key))
+        {
+        case Shortcuts::Problem::None:
+        {
+            bool ok = g_hooks.setShortcut != nullptr ? g_hooks.setShortcut(action, key) : (Shortcuts::Write(action, key), true);
+            if (ok)
+                SetKeysMessage(L"", false);
+            else
+                SetKeysMessage(name + Pick(L" is in use by another app. The old key stays.",
+                    L" ist von einer anderen App belegt. Die alte Taste bleibt."), true);
+            break;
+        }
+        case Shortcuts::Problem::TypesText:
+            SetKeysMessage(name + Pick(L" types a character. Take one with Ctrl or Alt, Tab or an F key.",
+                L" tippt ein Zeichen. Nimm eine mit Strg oder Alt, Tab oder eine F-Taste."), true);
+            break;
+        case Shortcuts::Problem::Reserved:
+            SetKeysMessage(name + Pick(L" is needed for typing. Take another key.",
+                L" braucht man zum Schreiben. Nimm eine andere Taste."), true);
+            break;
+        case Shortcuts::Problem::NeedsModifier:
+            SetKeysMessage(Pick(L"This one needs Ctrl or Alt with it, like Ctrl+Shift+Q, or an F key.",
+                L"Hier braucht es Strg oder Alt dazu, wie Strg+Umschalt+Q, oder eine F-Taste."), true);
+            break;
+        case Shortcuts::Problem::NotATap:
+            SetKeysMessage(Pick(L"Alt or the Windows key alone open menus. Take another key.",
+                L"Alt oder die Windows-Taste allein \x00F6" L"ffnen Men\x00FCs. Nimm eine andere Taste."), true);
+            break;
+        case Shortcuts::Problem::TakenByOther:
+            SetKeysMessage(name + Pick(L" already does \x201C", L" macht schon \x201E") +
+                ActionName(Shortcuts::Holder(key, action)) + Pick(L"\x201D.", L"\x201C."), true);
+            break;
+        }
+        UpdateStates();
+    }
+
+    int FieldIndex(HWND hwnd)
+    {
+        for (int i = 0; i < kKeyFieldCount; ++i)
+        {
+            if (g_keyFields[i].field == hwnd)
+                return i;
+        }
+        return -1;
+    }
+
+    UINT HeldModifiers()
+    {
+        return (GetKeyState(VK_CONTROL) < 0 ? MOD_CONTROL : 0) | (GetKeyState(VK_SHIFT) < 0 ? MOD_SHIFT : 0) |
+            (GetKeyState(VK_MENU) < 0 ? MOD_ALT : 0);
+    }
+
+    UINT GenericModifier(WPARAM vk)
+    {
+        switch (vk)
+        {
+        case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL: return VK_CONTROL;
+        case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT: return VK_SHIFT;
+        case VK_MENU: case VK_LMENU: case VK_RMENU: return VK_MENU;
+        case VK_LWIN: case VK_RWIN: return VK_LWIN;
+        default: return 0;
+        }
+    }
+
+    void DrawKeyField(HWND hwnd, HDC dc)
+    {
+        int index = FieldIndex(hwnd);
+        RECT r{};
+        GetClientRect(hwnd, &r);
+        FillRect(dc, &r, g_whiteBrush);
+        if (index < 0)
+            return;
+        bool fixed = g_keyFields[index].action == Shortcuts::Action::Count;
+        bool recording = index == g_recording;
+        bool focused = GetFocus() == hwnd;
+        bool broken = !fixed && !ShortcutWorks(g_keyFields[index].action);
+        Gdiplus::Graphics graphics(dc);
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        Gdiplus::SolidBrush fill(fixed ? Gdiplus::Color(255, 245, 245, 246) : Gdiplus::Color(255, 251, 251, 252));
+        float width = recording || focused ? static_cast<float>(Scale(2)) : 1.0f;
+        Gdiplus::Pen edge(recording || focused ? Argb(kAccent) : Gdiplus::Color(255, 200, 200, 204), width);
+        FillRoundRect(graphics, &fill, &edge, Gdiplus::RectF(width / 2, width / 2,
+            static_cast<float>(r.right) - width - 1, static_cast<float>(r.bottom) - width - 1), static_cast<float>(Scale(5)));
+        std::wstring text = FieldText(index);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, recording ? kAccent : fixed ? kSecondaryText : broken ? RGB(196, 43, 28) : RGB(26, 26, 26));
+        HGDIOBJ old = SelectObject(dc, g_font);
+        DrawTextW(dc, text.c_str(), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(dc, old);
+    }
+
+    LRESULT CALLBACK KeyFieldProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
+    {
+        int index = FieldIndex(hwnd);
+        bool recording = index >= 0 && index == g_recording;
+        switch (msg)
+        {
+        case WM_PAINT:
+        {
+            PAINTSTRUCT paint;
+            HDC dc = BeginPaint(hwnd, &paint);
+            DrawKeyField(hwnd, dc);
+            EndPaint(hwnd, &paint);
+            return 0;
+        }
+        case WM_ERASEBKGND:
+            return 1;
+        case WM_LBUTTONDOWN:
+            if (index >= 0)
+                StartRecording(index);
+            return 0;
+        case WM_SETFOCUS:
+        case WM_KILLFOCUS:
+            if (msg == WM_KILLFOCUS && recording)
+                StopRecording();
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        case WM_GETDLGCODE:
+        {
+            if (recording)
+                return DLGC_WANTALLKEYS;
+            // Space or Enter on the focused field starts recording.
+            auto *message = reinterpret_cast<const MSG *>(lParam);
+            if (message != nullptr && message->message == WM_KEYDOWN &&
+                (message->wParam == VK_SPACE || message->wParam == VK_RETURN))
+            {
+                return DLGC_WANTMESSAGE;
+            }
+            return 0;
+        }
+        case WM_KEYDOWN:
+        case WM_SYSKEYDOWN:
+        {
+            if (!recording)
+            {
+                if (index >= 0 && (wParam == VK_SPACE || wParam == VK_RETURN))
+                    StartRecording(index);
+                return msg == WM_SYSKEYDOWN ? DefWindowProcW(hwnd, msg, wParam, lParam) : 0;
+            }
+            if (lParam & (1 << 30))
+                return 0; // held down: repeats
+            if (wParam == VK_PROCESSKEY)
+            {
+                // An input method took the key; ask for the one pressed.
+                wParam = ImmGetVirtualKey(hwnd);
+                if (wParam == 0 || wParam == VK_PROCESSKEY)
+                    return 0;
+            }
+            UINT modifier = GenericModifier(wParam);
+            if (modifier != 0)
+            {
+                // The first modifier may become a tap; a second one makes
+                // it a combination still to come.
+                g_recordOnlyModifier = g_recordModifier == 0;
+                g_recordModifier = g_recordModifier == 0 ? modifier : g_recordModifier;
+                return 0;
+            }
+            UINT held = HeldModifiers();
+            if (wParam == VK_ESCAPE && held == 0)
+            {
+                StopRecording();
+                return 0;
+            }
+            g_recordOnlyModifier = false;
+            Recorded(Shortcuts::Key{ static_cast<UINT>(wParam), held });
+            return 0;
+        }
+        case WM_KEYUP:
+        case WM_SYSKEYUP:
+        {
+            if (!recording)
+                return msg == WM_SYSKEYUP ? DefWindowProcW(hwnd, msg, wParam, lParam) : 0;
+            UINT modifier = GenericModifier(wParam);
+            if (modifier != 0 && g_recordOnlyModifier && modifier == g_recordModifier)
+                Recorded(Shortcuts::Key{ modifier, 0 });
+            else if (modifier != 0 && HeldModifiers() == 0)
+            {
+                g_recordModifier = 0; // several modifiers and no key: try again
+                g_recordOnlyModifier = false;
+            }
+            return 0;
+        }
+        case WM_CHAR:
+        case WM_SYSCHAR:
+            return recording ? 0 : DefWindowProcW(hwnd, msg, wParam, lParam);
+        }
+        return DefWindowProcW(hwnd, msg, wParam, lParam);
+    }
+
     void OnCommand(int id, int code)
     {
         switch (id)
@@ -712,6 +1130,38 @@ namespace
             }
             break;
         case kIdStrong: Send(kMenuIdHighlightStrong); break;
+        case kIdAppsSort:
+            if (code == CBN_SELCHANGE)
+            {
+                WriteSortOrder(kSortAppsValue, SendMessageW(g_appsSort, CB_GETCURSEL, 0, 0) == 1
+                    ? SortOrder::Alphabetical : SortOrder::Newest);
+                FillApps();
+            }
+            break;
+        case kIdWordsSort:
+            if (code == CBN_SELCHANGE)
+            {
+                WriteSortOrder(kSortWordsValue, SendMessageW(g_wordsSort, CB_GETCURSEL, 0, 0) == 1
+                    ? SortOrder::Alphabetical : SortOrder::Newest);
+                FillWords();
+            }
+            break;
+        case kIdKeysReset:
+        {
+            std::wstring failed;
+            for (int i = 0; i < static_cast<int>(Shortcuts::Action::Count); ++i)
+            {
+                auto action = static_cast<Shortcuts::Action>(i);
+                Shortcuts::Key key = Shortcuts::Default(action);
+                bool ok = g_hooks.setShortcut != nullptr ? g_hooks.setShortcut(action, key) : (Shortcuts::Write(action, key), true);
+                if (!ok)
+                    failed = Shortcuts::Name(key, TrayText::German());
+            }
+            SetKeysMessage(failed.empty() ? Pick(L"The default keys are back.", L"Die Standardtasten sind zur\x00FC" L"ck.")
+                : failed + Pick(L" is in use by another app.", L" ist von einer anderen App belegt."), !failed.empty());
+            UpdateStates();
+            break;
+        }
         case kIdForget:
         {
             if (g_checkedWords.empty() || g_hooks.forgetWords == nullptr)
@@ -816,7 +1266,8 @@ namespace
             HDC dc = reinterpret_cast<HDC>(wParam);
             HWND control = reinterpret_cast<HWND>(lParam);
             bool secondary = std::find(g_secondary.begin(), g_secondary.end(), control) != g_secondary.end();
-            SetTextColor(dc, secondary ? kSecondaryText : RGB(26, 26, 26));
+            bool error = control == g_keysMessage && g_keysMessageIsError;
+            SetTextColor(dc, error ? RGB(196, 43, 28) : secondary ? kSecondaryText : RGB(26, 26, 26));
             SetBkColor(dc, RGB(255, 255, 255));
             return reinterpret_cast<LRESULT>(g_whiteBrush);
         }
@@ -861,6 +1312,7 @@ namespace
             return 0;
 
         case WM_DESTROY:
+            StopRecording();
             g_window = nullptr;
             g_controls.clear();
             g_secondary.clear();
@@ -899,6 +1351,13 @@ namespace SettingsWindow
             windowClass.hCursor = LoadCursorW(nullptr, IDC_ARROW);
             windowClass.lpszClassName = L"TapCorrectSettings";
             RegisterClassExW(&windowClass);
+            WNDCLASSEXW fieldClass{};
+            fieldClass.cbSize = sizeof(fieldClass);
+            fieldClass.lpfnWndProc = KeyFieldProc;
+            fieldClass.hInstance = instance;
+            fieldClass.hCursor = LoadCursorW(nullptr, IDC_HAND);
+            fieldClass.lpszClassName = kKeyFieldClass;
+            RegisterClassExW(&fieldClass);
             registered = true;
         }
         if (g_whiteBrush == nullptr)
@@ -958,13 +1417,20 @@ namespace SettingsWindow
 
     bool HandleDialogMessage(MSG *msg)
     {
+        // Recording a key: every key goes to the field as it is, untranslated
+        // (no Alt menu, no Tab to the next control, no characters).
+        if (g_window != nullptr && g_recording >= 0 && msg->message >= WM_KEYFIRST && msg->message <= WM_KEYLAST)
+        {
+            SendMessageW(g_keyFields[g_recording].field, msg->message, msg->wParam, msg->lParam);
+            return true;
+        }
         return g_window != nullptr && IsDialogMessageW(g_window, msg) != FALSE;
     }
 
     bool SaveScreenshots(HINSTANCE instance, const Hooks &hooks, const std::wstring &folder)
     {
-        static const wchar_t *const kFiles[kPageCount] = { L"general", L"language", L"appearance", L"apps", L"words",
-            L"updates", L"diagnostics" };
+        static const wchar_t *const kFiles[kPageCount] = { L"general", L"language", L"appearance", L"keys", L"apps",
+            L"words", L"updates", L"diagnostics" };
         CLSID png{};
         UINT count = 0, size = 0;
         Gdiplus::GetImageEncodersSize(&count, &size);

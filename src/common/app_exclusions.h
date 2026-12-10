@@ -39,8 +39,14 @@ namespace AppExclusions
     std::vector<App> List();
     bool IsExcluded(const std::wstring &exe);
 
-    // Tray-app-only. Also publishes the new list (Publish).
+    // Tray-app-only. Also publishes the new list (Publish), and notes when
+    // the app was excluded (ExcludedSince).
     void SetExcluded(const App &app, bool excluded);
+
+    // Tray-app-only: when the app was excluded, as a FILETIME, or 0 if that
+    // isn't known (a default, or excluded before this was noted). Kept in a
+    // key of its own, ExcludedAppsSince, so the list's key holds only apps.
+    ULONGLONG ExcludedSince(const std::wstring &exe);
 
     // Tray-app-only: writes the list as the registry has it to shared
     // memory, then tells every running text service instance to re-check

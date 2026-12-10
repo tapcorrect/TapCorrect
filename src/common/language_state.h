@@ -1,5 +1,7 @@
 #pragma once
 
+#include "shortcuts.h"
+
 // Cross-process language selection, shared between PredictiveInputTray.exe
 // (the only writer - owns the shared-memory section for its whole
 // lifetime) and every PredictiveInputTIP.dll instance (readers - one per
@@ -108,13 +110,15 @@ namespace LanguageState
     // (scripts\e2e_typing.ps1) can tell "not in this build" from "off".
     void MarkDiagnosticsUnavailable();
 
-    // Whether the bar names its keys under the words ("Space" under the
-    // middle, "Ctrl" under the right one) - for a new user, the first days
-    // after the tray's first start. False under a tray built before the
-    // field existed.
-    bool AreKeyHintsOn();
-    // Tray-app-only: remembers the first start and publishes whether that's
-    // less than kKeyHintDays ago.
-    void PublishKeyHints();
-    constexpr int kKeyHintDays = 7;
+    // The bar's two keys (shortcuts.h). Shared memory only; the defaults
+    // (Ctrl tapped, Esc) without the tray or under one built before the
+    // fields.
+    struct BarKeys
+    {
+        Shortcuts::Key takeRight = Shortcuts::Default(Shortcuts::Action::TakeRight);
+        Shortcuts::Key keep = Shortcuts::Default(Shortcuts::Action::Keep);
+    };
+    BarKeys ReadBarKeys();
+    // Tray-app-only: publishes the saved bar keys.
+    void PublishBarKeys();
 }

@@ -37,11 +37,15 @@ namespace
         LONG learnedWordsVersion;
         // The diagnostics switch (common/diagnostics.h).
         LONG diagnostics;
-        // The bar's key hints (AreKeyHintsOn).
+        // Always 0 now: text services of older versions named the bar's
+        // keys in tiny letters under the words when this was 1.
         LONG keyHints;
         // 1: language detection off, the selected language always
         // (IsAutoDetectOn) - 0, a new section's value, is on.
         LONG autoDetectOff;
+        // The bar's keys (Shortcuts::Pack; 0 is the default).
+        LONG takeRightKey;
+        LONG keepKey;
     };
 
     HANDLE g_mappingHandle = nullptr;
@@ -179,7 +183,10 @@ namespace
         if (s_checkedVersion.load() != exclusionsVersion)
         {
             static const std::wstring s_exe = AppExclusions::CurrentExe();
-            s_excluded = AppExclusions::IsPublishedExcluded(s_exe);
+            // The tray's own windows have nothing to type in, and a key the
+            // text service claimed there reaches its key fields as
+            // VK_PROCESSKEY instead of the key pressed.
+            s_excluded = s_exe == L"predictiveinputtray.exe" || AppExclusions::IsPublishedExcluded(s_exe);
             s_checkedVersion = exclusionsVersion;
         }
         return s_excluded;
@@ -451,44 +458,32 @@ namespace LanguageState
             g_mappedState->diagnostics = -1;
     }
 
-    bool AreKeyHintsOn()
+    BarKeys ReadBarKeys()
     {
+        BarKeys keys;
         HANDLE mapping = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
         if (mapping == nullptr)
-            return false;
-        bool on = false;
-        // Fails under a tray built before the field existed: off then.
+            return keys;
+        // Fails under a tray built before the fields existed: the defaults.
         LPVOID view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedState));
         if (view != nullptr)
         {
-            on = static_cast<const SharedState *>(view)->keyHints == 1;
+            const SharedState *state = static_cast<const SharedState *>(view);
+            keys.takeRight = Shortcuts::Unpack(static_cast<DWORD>(state->takeRightKey), Shortcuts::Action::TakeRight);
+            keys.keep = Shortcuts::Unpack(static_cast<DWORD>(state->keepKey), Shortcuts::Action::Keep);
             UnmapViewOfFile(view);
         }
         CloseHandle(mapping);
-        return on;
+        return keys;
     }
 
-    void PublishKeyHints()
+    void PublishBarKeys()
     {
-        // Days since 1601 (FILETIME), enough to count a week.
-        FILETIME now{};
-        GetSystemTimeAsFileTime(&now);
-        ULONGLONG ticks = (static_cast<ULONGLONG>(now.dwHighDateTime) << 32) | now.dwLowDateTime;
-        DWORD today = static_cast<DWORD>(ticks / (10000000ULL * 60 * 60 * 24));
-        DWORD firstDay = ReadDwordFromRegistry(L"FirstStartDay", 0);
-        if (firstDay == 0 || firstDay > today)
-        {
-            // A tray that already saved its language was in use before
-            // there were hints: not a new user.
-            DWORD language = 0;
-            DWORD size = sizeof(language);
-            bool usedBefore = RegGetValueW(HKEY_CURRENT_USER, kRegistryKeyPath, kRegistryValueName,
-                RRF_RT_REG_DWORD, nullptr, &language, &size) == ERROR_SUCCESS;
-            firstDay = usedBefore && firstDay == 0 ? today - kKeyHintDays : today;
-            WriteDwordToRegistry(L"FirstStartDay", firstDay);
-        }
         EnsureMappingOpenForWrite();
-        if (g_mappedState != nullptr)
-            g_mappedState->keyHints = today - firstDay < static_cast<DWORD>(kKeyHintDays) ? 1 : 0;
+        if (g_mappedState == nullptr)
+            return;
+        g_mappedState->keyHints = 0;
+        g_mappedState->takeRightKey = static_cast<LONG>(Shortcuts::Pack(Shortcuts::Read(Shortcuts::Action::TakeRight)));
+        g_mappedState->keepKey = static_cast<LONG>(Shortcuts::Pack(Shortcuts::Read(Shortcuts::Action::Keep)));
     }
 }

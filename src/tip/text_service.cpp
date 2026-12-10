@@ -3,6 +3,7 @@
 #include "edit_session.h"
 #include "guids.h"
 #include "brake.h"
+#include "../common/app_exclusions.h"
 #include "../common/background_writer.h"
 #include "../common/logging.h"
 #include "../common/language_state.h"
@@ -25,12 +26,6 @@ namespace
     // Just a diagnostic window for now; the real predictor decides its own
     // context needs (currently just the prefix itself).
     constexpr LONG kContextWindow = 64;
-
-    // The bar's key hints (LanguageState::AreKeyHintsOn) go in an app once
-    // its key has taken a word this often there.
-    constexpr int kKeyHintUses = 3;
-    std::atomic<int> g_spaceUses{ 0 };
-    std::atomic<int> g_ctrlUses{ 0 };
 
     // WindowPosHookProc runs on the hooked thread and needs to find its way
     // back to the TextService that installed it; there's no user-data
@@ -244,9 +239,25 @@ namespace
         return (IsCharAlphaNumericW(c) || c == L'\'' || c == L'-') ? 1 : -1;
     }
 
-    bool IsCtrlKey(WPARAM vk)
+    // Ctrl or Shift (either side) as the key a tap is made of, 0 for any other.
+    UINT TapKeyOf(WPARAM vk)
     {
-        return vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL;
+        if (vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL)
+            return VK_CONTROL;
+        if (vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT)
+            return VK_SHIFT;
+        return 0;
+    }
+
+    // Whether vk with the modifiers held now is key (not a tap: those are
+    // TapReleased's).
+    bool IsKeyNow(const Shortcuts::Key &key, WPARAM vk)
+    {
+        if (key.IsTap() || key.vk != vk)
+            return false;
+        UINT held = (GetKeyState(VK_CONTROL) < 0 ? MOD_CONTROL : 0) | (GetKeyState(VK_SHIFT) < 0 ? MOD_SHIFT : 0) |
+            (GetKeyState(VK_MENU) < 0 ? MOD_ALT : 0);
+        return held == key.modifiers;
     }
 
     // Shift, Ctrl, Alt, the Windows keys and Caps Lock, pressed on their own.
@@ -780,6 +791,43 @@ void TextService::UnadviseThreadMgrSink()
     _threadMgrEventSinkCookie = TF_INVALID_COOKIE;
 }
 
+// Firefox, Thunderbird and the other Gecko programs (see
+// _keyDownOnlyWhenTestEats): known by the program's name from the first key
+// on, or else by Gecko's window class on the context's window or its
+// top-level window (a fork not named here).
+static bool IsMozillaContext(ITfContext *context)
+{
+    static const bool s_geckoExe = []
+    {
+        const std::wstring exe = AppExclusions::CurrentExe();
+        for (const wchar_t *gecko : { L"firefox.exe", L"librewolf.exe", L"waterfox.exe",
+                 L"floorp.exe", L"zen.exe", L"thunderbird.exe" })
+        {
+            if (exe == gecko)
+                return true;
+        }
+        return false;
+    }();
+    if (s_geckoExe)
+        return true;
+    bool mozilla = false;
+    ITfContextView *view = nullptr;
+    if (context != nullptr && SUCCEEDED(context->GetActiveView(&view)) && view != nullptr)
+    {
+        HWND hwnd = nullptr;
+        if (SUCCEEDED(view->GetWnd(&hwnd)) && hwnd != nullptr)
+        {
+            wchar_t className[64] = {};
+            mozilla = GetClassNameW(hwnd, className, 64) > 0 && wcscmp(className, L"MozillaWindowClass") == 0;
+            HWND root = GetAncestor(hwnd, GA_ROOT);
+            if (!mozilla && root != nullptr && GetClassNameW(root, className, 64) > 0)
+                mozilla = wcscmp(className, L"MozillaWindowClass") == 0;
+        }
+        view->Release();
+    }
+    return mozilla;
+}
+
 void TextService::SetFocusedContext(ITfContext *context)
 {
     if (_focusedContext != nullptr)
@@ -800,10 +848,13 @@ void TextService::SetFocusedContext(ITfContext *context)
         _focusedContext = nullptr;
     }
 
+    _mozillaHost = false;
     if (context != nullptr)
     {
         _focusedContext = context;
         _focusedContext->AddRef();
+
+        _mozillaHost = IsMozillaContext(_focusedContext);
 
         ITfSource *source = nullptr;
         if (SUCCEEDED(_focusedContext->QueryInterface(IID_ITfSource, reinterpret_cast<void **>(&source))))
@@ -1282,13 +1333,6 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
             HighlightColors::Colors colors = HighlightColors::Resolve(highlight.color, highlight.strong);
             _caretOverlay.SetActiveColors(colors.fill, colors.text);
             _caretOverlay.SetCandidates(L"\"" + _currentWord + L"\"", _middleSuggestion, _rightSuggestion, _middleIsAutocorrect);
-            // A new user's first days: the keys named under the words, in
-            // each app until each key has been used a few times.
-            bool hints = LanguageState::AreKeyHintsOn();
-            bool german = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_GERMAN;
-            _caretOverlay.SetKeyHints(
-                hints && _middleIsAutocorrect && g_spaceUses < kKeyHintUses ? (german ? L"Leertaste" : L"Space") : L"",
-                hints && !_rightSuggestion.empty() && g_ctrlUses < kKeyHintUses ? (german ? L"Strg" : L"Ctrl") : L"");
             _caretOverlay.ShowAt(rect);
         }
         else
@@ -1711,10 +1755,6 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
                 Logging::Debug(L"Autocorrect: [" + Logging::Text(word) + L"] -> [" + Logging::Text(chosen + trailing) + L"]");
                 self->Note(event, how, { word, chosen }, why);
                 self->_typedWords.Add(chosen);
-                if (how == L"space")
-                    ++g_spaceUses;
-                else if (how == L"ctrl")
-                    ++g_ctrlUses;
             };
             steps->Step(ec);
             self->NoteOwnEdit(ec, *steps);
@@ -2049,13 +2089,17 @@ try
     *pfEaten = FALSE;
 
     Brake::Timer timer(L"key test");
-    if (pic != _focusedContext || Brake::Engaged())
+    if (pic != _focusedContext || Brake::Engaged() || !KeysAreOurs())
         return S_OK;
 
     // A host that calls OnKeyDown only for keys eaten here (see
     // _keyDownOnlyWhenTestEats). A second test of the same message (a
-    // peek before the message is removed) isn't a new key.
-    if (!_keyDownOnlyWhenTestEats)
+    // peek before the message is removed) isn't a new key. Only Mozilla
+    // windows: anywhere else a claimed key would lose its character. (Asked
+    // again until it's one: a view may have no window yet on focus.)
+    if (!_mozillaHost)
+        _mozillaHost = IsMozillaContext(pic);
+    if (_mozillaHost && !_keyDownOnlyWhenTestEats)
     {
         bool sameMessage = wParam == _testedVk && lParam == _testedLParam;
         if (_testAwaitingKeyDown && !sameMessage && ++_testsWithoutKeyDown >= 2)
@@ -2067,7 +2111,7 @@ try
         _testedVk = wParam;
         _testedLParam = lParam;
     }
-    if (_keyDownOnlyWhenTestEats)
+    if (_keyDownOnlyWhenTestEats && _mozillaHost)
     {
         // OnKeyDown decides; a key it doesn't eat goes to the app.
         *pfEaten = TRUE;
@@ -2080,11 +2124,19 @@ try
         return S_OK;
     }
 
-    // Esc closes the popup - only while it shows; otherwise it's the app's.
-    if (wParam == VK_ESCAPE)
+    // The keep key (Esc) closes the popup, the right-word key takes the
+    // right word - only while the bar shows; otherwise they're the app's.
+    // (A key tapped on its own, Ctrl or Shift, is never eaten: see
+    // TapReleased.)
+    LanguageState::BarKeys keys = LanguageState::ReadBarKeys();
+    if (IsKeyNow(keys.keep, wParam))
     {
-        bool modifiers = GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_SHIFT) < 0 || GetKeyState(VK_MENU) < 0;
-        *pfEaten = (!modifiers && _caretOverlay.IsVisible()) ? TRUE : FALSE;
+        *pfEaten = _caretOverlay.IsVisible() ? TRUE : FALSE;
+        return S_OK;
+    }
+    if (IsKeyNow(keys.takeRight, wParam))
+    {
+        *pfEaten = _caretOverlay.IsVisible() && !_rightSuggestion.empty() ? TRUE : FALSE;
         return S_OK;
     }
 
@@ -2124,8 +2176,13 @@ try
             _caretOverlay.Hide();
         return S_OK;
     }
+    if (!KeysAreOurs())
+    {
+        _tap = {};
+        return S_OK;
+    }
 
-    NoteKeyForCtrlTap(wParam);
+    NoteKeyForTap(wParam);
 
     // Shift, Ctrl and the like on their own aren't a key here: "the " +
     // Shift+"?" is still right after the correction, Ctrl+Z still right
@@ -2182,14 +2239,23 @@ try
     else if (!deadKey)
         _lettersInARow = 0;
 
-    // Esc: the popup goes, and the word stays as typed.
-    if (wParam == VK_ESCAPE && !ctrl && !shift && !alt && (!_currentWord.empty() || _caretOverlay.IsVisible()))
+    // The keep key (Esc): the popup goes, and the word stays as typed.
+    LanguageState::BarKeys keys = LanguageState::ReadBarKeys();
+    if (IsKeyNow(keys.keep, wParam) && (!_currentWord.empty() || _caretOverlay.IsVisible()))
     {
-        bool shown = _caretOverlay.IsVisible();
-        if (!_currentWord.empty())
-            Note(L"esc", _middleIsAutocorrect ? L"active" : L"passive", { _currentWord, _middleSuggestion });
-        DismissCurrentWord();
-        if (shown)
+        if (KeepTypedWord())
+        {
+            _pendingEatenVk = wParam;
+            *pfEaten = TRUE;
+        }
+        return S_OK;
+    }
+
+    // The right-word key, when it isn't a tap (Tab, F2, Ctrl+Enter): the
+    // right word, while the bar shows one.
+    if (IsKeyNow(keys.takeRight, wParam) && _caretOverlay.IsVisible() && !_rightSuggestion.empty())
+    {
+        if (ApplyKeyAtCaret(KeyAction::TakeRight, L' ', lettersBefore))
         {
             _pendingEatenVk = wParam;
             *pfEaten = TRUE;
@@ -2269,32 +2335,57 @@ catch (...)
     return S_OK;
 }
 
-void TextService::NoteKeyForCtrlTap(WPARAM vk)
+void TextService::NoteKeyForTap(WPARAM vk)
 {
-    if (!IsCtrlKey(vk))
+    UINT tapKey = TapKeyOf(vk);
+    if (tapKey == 0 || (_tap.down && _tap.vk != tapKey))
     {
-        _ctrlTap = {}; // Ctrl+C, the Alt of AltGr, Shift: no tap
+        _tap = {}; // Ctrl+C, the Alt of AltGr, Ctrl then Shift: no tap
         return;
     }
     // Only the first: a held key repeats.
-    if (!_ctrlTap.down)
+    if (!_tap.down)
     {
-        _ctrlTap.down = true;
-        _ctrlTap.since = GetTickCount64();
+        _tap.down = true;
+        _tap.vk = tapKey;
+        _tap.since = GetTickCount64();
     }
 }
 
-void TextService::CtrlReleased(ITfContext *pic, WPARAM vk)
+void TextService::TapReleased(ITfContext *pic, WPARAM vk)
 {
-    if (pic != _focusedContext || !IsCtrlKey(vk) || !_ctrlTap.down || Brake::Engaged())
+    UINT tapKey = TapKeyOf(vk);
+    if (pic != _focusedContext || tapKey == 0 || !_tap.down || _tap.vk != tapKey || Brake::Engaged())
         return;
-    bool tapped = GetTickCount64() - _ctrlTap.since <= kCtrlTapMaxMs &&
-        GetKeyState(VK_SHIFT) >= 0 && GetKeyState(VK_MENU) >= 0;
-    _ctrlTap = {};
-    // Ctrl stays the app's either way: a modifier it never sees released
+    // No other modifier held: Ctrl alone, Shift alone.
+    bool othersUp = (tapKey == VK_CONTROL || GetKeyState(VK_CONTROL) >= 0) &&
+        (tapKey == VK_SHIFT || GetKeyState(VK_SHIFT) >= 0) && GetKeyState(VK_MENU) >= 0;
+    bool tapped = GetTickCount64() - _tap.since <= kTapMaxMs && othersUp;
+    _tap = {};
+    if (!tapped || !KeysAreOurs())
+        return;
+    // The key stays the app's either way: a modifier it never sees released
     // would stick.
-    if (tapped && _caretOverlay.IsVisible() && !_rightSuggestion.empty())
+    LanguageState::BarKeys keys = LanguageState::ReadBarKeys();
+    Shortcuts::Key tap{ tapKey, 0 };
+    if (keys.takeRight == tap && _caretOverlay.IsVisible() && !_rightSuggestion.empty())
         ApplyKeyAtCaret(KeyAction::TakeRight, L' ', _lettersInARow);
+    else if (keys.keep == tap && (!_currentWord.empty() || _caretOverlay.IsVisible()))
+        KeepTypedWord();
+}
+
+bool TextService::KeysAreOurs() const
+{
+    return _inProseField && LanguageState::IsActive();
+}
+
+bool TextService::KeepTypedWord()
+{
+    bool shown = _caretOverlay.IsVisible();
+    if (!_currentWord.empty())
+        Note(L"esc", _middleIsAutocorrect ? L"active" : L"passive", { _currentWord, _middleSuggestion });
+    DismissCurrentWord();
+    return shown;
 }
 
 STDMETHODIMP TextService::OnTestKeyUp(ITfContext *pic, WPARAM wParam, LPARAM /*lParam*/, BOOL *pfEaten)
@@ -2305,7 +2396,7 @@ try
     *pfEaten = (wParam != 0 && wParam == _pendingEatenVk) ? TRUE : FALSE;
     // Here too: a key nobody eats may not reach OnKeyUp. Only the first call
     // finds the tap.
-    CtrlReleased(pic, wParam);
+    TapReleased(pic, wParam);
     return S_OK;
 }
 catch (...)
@@ -2321,7 +2412,7 @@ try
     if (pfEaten == nullptr)
         return E_INVALIDARG;
     *pfEaten = FALSE;
-    CtrlReleased(pic, wParam);
+    TapReleased(pic, wParam);
     if (wParam != 0 && wParam == _pendingEatenVk)
     {
         *pfEaten = TRUE;

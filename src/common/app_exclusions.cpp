@@ -10,6 +10,7 @@
 namespace
 {
     constexpr wchar_t kKeyPath[] = L"Software\\PredictiveInput\\ExcludedApps";
+    constexpr wchar_t kSinceKeyPath[] = L"Software\\PredictiveInput\\ExcludedAppsSince";
 
     // Excluded out of the box: terminals, code
     // editors/IDEs and password managers. Each can be turned back on from
@@ -160,7 +161,32 @@ namespace AppExclusions
         else
             RegDeleteValueW(key, app.exe.c_str());
         RegCloseKey(key);
+
+        HKEY since = nullptr;
+        if (RegCreateKeyExW(HKEY_CURRENT_USER, kSinceKeyPath, 0, nullptr, REG_OPTION_NON_VOLATILE,
+            KEY_WRITE, nullptr, &since, nullptr) == ERROR_SUCCESS)
+        {
+            if (excluded)
+            {
+                FILETIME now{};
+                GetSystemTimeAsFileTime(&now);
+                ULONGLONG value = (static_cast<ULONGLONG>(now.dwHighDateTime) << 32) | now.dwLowDateTime;
+                RegSetValueExW(since, app.exe.c_str(), 0, REG_QWORD, reinterpret_cast<const BYTE *>(&value), sizeof(value));
+            }
+            else
+                RegDeleteValueW(since, app.exe.c_str());
+            RegCloseKey(since);
+        }
         Publish();
+    }
+
+    ULONGLONG ExcludedSince(const std::wstring &exe)
+    {
+        ULONGLONG value = 0;
+        DWORD size = sizeof(value);
+        if (RegGetValueW(HKEY_CURRENT_USER, kSinceKeyPath, exe.c_str(), RRF_RT_REG_QWORD, nullptr, &value, &size) != ERROR_SUCCESS)
+            return 0;
+        return value;
     }
 
     void Publish()

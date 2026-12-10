@@ -18,6 +18,8 @@ add_library(PredictiveInputTIP SHARED
     ../common/logging.cpp
     ../common/language_state.h
     ../common/language_state.cpp
+    ../common/shortcuts.h
+    ../common/shortcuts.cpp
     ../common/app_exclusions.h
     ../common/app_exclusions.cpp
     ../common/learned_words_file.h

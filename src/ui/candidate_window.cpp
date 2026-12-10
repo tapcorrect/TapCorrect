@@ -8,8 +8,6 @@ namespace
 {
     constexpr wchar_t kWindowClassName[] = L"PredictiveInputCandidateWindow";
     constexpr int kBasePointSize = 11;     // at 96 DPI
-    constexpr int kBaseHintPointSize = 8;  // the key hints under the words
-    constexpr COLORREF kHintColor = RGB(96, 96, 104);
     constexpr int kBasePaddingX = 14;      // at 96 DPI
     constexpr int kBasePaddingY = 10;
     constexpr int kBaseMinSegmentWidth = 52;
@@ -92,8 +90,6 @@ CandidateWindow::~CandidateWindow()
 {
     if (_font != nullptr)
         DeleteObject(_font);
-    if (_hintFont != nullptr)
-        DeleteObject(_hintFont);
     if (_hwnd != nullptr)
         DestroyWindow(_hwnd);
 }
@@ -109,13 +105,6 @@ void CandidateWindow::SetCandidates(std::wstring left, std::wstring middle, std:
     _candidates[1] = std::move(middle);
     _candidates[2] = std::move(right);
     _middleActive = middleActive;
-}
-
-void CandidateWindow::SetKeyHints(std::wstring middle, std::wstring right)
-{
-    _hints[0].clear();
-    _hints[1] = std::move(middle);
-    _hints[2] = std::move(right);
 }
 
 void CandidateWindow::EnsureWindow()
@@ -145,8 +134,6 @@ void CandidateWindow::UpdateFontForDpi(UINT dpi)
 
     if (_font != nullptr)
         DeleteObject(_font);
-    if (_hintFont != nullptr)
-        DeleteObject(_hintFont);
 
     LOGFONTW lf{};
     lf.lfHeight = -MulDiv(kBasePointSize, static_cast<int>(dpi), 72);
@@ -156,8 +143,6 @@ void CandidateWindow::UpdateFontForDpi(UINT dpi)
     wcscpy_s(lf.lfFaceName, L"Segoe UI");
 
     _font = CreateFontIndirectW(&lf);
-    lf.lfHeight = -MulDiv(kBaseHintPointSize, static_cast<int>(dpi), 72);
-    _hintFont = CreateFontIndirectW(&lf);
     _fontDpi = dpi;
 }
 
@@ -172,26 +157,6 @@ void CandidateWindow::Layout(UINT dpi)
     HDC dc = GetDC(nullptr);
     HFONT oldFont = static_cast<HFONT>(SelectObject(dc, _font));
 
-    // The key hints, if any: a second, smaller line under the words.
-    std::array<int, 3> hintWidths{};
-    _hintHeight = 0;
-    if (!_hints[1].empty() || !_hints[2].empty())
-    {
-        SelectObject(dc, _hintFont);
-        for (int i = 0; i < 3; ++i)
-        {
-            SIZE hintSize{};
-            GetTextExtentPoint32W(dc, L"Ag", 2, &hintSize);
-            _hintHeight = hintSize.cy;
-            if (!_hints[i].empty() &&
-                GetTextExtentPoint32W(dc, _hints[i].c_str(), static_cast<int>(_hints[i].size()), &hintSize))
-            {
-                hintWidths[i] = hintSize.cx;
-            }
-        }
-        SelectObject(dc, _font);
-    }
-
     int x = 0;
     int maxHeight = 0;
     for (int i = 0; i < 3; ++i)
@@ -200,9 +165,8 @@ void CandidateWindow::Layout(UINT dpi)
         GetTextExtentPoint32W(dc, _candidates[i].c_str(),
             static_cast<int>(_candidates[i].size()), &textSize);
 
-        int contentWidth = (std::max)(static_cast<int>(textSize.cx), hintWidths[i]);
-        int segmentWidth = (std::max)(contentWidth + paddingX * 2, minSegmentWidth);
-        int segmentHeight = textSize.cy + paddingY * 2 + _hintHeight;
+        int segmentWidth = (std::max)(static_cast<int>(textSize.cx) + paddingX * 2, minSegmentWidth);
+        int segmentHeight = textSize.cy + paddingY * 2;
         maxHeight = (std::max)(maxHeight, segmentHeight);
 
         _segmentRects[i] = RECT{ x, 0, x + segmentWidth, 0 };
@@ -321,22 +285,6 @@ void CandidateWindow::Paint(HDC hdc)
 
         SetTextColor(hdc, (i == 1 && _middleActive) ? _activeText : kTextColor);
         RECT textRect = seg;
-        if (_hintHeight > 0)
-        {
-            // The word a little higher, its key's name below it.
-            int paddingY = Scale(kBasePaddingY, _fontDpi);
-            RECT hintRect{ seg.left, seg.bottom - paddingY * 2 / 3 - _hintHeight, seg.right, seg.bottom - paddingY * 2 / 3 };
-            textRect.bottom = hintRect.top + paddingY / 3;
-            if (!_hints[i].empty())
-            {
-                HFONT wordFont = static_cast<HFONT>(SelectObject(hdc, _hintFont));
-                SetTextColor(hdc, (i == 1 && _middleActive) ? _activeText : kHintColor);
-                DrawTextW(hdc, _hints[i].c_str(), static_cast<int>(_hints[i].size()),
-                    &hintRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
-                SelectObject(hdc, wordFont);
-                SetTextColor(hdc, (i == 1 && _middleActive) ? _activeText : kTextColor);
-            }
-        }
         DrawTextW(hdc, _candidates[i].c_str(), static_cast<int>(_candidates[i].size()),
             &textRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
 

@@ -1313,6 +1313,21 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     }
     if (wordCorrection)
         completions.clear();
+    // A finished word offers another word in gray only if that one isn't far
+    // rarer: "dann" (429,424) offered "danny" (8,723), "mich" "michael", "tun"
+    // "tunnel" - names the subtitles have in lowercase, and unrelated longer
+    // words nobody typing the short one is after. "das" still offers "dass";
+    // the word with an apostrophe ending always ("it" "it'll", 2.8%).
+    if (isDictionaryEntry && !unfinished)
+    {
+        float typedFrequency = static_cast<float>(FrequencyOf(lowerWord));
+        std::erase_if(completions, [&](const Candidate &c)
+        {
+            bool apostropheEnding = c.text.size() > word.size() && IsApostrophe(c.text[word.size()]);
+            return !apostropheEnding &&
+                static_cast<float>(FrequencyOf(ToLower(c.text))) < typedFrequency * kFinishedWordCompletionShare;
+        });
+    }
 
     std::wstring &middle = result.middle;
     std::wstring &right = result.right;

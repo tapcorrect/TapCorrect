@@ -21,6 +21,7 @@
 #include "../src/tray/installer_file.h"
 #include "../src/common/process_security.h"
 #include "../src/common/logging.h"
+#include "../src/common/shortcuts.h"
 
 #include <windows.h>
 #include <psapi.h>
@@ -1094,6 +1095,61 @@ static void TestDamagedWordCounts()
     DeleteFileW(path.c_str());
 }
 
+// The changeable keys: stored shape, names, and which keys an action may take.
+static void TestShortcuts()
+{
+    using namespace Shortcuts;
+    Key ctrlTap{ VK_CONTROL, 0 };
+    Key shiftTap{ VK_SHIFT, 0 };
+    Key ctrlShiftQ{ 'Q', MOD_CONTROL | MOD_SHIFT };
+    Key f8{ VK_F8, 0 };
+    Key ctrlAltK{ 'K', MOD_CONTROL | MOD_ALT };
+
+    Check(L"shortcuts: pack and unpack keep a key",
+        Unpack(Pack(ctrlShiftQ), Action::SwitchLanguage) == ctrlShiftQ && Unpack(Pack(f8), Action::Keep) == f8);
+    Check(L"shortcuts: 0 unpacks to the default", Unpack(0, Action::TakeRight) == Default(Action::TakeRight) &&
+        Unpack(0, Action::ToggleEnabled) == Default(Action::ToggleEnabled));
+    Check(L"shortcuts: a lone Alt unpacks to the default",
+        Unpack(Pack(Key{ VK_MENU, 0 }), Action::TakeRight) == Default(Action::TakeRight));
+    Check(L"shortcuts: Ctrl with a modifier unpacks to the default",
+        Unpack(Pack(Key{ VK_CONTROL, MOD_SHIFT }), Action::TakeRight) == Default(Action::TakeRight));
+    Check(L"shortcuts: a Shift tap unpacks as a tap", Unpack(Pack(shiftTap), Action::TakeRight) == shiftTap);
+    Check(L"shortcuts: taps are Ctrl or Shift alone", ctrlTap.IsTap() && shiftTap.IsTap() && !ctrlShiftQ.IsTap() &&
+        !Key{ VK_MENU, 0 }.IsTap());
+
+    Check(L"shortcuts: German names", Name(ctrlShiftQ, true) == L"Strg+Umschalt+Q" && Name(ctrlTap, true) == L"Strg" &&
+        Name(Key{ VK_ESCAPE, 0 }, true) == L"Esc" && Name(ctrlAltK, true) == L"Strg+Alt+K");
+    Check(L"shortcuts: English names", Name(ctrlShiftQ, false) == L"Ctrl+Shift+Q" && Name(f8, false) == L"F8" &&
+        Name(Key{ VK_DELETE, MOD_CONTROL }, false) == L"Ctrl+Delete");
+
+    Check(L"shortcuts: the defaults are allowed", Check(Action::TakeRight, Default(Action::TakeRight)) != Problem::Reserved &&
+        Check(Action::TakeRight, Default(Action::TakeRight)) != Problem::TypesText);
+    Check(L"shortcuts: a tap for the bar", Check(Action::TakeRight, shiftTap) == Problem::None);
+    Check(L"shortcuts: a tap isn't a global shortcut", Check(Action::SwitchLanguage, shiftTap) == Problem::NeedsModifier);
+    Check(L"shortcuts: a lone Alt or Win is no key", Check(Action::Keep, Key{ VK_MENU, 0 }) == Problem::NotATap &&
+        Check(Action::Keep, Key{ VK_LWIN, 0 }) == Problem::NotATap);
+    Check(L"shortcuts: a letter types text", Check(Action::Keep, Key{ 'K', 0 }) == Problem::TypesText &&
+        Check(Action::Keep, Key{ 'K', MOD_SHIFT }) == Problem::TypesText);
+    Check(L"shortcuts: Space, Enter, Backspace and arrows stay the app's",
+        Check(Action::Keep, Key{ VK_SPACE, 0 }) == Problem::Reserved && Check(Action::Keep, Key{ VK_RETURN, 0 }) == Problem::Reserved &&
+        Check(Action::Keep, Key{ VK_BACK, 0 }) == Problem::Reserved && Check(Action::TakeRight, Key{ VK_LEFT, 0 }) == Problem::Reserved);
+    Check(L"shortcuts: Ctrl+Space is fine for the bar", Check(Action::TakeRight, Key{ VK_SPACE, MOD_CONTROL }) == Problem::None);
+    Check(L"shortcuts: an F key alone for the bar and as global", Check(Action::Keep, f8) == Problem::None &&
+        Check(Action::ToggleEnabled, f8) == Problem::None);
+    Check(L"shortcuts: a global shortcut needs Ctrl or Alt", Check(Action::ToggleEnabled, Key{ 'Q', MOD_SHIFT }) != Problem::None &&
+        Check(Action::ToggleEnabled, Key{ VK_HOME, 0 }) == Problem::NeedsModifier);
+    Check(L"shortcuts: Ctrl+Alt (AltGr) with a letter is refused only if it types",
+        Check(Action::ToggleEnabled, ctrlAltK) == Problem::None);
+    Check(L"shortcuts: another action's key is taken",
+        Check(Action::ToggleEnabled, Default(Action::SwitchLanguage)) == Problem::TakenByOther &&
+        Check(Action::Keep, Default(Action::TakeRight)) == Problem::TakenByOther);
+    Check(L"shortcuts: an action's own key isn't taken", Check(Action::ToggleEnabled, Default(Action::ToggleEnabled)) == Problem::None);
+    Check(L"shortcuts: an input method's stand-in (VK_PROCESSKEY) is no key",
+        Check(Action::TakeRight, Key{ VK_PROCESSKEY, MOD_CONTROL }) == Problem::Reserved &&
+        Unpack(Pack(Key{ VK_PROCESSKEY, MOD_CONTROL }), Action::TakeRight) == Default(Action::TakeRight));
+    Check(L"shortcuts: Alt with a letter for a global shortcut", Check(Action::ToggleEnabled, Key{ 'Q', MOD_ALT }) == Problem::None);
+}
+
 // Named objects: ours are trusted, one created first at low integrity isn't.
 static void TestProcessSecurity()
 {
@@ -1376,6 +1432,7 @@ int wmain(int argc, wchar_t **argv)
     TestUpdateManifest();
     TestInstallerFile();
     TestProcessSecurity();
+    TestShortcuts();
     TestDamagedWordCounts();
     TestLogText();
     TestDiagnostics();

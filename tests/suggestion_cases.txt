@@ -47,9 +47,16 @@ de/qwertz | 1 ihc | 1 ich
 # fast came out as "Inc e"); "Zei" is "Zeit", not "Zek".
 en | 1 nic | 1 nice
 de/qwertz | 1 Zei | 1 Zeit
-# Already a word: Space leaves it, the completion is only shown.
+# Already a word: Space leaves it, the completion is only shown, and only
+# one not far rarer than the word: not the name "didier", "danny" or
+# "michael" (subtitle names in lowercase), not "tunnel" for "tun".
 en | 1 mark | 1 mark
-en | 1 did | 1 did | didn't / didier
+en | 1 did | 1 did | didn't / -
+de | 1 dann | 1 dann | - / -
+de | ich dann | ich dann | - / -
+de | 1 mich | 1 mich | - / -
+de | 1 tun | 1 tun | - / -
+en | 1 had | 1 had | hadn't / -
 en | 1 it | 1 it | it's / it'll
 
 # --- Capitals typed on purpose -------------------------------------------
@@ -282,6 +289,11 @@ de | 1 emials | 1 Emails
 de | 1 email | 1 Email
 de | 1 Emails | 1 Emails
 en | 1 email | 1 email
+# Sandbox was only known from the counts in German.
+de | 1 sandbox | 1 Sandbox
+de | 1 sanbdox | 1 Sandbox
+de | 1 Sandboxen | 1 Sandboxen
+en | 1 sandbox | 1 sandbox
 # Adjectives the list had only capitalized (from sentence starts in the
 # subtitles): "spezifisch" got a capital mid-sentence.
 de | das ist spezifisch | das ist spezifisch
@@ -564,7 +576,7 @@ de | 1 de | 1 de
 # The right slot shows the best other candidate whatever wins the middle.
 de/qwertz | 1 dor | 1 dir | dir / dort
 de | 1 haus | 1 Haus | Haus / Hause
-de | 1 das | 1 das | dass / dasselbe
+de | 1 das | 1 das | dass / -
 
 # --- From diagnostics files ---------------------------------------------------
 # The spoken 's only where it fits the word: a word that ends in

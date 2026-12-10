@@ -297,6 +297,9 @@ private:
     // Two completions about as common: the one adding fewer letters comes
     // first ("vie" -> "viel", not "vielleicht"; SuggestCompletions).
     static constexpr float kShorterCompletionRatio = 0.6f;
+    // A word already finished offers a completion only this common relative
+    // to it ("dann" not "danny"; Suggest).
+    static constexpr float kFinishedWordCompletionShare = 0.03f;
     // "vLT", "hALLO": Caps Lock on, Shift for the first letter (Suggest).
     static constexpr size_t kCapsLockSlipMinLength = 3;
     // Two nouns: "Gruppenchat", "Benutzerkonto" (see Suggest).
