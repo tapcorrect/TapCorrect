@@ -380,6 +380,32 @@ de | 1 iphone | 1 iPhone
 en | 1 paypal | 1 PayPal
 en | 1 github | 1 GitHub
 en | github | GitHub
+# Brands from tools/dictionaries/brands.txt: Jira was corrected to Jura;
+# names that would swallow a common typo stay out (aws is "was", uber
+# is "über" typed without the umlaut, wix is "six").
+de | 1 jira | 1 Jira
+de | 1 Jira | 1 Jira
+de | 1 jria | 1 Jira
+de | 1 rewe | 1 Rewe
+de | 1 trello | 1 Trello
+de | 1 confluence | 1 Confluence
+de | 1 aws | 1 was
+de | 1 shein | 1 Schein
+en | 1 jira | 1 Jira
+en | 1 primark | 1 Primark
+en | 1 aws | 1 was
+en | 1 wix | 1 six
+# A stem on t or d takes -et/-ete, so a doubled t is a typo, not a
+# verb form ("bearbeit-tet" is "bearbeitet").
+de | 1 bearbeittet | 1 bearbeitet
+de | 1 bearbeitett | 1 bearbeitet
+de | 1 bearbeitte | 1 bearbeitet
+de | 1 bearbeitt | 1 bearbeitet
+de | 1 gemachtt | 1 gemacht
+de | 1 arbeittest | 1 arbeitest
+de | 1 rettet | 1 rettet
+de | 1 redet | 1 redet
+de | 1 gewandten | 1 gewandten
 en | 1 whatsapp | 1 WhatsApp
 # The product's own name, in both languages.
 de | 1 tapcorrect | 1 TapCorrect

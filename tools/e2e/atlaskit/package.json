@@ -1,0 +1,19 @@
+{
+ "name": "atlaskit-test-page",
+ "private": true,
+ "version": "0.0.0",
+ "overrides": {
+  "@atlassian/afm-i18n-platform-native-embeds-native-embeds-common": "file:./stub",
+  "@atlassian/relay-traceid": "file:./stub"
+ },
+ "dependencies": {
+  "@atlaskit/editor-core": "^250.2.1",
+  "buffer": "^6.0.3",
+  "esbuild": "^0.28.2",
+  "events": "^3.3.0",
+  "react": "^18.3.1",
+  "react-dom": "^18.3.1",
+  "react-intl": "^6.8.9",
+  "string_decoder": "^1.4.0"
+ }
+}

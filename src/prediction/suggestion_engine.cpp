@@ -604,6 +604,14 @@ SuggestionEngine::WordForm SuggestionEngine::FormOf(const std::wstring &lowerWor
         std::wstring stem = lowerWord.substr(0, lowerWord.size() - tail.size());
         // The infinitive, or for rare verbs the form the list happens to have.
         std::wstring infinitive = stem + L"en";
+        // A verb stem on t or d puts an e before the t endings ("bearbeit-et",
+        // "red-ete"), so "bearbeit-tet", "bearbeit-te", "bearbeit-st" are a
+        // doubled letter, not a form. Irregular forms ("hältst") are in the
+        // list themselves. A participle the list has instead ("gewandt")
+        // still takes its endings: "gewandt-en".
+        bool eBeforeT = (tail.front() == L't' || tail == L"st") && (stem.back() == L't' || stem.back() == L'd');
+        if (eBeforeT && dictionary.IsValidCasing(infinitive))
+            continue;
         if (!dictionary.IsValidCasing(infinitive))
             infinitive = stem + L"t";
         if (!dictionary.IsValidCasing(infinitive))

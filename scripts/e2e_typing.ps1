@@ -65,7 +65,9 @@ param(
     # "rich": a plain contenteditable editor with paragraphs. "prosemirror":
     # a TipTap/ProseMirror editor (loaded from jsDelivr), where a stale
     # range once kept the first letter of a correction ("ggewechselt").
-    [ValidateSet("textarea", "rich", "prosemirror", "slate", "lexical", "quill", "password", "email", "url")]
+    # "atlaskit": Atlassian's comment editor (Jira, Confluence), a ProseMirror
+    # editor with many plugins of its own, built by tools\e2e\atlaskit\build.ps1.
+    [ValidateSet("textarea", "rich", "prosemirror", "atlaskit", "slate", "lexical", "quill", "password", "email", "url")]
     [string]$Field = "textarea",
 
     # The text service DLL that counts as the current build (default: this
@@ -771,6 +773,23 @@ try {
                 "document.addEventListener('keydown',ev=>{if(ev.key==='F8'){ev.preventDefault();ed.commands.insertContent('$rest');}});</script>$navigation")
             $script:ReadText = $titleReader
             $script:ReadLog = $eventReader
+        } elseif ($Field -eq "atlaskit") {
+            # Atlassian's comment editor, bundled into one local file (no
+            # network): tools\e2e\atlaskit\build.ps1 writes build\atlaskit.
+            $bundle = Join-Path $repoRoot "build\atlaskit\atlaskit.js"
+            if (-not (Test-Path $bundle)) { throw "No $bundle - run tools\e2e\atlaskit\build.ps1 first." }
+            $bundleUrl = "file:///" + ($bundle -replace '\\', '/')
+            $cssUrl = $bundleUrl -replace '\.js$', '.css'
+            Set-Content -Path $page -Encoding ASCII -Value ("<!doctype html><meta charset=utf-8><title>$marker</title><link rel=stylesheet href='$cssUrl'><div id=e style='width:600px;min-height:200px'></div>$eventLog" +
+                "<script>window.__rest='$rest';</script><script charset=utf-8 src='$bundleUrl'></script>$navigation")
+            # The editor makes quotes typographic as they're typed (its own
+            # input rule, with or without us): read them as typed.
+            $script:ReadText = {
+                $text = & $titleReader
+                if ($null -eq $text) { return $null }
+                $text.Replace([char]0x2018, "'").Replace([char]0x2019, "'").Replace([char]0x201C, '"').Replace([char]0x201D, '"')
+            }.GetNewClosure()
+            $script:ReadLog = $eventReader
         } elseif ($Field -eq "slate") {
             # A Slate editor (React, from esm.sh: jsDelivr's bundles each bring
             # their own React), the kind Discord's message box is built on.
@@ -942,7 +961,7 @@ try {
     }
     Start-Sleep -Milliseconds $(if ($App -eq "marktext") { 4000 } else { 1500 })  # page load + autofocus
     # This editor comes over the network, and keys before it's there are lost.
-    if ($Field -eq "prosemirror" -or $Field -eq "slate" -or $Field -eq "lexical" -or $Field -eq "quill" -or $App -eq "firefox") {
+    if ($Field -eq "prosemirror" -or $Field -eq "atlaskit" -or $Field -eq "slate" -or $Field -eq "lexical" -or $Field -eq "quill" -or $App -eq "firefox") {
         for ($i = 0; $i -lt 150 -and [PiE2E]::WindowTitle($hwnd) -notmatch '\|'; $i++) { Start-Sleep -Milliseconds 200 }
         if ([PiE2E]::WindowTitle($hwnd) -notmatch '\|') { throw "The editor didn't load." }
         Start-Sleep -Milliseconds 300
@@ -1189,7 +1208,7 @@ try {
     # place of, passes, and lands after it - "the ." - rather than being
     # edited into a text the app hasn't caught up with (that crashed Edge).
     # So after the space, those editors may show either.
-    $lagging = $Field -in @("prosemirror", "slate", "lexical", "quill")
+    $lagging = $Field -in @("prosemirror", "atlaskit", "slate", "lexical", "quill")
     foreach ($mark in @(".", ",")) {
         foreach ($speed in @(@(20, 40), @(8, 12))) {
             Clear-Field
@@ -1379,6 +1398,32 @@ try {
             Settle 1200
             Check "rollover: $($case[0])" ("1 " + $case[1] + " ")
         }
+
+        # A long word corrected: the replacement deletes one character per
+        # step (StepwiseReplace), up to ten here, then writes the new word.
+        # Typed calmly, fast, and with a mark instead of Space; once with a
+        # capital typed with Shift (TypeText itself types small letters).
+        if ($languageValue -eq 1) { $longCases = @(@("bearbietet", "bearbeitet", $false), @("bearbietet", "Bearbeitet", $true)) }
+        else { $longCases = @(@("definately", "definitely", $false), @("accomodation", "accommodation", $false)) }
+        foreach ($case in $longCases) {
+            $typed = if ($case[2]) { $case[0].Substring(0, 1).ToUpper() + $case[0].Substring(1) } else { $case[0] }
+            $typeWord = {
+                if ($case[2]) { [PiE2E]::Chord(0x10, [uint16][char]$case[0].Substring(0, 1).ToUpper()); [PiE2E]::TypeText($case[0].Substring(1)) }
+                else { [PiE2E]::TypeText($case[0]) }
+            }
+            Clear-Field
+            [PiE2E]::TypeText("1 "); & $typeWord; [PiE2E]::Tap(0x20); Settle 900
+            Check "long word: $typed + Space" ("1 " + $case[1] + " ")
+            Clear-Field
+            [PiE2E]::HoldMs = 8; [PiE2E]::GapMs = 12
+            try { [PiE2E]::TypeText("1 "); & $typeWord; [PiE2E]::Tap(0x20) }
+            finally { [PiE2E]::HoldMs = 20; [PiE2E]::GapMs = 40 }
+            Settle 1200
+            Check "long word fast: $typed + Space" ("1 " + $case[1] + " ")
+            Clear-Field
+            [PiE2E]::TypeText("1 "); & $typeWord; [PiE2E]::TypeText(","); Settle 900
+            Check "long word: $typed + ','" ("1 " + $case[1] + ",")
+        }
     }
 
     # In the middle of a line, not at its end: the last letter typed after
@@ -1485,7 +1530,7 @@ try {
         Check "after '$abbreviation': stays lowercase" "1 $abbreviation $plain "
 
         # (Not in a ProseMirror or Quill editor: they turn "16. " into a numbered list.)
-        if ($Field -ne "prosemirror" -and $Field -ne "quill") {
+        if ($Field -ne "prosemirror" -and $Field -ne "atlaskit" -and $Field -ne "quill") {
             Clear-Field
             [PiE2E]::TypeText("16. $plain"); [PiE2E]::Tap(0x20); Settle 700
             Check "after '16.': stays lowercase" "16. $plain "

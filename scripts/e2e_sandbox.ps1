@@ -21,7 +21,8 @@
     The sandbox has Edge, not Chrome, and Windows 11's own Notepad (a Store
     app) isn't available there - so the default suites use Edge. The
     "prosemirror", "slate", "lexical" and "quill" fields load their editors from jsDelivr and esm.sh, so networking is on
-    only when a suite needs it.
+    only when a suite needs it. "atlaskit" (Atlassian's comment editor) is a
+    local bundle: build it once with tools\e2e\atlaskit\build.ps1.
 
     -Installer tests the real installer instead (installer.ps1): installed
     silently, the suites run against the installed copy, then uninstalled
