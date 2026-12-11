@@ -50,6 +50,20 @@ namespace LearnedWordsFile
     // one, so a reader never sees half of it.
     bool Write(const std::string &content);
 
+    // The user's own shortcuts and the shipped ones they removed
+    // (UserShortcuts in src/prediction/text_shortcuts.h), in the same
+    // folder: shortcuts.txt. Only the tray writes it (WriteShortcuts,
+    // whole, like Write); the text service reads it whenever
+    // LanguageState::LearnedWordsVersion changed - the tray's folder watch
+    // covers it too. Empty if there's none.
+    std::wstring ShortcutsPath();
+    std::string ReadShortcuts();
+    bool WriteShortcuts(const std::string &content);
+
+    // What Read and Write do, for any file of the folder.
+    std::string ReadFrom(const std::wstring &path);
+    bool WriteTo(const std::wstring &path, const std::string &content);
+
     // Tray app only: a change notification for the folder
     // (FindFirstChangeNotification), signaled whenever the file is written
     // or replaced; nullptr if it can't be watched. Re-arm with

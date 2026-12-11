@@ -78,9 +78,13 @@ de.LaunchTray=TapCorrect jetzt starten
 en.LaunchTray=Start TapCorrect now
 de.OpenGuide=Kurzanleitung öffnen (eine Seite)
 en.OpenGuide=Open the quick guide (one page)
+de.Shortcuts=Kürzel ausschreiben (mfg wird zu „Mit freundlichen Grüßen“, später in den Einstellungen änderbar)
+en.Shortcuts=Write out shortcuts (brgds becomes "Best regards", can be changed later in the settings)
 
 [Tasks]
 Name: "autostart"; Description: "{cm:AutoStart}"
+; Off unless checked; only turns shortcuts on, never off (the settings window does both).
+Name: "shortcuts"; Description: "{cm:Shortcuts}"; Flags: unchecked
 
 [Files]
 ; regserver: registered after copying, unregistered before uninstalling.
@@ -101,6 +105,7 @@ Name: "{autoprograms}\TapCorrect"; Filename: "{app}\PredictiveInputTray.exe"
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "PredictiveInputTray"; ValueData: """{app}\PredictiveInputTray.exe"""; Flags: uninsdeletevalue; Tasks: autostart
 ; The tray's settings (language, exclusions, ...): removed with it.
 Root: HKCU; Subkey: "Software\PredictiveInput"; Flags: uninsdeletekey dontcreatekey
+Root: HKCU; Subkey: "Software\PredictiveInput"; ValueType: dword; ValueName: "ExpandShortcuts"; ValueData: 1; Tasks: shortcuts
 
 [Run]
 ; As the user, not elevated like the installer itself.

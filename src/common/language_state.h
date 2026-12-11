@@ -86,6 +86,14 @@ namespace LanguageState
     bool IsAutoDetectSetting();
     void WriteAutoDetect(bool on);
 
+    // Whether shortcuts are written out on Space ("mfg" -> "Mit
+    // freundlichen Gruessen", text_shortcuts.h). Shared memory only; off
+    // without the tray (nothing works then anyway) and by default. The
+    // installer's task writes the registry value the tray starts from.
+    bool IsShortcutsOn();
+    bool IsShortcutsSetting();
+    void WriteShortcuts(bool on);
+
     // The suggestion bar's highlight color (index into
     // HighlightColors::kPresets, soft or strong). Same pattern as
     // IsPopupVisible: shared memory, registry fallback; default White, soft.

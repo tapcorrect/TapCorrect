@@ -46,6 +46,9 @@ namespace
         // The bar's keys (Shortcuts::Pack; 0 is the default).
         LONG takeRightKey;
         LONG keepKey;
+        // 1: shortcuts are written out (IsShortcutsOn) - off by default, and
+        // under a tray built before the field.
+        LONG expandShortcuts;
     };
 
     HANDLE g_mappingHandle = nullptr;
@@ -169,6 +172,7 @@ namespace
             g_mappedState->learnedWordsVersion = 1;
             g_mappedState->diagnostics = static_cast<LONG>(ReadDwordFromRegistry(L"Diagnostics", 0));
             g_mappedState->autoDetectOff = ReadDwordFromRegistry(L"AutoDetectLanguage", 1) == 0 ? 1 : 0;
+            g_mappedState->expandShortcuts = ReadDwordFromRegistry(L"ExpandShortcuts", 0) != 0 ? 1 : 0;
         }
     }
 
@@ -328,6 +332,35 @@ namespace LanguageState
         }
         CloseHandle(mapping);
         return result;
+    }
+
+    bool IsShortcutsOn()
+    {
+        HANDLE mapping = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
+        if (mapping == nullptr)
+            return false;
+        bool result = false;
+        LPVOID view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedState));
+        if (view != nullptr)
+        {
+            result = static_cast<const SharedState *>(view)->expandShortcuts == 1;
+            UnmapViewOfFile(view);
+        }
+        CloseHandle(mapping);
+        return result;
+    }
+
+    bool IsShortcutsSetting()
+    {
+        return ReadDwordFromRegistry(L"ExpandShortcuts", 0) != 0;
+    }
+
+    void WriteShortcuts(bool on)
+    {
+        WriteDwordToRegistry(L"ExpandShortcuts", on ? 1 : 0);
+        EnsureMappingOpenForWrite();
+        if (g_mappedState != nullptr)
+            g_mappedState->expandShortcuts = on ? 1 : 0;
     }
 
     bool IsAutoDetectSetting()

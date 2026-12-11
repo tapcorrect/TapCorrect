@@ -5,12 +5,14 @@
 #include "dictionary.h"
 #include "learned_words.h"
 #include "predictor.h"
+#include "text_shortcuts.h"
 #include "word_counts.h"
 
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -90,6 +92,20 @@ public:
     // alone, completed and corrected to like any other word. Call again
     // whenever they change.
     void SetLearnedWords(const LearnedWords &learned);
+
+    // Shortcuts written out on Space ("mfg" -> "Mit freundlichen Gruessen",
+    // see text_shortcuts.h): on or off, and the user's own and removed
+    // ones. Off by default. This language's shipped list is loaded by Load.
+    // A shortcut taken back (Backspace right after Space) and kept
+    // kTimesToKeepShortcut times is left as typed from then on - fewer
+    // than for a word (LearnedWords::kTimesToLearn): the user turned
+    // shortcuts on, so one taken back is more likely about that one place.
+    void SetShortcuts(bool on, const UserShortcuts &user);
+    static constexpr int kTimesToKeepShortcut = 5;
+    // The expansion Space would write for this word if shortcuts were on,
+    // ignoring how often it was kept; nullptr if none.
+    const std::wstring *ShortcutFor(const std::wstring &lowerWord) const;
+    const std::vector<TextShortcut> &ShippedShortcuts() const { return _shippedShortcuts; }
 
     // The other language's word list: a word it has at least minFrequency
     // times is left as typed here too - "nice" in a German sentence isn't
@@ -320,6 +336,14 @@ private:
     static constexpr int kRegularVerbMinFrequency = 10;
     static constexpr int kShortVerbMinFrequency = 100;
     static constexpr int kGenitiveMinFrequency = 20;
+
+    // See SetShortcuts. _shortcuts: the shipped list minus the removed
+    // ones, plus the user's own (which win), by lowercase typed form.
+    // _keptShortcuts: words kept at least kTimesToKeepShortcut times.
+    std::vector<TextShortcut> _shippedShortcuts;
+    std::unordered_map<std::wstring, std::wstring> _shortcuts;
+    std::unordered_set<std::wstring> _keptShortcuts;
+    bool _shortcutsOn = false;
 
     Predictor _predictor;
     Autocorrector _autocorrector; // wraps _predictor's dictionary; must be declared after it

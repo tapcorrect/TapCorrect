@@ -233,6 +233,17 @@ void SuggestionEngine::SetLearnedWords(const LearnedWords &learned)
 {
     const Dictionary &dictionary = _predictor.GetDictionary();
     std::wstring lines;
+    // How often each word was kept, in any casing: a shortcut kept often
+    // enough is left as typed (SetShortcuts).
+    std::unordered_map<std::wstring, int> timesKept;
+    for (const LearnedWords::Entry &entry : learned.Entries())
+        timesKept[ToLower(entry.word)] += entry.timesKept;
+    _keptShortcuts.clear();
+    for (const auto &[lower, times] : timesKept)
+    {
+        if (times >= kTimesToKeepShortcut)
+            _keptShortcuts.insert(lower);
+    }
     for (const LearnedWords::Entry &entry : learned.Entries())
     {
         std::wstring lower = ToLower(entry.word);
@@ -244,6 +255,25 @@ void SuggestionEngine::SetLearnedWords(const LearnedWords &learned)
         lines += entry.word + L" " + std::to_wstring(kLearnedWordFrequency) + L"\n";
     }
     _learned.LoadFromText(lines);
+}
+
+void SuggestionEngine::SetShortcuts(bool on, const UserShortcuts &user)
+{
+    _shortcutsOn = on;
+    _shortcuts.clear();
+    for (const TextShortcut &shortcut : _shippedShortcuts)
+    {
+        if (!user.IsRemoved(shortcut.typed))
+            _shortcuts[shortcut.typed] = shortcut.expansion;
+    }
+    for (const TextShortcut &shortcut : user.own)
+        _shortcuts[shortcut.typed] = shortcut.expansion;
+}
+
+const std::wstring *SuggestionEngine::ShortcutFor(const std::wstring &lowerWord) const
+{
+    auto it = _shortcuts.find(lowerWord);
+    return it == _shortcuts.end() ? nullptr : &it->second;
 }
 
 bool SuggestionEngine::IsUnknownWord(const std::wstring &word) const
@@ -383,6 +413,9 @@ bool SuggestionEngine::Load(const std::wstring &directory, const std::wstring &l
     // Optional: only German has one.
     LoadWordSet(directory + language + L"_noun_markers.txt", _nounMarkers);
     LoadWordSet(directory + language + L"_s_stems.txt", _spokenSStems);
+    // Optional too; used only once the user turns shortcuts on.
+    _shippedShortcuts = LoadShortcutList(directory + language + L"_shortcuts.txt");
+    SetShortcuts(_shortcutsOn, UserShortcuts());
     _counts = WordCounts::Shared(directory + language + L"_counts.bin");
     _buildsCompounds = language == L"de_DE";
     // German text borrows English words, and English ones with German
@@ -901,6 +934,30 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     bool attachedToken = result.wordStart >= 2 && textBeforeCaret[result.wordStart - 2] != L' ' &&
         (textBeforeCaret[result.wordStart - 1] == L'.' || textBeforeCaret[result.wordStart - 1] == L'/' ||
          textBeforeCaret[result.wordStart - 1] == L'@' || textBeforeCaret[result.wordStart - 1] == L':');
+
+    // A shortcut the user turned on (SetShortcuts) wins over everything
+    // below, abbreviations and learned words included ("mfg" is in the
+    // abbreviation list) - unless it was taken back and kept often enough.
+    // Written out as listed, whatever the typed casing ("MFG" isn't
+    // shouting a greeting); at a sentence start its first letter becomes a
+    // capital, unless its first word looks like an address ("name@host").
+    if (_shortcutsOn && !attachedToken && !_keptShortcuts.contains(lowerWord))
+    {
+        if (const std::wstring *expansion = ShortcutFor(lowerWord))
+        {
+            std::wstring middle = *expansion;
+            std::wstring_view firstWord = std::wstring_view(middle).substr(0, middle.find(L' '));
+            bool addressLike = std::any_of(firstWord.begin(), firstWord.end(),
+                [](wchar_t c) { return c == L'@' || c == L'/' || c == L':' || c == L'.' || std::iswdigit(c) != 0; });
+            if (atSentenceStart && !addressLike && std::iswlower(middle[0]))
+                middle = Capitalize(std::move(middle));
+            result.middle = std::move(middle);
+            result.middleIsActive = true;
+            result.learnIfKept = true;
+            result.why = L"shortcut";
+            return result;
+        }
+    }
 
     // A word the user taught (SetLearnedWords). Typed the way it was
     // learned - or with just a capital first letter, as at a sentence

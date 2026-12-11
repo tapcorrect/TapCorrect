@@ -6,7 +6,9 @@
 #include "../common/diagnostics.h"
 #include "../common/highlight_colors.h"
 #include "../common/language_state.h"
+#include "../common/learned_words_file.h"
 #include "../common/product.h"
+#include "../prediction/text_shortcuts.h"
 
 #include <windows.h>
 #include <commctrl.h>
@@ -31,6 +33,7 @@ namespace
         kLanguage,
         kAppearance,
         kKeys,
+        kShortcuts,
         kApps,
         kWords,
         kUpdates,
@@ -63,6 +66,13 @@ namespace
         kIdKeysReset,
         kIdAppsSort,
         kIdWordsSort,
+        kIdShortcutsOn,
+        kIdShortcutList,
+        kIdShortcutTyped,
+        kIdShortcutExpansion,
+        kIdShortcutAdd,
+        kIdShortcutRemove,
+        kIdShortcutRestore,
         kIdSwatchBase = 200,
         kIdKeyFieldBase = 300,
     };
@@ -108,6 +118,21 @@ namespace
     HWND g_colorLabel, g_colorName, g_strong, g_swatches[HighlightColors::kCount];
     HWND g_appsNote, g_apps, g_appsSortLabel, g_appsSort;
     HWND g_wordsNote, g_words, g_wordsEmpty, g_forget, g_forgetAll, g_wordsSortLabel, g_wordsSort;
+    HWND g_shortcutList, g_shortcutTyped, g_shortcutExpansion, g_shortcutAdd, g_shortcutRemove, g_shortcutRestore,
+        g_shortcutMessage;
+
+    // The Shortcuts page: one list, the user's own first, then the shipped
+    // ones of both languages (text_shortcuts.h), minus those the user
+    // removed. Checked rows are removed with "Remove"; a removed shipped
+    // one is only marked in the user's file, "Restore" brings them back.
+    struct ListedShortcut
+    {
+        std::wstring typed;
+        std::wstring expansion;
+        int kind; // 0 own, 1 shipped German, 2 shipped English
+    };
+    std::vector<ListedShortcut> g_listedShortcuts;
+    std::vector<size_t> g_checkedShortcuts; // indices into g_listedShortcuts
 
     // How the two lists are sorted, remembered for the next time: newest
     // first or A to Z (the drop-down's two entries, in this order).
@@ -148,7 +173,7 @@ namespace
         HWND control;
     };
     Row g_rowEnabled, g_rowAutoStart, g_rowShowPopup, g_rowAutoDetect, g_rowLanguage, g_rowStrong, g_rowCheckUpdates,
-        g_rowDiagnostics;
+        g_rowDiagnostics, g_rowShortcuts;
 
     // The Keys page: a field per key (KeyFieldProc), the first one Space's,
     // which can't be changed (action Count). Clicked, a field records the
@@ -201,6 +226,7 @@ namespace
         case kLanguage: return Pick(L"Language", L"Sprache");
         case kAppearance: return Pick(L"Appearance", L"Aussehen");
         case kKeys: return Pick(L"Keys", L"Tasten");
+        case kShortcuts: return Pick(L"Shortcuts", L"K\x00FCrzel");
         case kApps: return Pick(L"Excluded apps", L"Ausgeschlossene Apps");
         case kWords: return Pick(L"Learned words", L"Gelernte W\x00F6rter");
         case kUpdates: return L"Updates";
@@ -413,6 +439,34 @@ namespace
         g_appsSortLabel = SortLabel(kApps);
         g_appsSort = SortDropDown(kApps, kIdAppsSort);
 
+        // Shortcuts
+        g_rowShortcuts = MakeRow(kShortcuts, kIdShortcutsOn, Pick(L"Write out shortcuts", L"K\x00FCrzel ausschreiben"),
+            Pick(L"Space turns \"mfg\" into \"Mit freundlichen Gr\x00FC\x00DF" L"en\". Backspace right after brings the "
+                L"shortcut back.", L"Leertaste macht aus \x201Emfg\x201C \x201EMit freundlichen Gr\x00FC\x00DF" L"en\x201C. "
+                L"R\x00FC" L"cktaste direkt danach holt das K\x00FCrzel zur\x00FC" L"ck."));
+        g_shortcutList = Add(kShortcuts, WC_LISTVIEWW, L"", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL |
+            LVS_SHOWSELALWAYS | WS_TABSTOP | WS_BORDER, kIdShortcutList);
+        ListView_SetExtendedListViewStyle(g_shortcutList, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+        for (int i = 0; i < 3; ++i)
+        {
+            LVCOLUMNW shortcutColumn{};
+            shortcutColumn.mask = LVCF_WIDTH | LVCF_SUBITEM;
+            shortcutColumn.cx = 100;
+            shortcutColumn.iSubItem = i;
+            ListView_InsertColumn(g_shortcutList, i, &shortcutColumn);
+        }
+        g_shortcutTyped = Add(kShortcuts, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER, kIdShortcutTyped);
+        SendMessageW(g_shortcutTyped, EM_SETLIMITTEXT, kMaxShortcutTypedLength, 0);
+        SendMessageW(g_shortcutTyped, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(Pick(L"Shortcut", L"K\x00FCrzel")));
+        g_shortcutExpansion = Add(kShortcuts, L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP | WS_BORDER, kIdShortcutExpansion);
+        SendMessageW(g_shortcutExpansion, EM_SETLIMITTEXT, kMaxShortcutExpansionLength, 0);
+        SendMessageW(g_shortcutExpansion, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(Pick(L"becomes", L"wird zu")));
+        g_shortcutAdd = Button(kShortcuts, kIdShortcutAdd, Pick(L"Add", L"Hinzuf\x00FCgen"));
+        g_shortcutRemove = Button(kShortcuts, kIdShortcutRemove, Pick(L"Remove", L"Entfernen"));
+        g_shortcutRestore = Button(kShortcuts, kIdShortcutRestore, Pick(L"Restore the shipped ones",
+            L"Mitgelieferte zur\x00FC" L"ckholen"));
+        g_shortcutMessage = Label(kShortcuts, L"", true);
+
         // Learned words
         g_wordsNote = Label(kWords, Pick(L"Words you kept (Backspace right after a correction) or typed three "
             L"times. Forgotten words are corrected again.", L"W\x00F6rter, die du dreimal behalten (R\x00FC"
@@ -543,6 +597,26 @@ namespace
         Place(g_forget, kContentLeft, kClientHeight - 24 - 32, 170, 32);
         Place(g_forgetAll, kContentLeft + 182, kClientHeight - 24 - 32, 170, 32);
 
+        PlaceRow(g_rowShortcuts, top);
+        constexpr int kShortcutListTop = top + kRowHeight + 6;
+        constexpr int kShortcutButtonsTop = kClientHeight - 24 - 32;
+        constexpr int kShortcutFieldsTop = kShortcutButtonsTop - 12 - 30;
+        constexpr int kTypedWidth = 110;
+        constexpr int kAddWidth = 130;
+        Place(g_shortcutList, kContentLeft, kShortcutListTop, kContentWidth, kShortcutFieldsTop - 12 - kShortcutListTop);
+        GetClientRect(g_shortcutList, &list);
+        int rest = list.right - GetSystemMetricsForDpi(SM_CXVSCROLL, g_dpi);
+        ListView_SetColumnWidth(g_shortcutList, 0, Scale(100));
+        ListView_SetColumnWidth(g_shortcutList, 2, Scale(130));
+        ListView_SetColumnWidth(g_shortcutList, 1, rest - Scale(230));
+        Place(g_shortcutTyped, kContentLeft, kShortcutFieldsTop + 1, kTypedWidth, 28);
+        Place(g_shortcutExpansion, kContentLeft + kTypedWidth + 8, kShortcutFieldsTop + 1,
+            kContentWidth - kTypedWidth - 8 - kAddWidth - 8, 28);
+        Place(g_shortcutAdd, kContentLeft + kContentWidth - kAddWidth, kShortcutFieldsTop, kAddWidth, 30);
+        Place(g_shortcutRemove, kContentLeft, kShortcutButtonsTop, 150, 32);
+        Place(g_shortcutRestore, kContentLeft + 162, kShortcutButtonsTop, 220, 32);
+        Place(g_shortcutMessage, kContentLeft + 394, kShortcutButtonsTop - 2, kContentWidth - 394, 36);
+
         PlaceRow(g_rowCheckUpdates, top);
         Place(g_updateNow, kContentLeft, top + kRowHeight + 16, 190, 32);
         Place(g_install, kContentLeft + 202, top + kRowHeight + 16, 260, 32);
@@ -662,6 +736,151 @@ namespace
         UpdateForgetButton();
     }
 
+    std::wstring DictionaryFolder()
+    {
+        wchar_t path[MAX_PATH] = {};
+        DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+        std::wstring folder(path, length);
+        size_t slash = folder.find_last_of(L'\\');
+        return (slash == std::wstring::npos ? std::wstring() : folder.substr(0, slash + 1)) + L"dictionaries\\";
+    }
+
+    UserShortcuts ReadUserShortcuts()
+    {
+        UserShortcuts user;
+        user.Parse(LearnedWordsFile::ReadShortcuts());
+        return user;
+    }
+
+    void UpdateShortcutButtons()
+    {
+        std::wstring text = Pick(L"Remove", L"Entfernen");
+        if (!g_checkedShortcuts.empty())
+            text += L" (" + std::to_wstring(g_checkedShortcuts.size()) + L")";
+        SetWindowTextW(g_shortcutRemove, text.c_str());
+        EnableWindow(g_shortcutRemove, !g_checkedShortcuts.empty());
+    }
+
+    void FillShortcuts()
+    {
+        static const std::vector<TextShortcut> german = LoadShortcutList(DictionaryFolder() + L"de_DE_shortcuts.txt");
+        static const std::vector<TextShortcut> english = LoadShortcutList(DictionaryFolder() + L"en_US_shortcuts.txt");
+        UserShortcuts user = ReadUserShortcuts();
+        g_listedShortcuts.clear();
+        g_checkedShortcuts.clear();
+        auto isOwn = [&](const std::wstring &typed)
+        {
+            return std::any_of(user.own.begin(), user.own.end(), [&](const TextShortcut &own) { return own.typed == typed; });
+        };
+        for (const TextShortcut &own : user.own)
+            g_listedShortcuts.push_back({ own.typed, own.expansion, 0 });
+        for (int kind = 1; kind <= 2; ++kind)
+        {
+            for (const TextShortcut &shipped : kind == 1 ? german : english)
+            {
+                if (!user.IsRemoved(shipped.typed) && !isOwn(shipped.typed))
+                    g_listedShortcuts.push_back({ shipped.typed, shipped.expansion, kind });
+            }
+        }
+        g_filling = true;
+        SendMessageW(g_shortcutList, WM_SETREDRAW, FALSE, 0);
+        ListView_DeleteAllItems(g_shortcutList);
+        for (size_t i = 0; i < g_listedShortcuts.size(); ++i)
+        {
+            const ListedShortcut &shortcut = g_listedShortcuts[i];
+            LVITEMW item{};
+            item.mask = LVIF_TEXT;
+            item.iItem = static_cast<int>(i);
+            item.pszText = const_cast<wchar_t *>(shortcut.typed.c_str());
+            int index = ListView_InsertItem(g_shortcutList, &item);
+            ListView_SetItemText(g_shortcutList, index, 1, const_cast<wchar_t *>(shortcut.expansion.c_str()));
+            const wchar_t *kind = shortcut.kind == 0 ? Pick(L"your own", L"eigenes")
+                : shortcut.kind == 1 ? Pick(L"shipped, German", L"mitgeliefert, DE") : Pick(L"shipped, English", L"mitgeliefert, EN");
+            ListView_SetItemText(g_shortcutList, index, 2, const_cast<wchar_t *>(kind));
+        }
+        SendMessageW(g_shortcutList, WM_SETREDRAW, TRUE, 0);
+        InvalidateRect(g_shortcutList, nullptr, TRUE);
+        g_filling = false;
+        if (g_page == kShortcuts)
+            ShowWindow(g_shortcutRestore, user.removed.empty() ? SW_HIDE : SW_SHOW);
+        UpdateShortcutButtons();
+    }
+
+    void SetShortcutMessage(const wchar_t *text)
+    {
+        SetWindowTextW(g_shortcutMessage, text);
+    }
+
+    void AddShortcut()
+    {
+        auto textOf = [](HWND edit)
+        {
+            std::wstring text(static_cast<size_t>(GetWindowTextLengthW(edit)), L'\0');
+            GetWindowTextW(edit, text.data(), static_cast<int>(text.size() + 1));
+            return text;
+        };
+        std::wstring typed = textOf(g_shortcutTyped);
+        std::wstring expansion = textOf(g_shortcutExpansion);
+        // Spaces around either part are a slip of the user, not meant.
+        auto trim = [](std::wstring text)
+        {
+            size_t first = text.find_first_not_of(L' ');
+            size_t last = text.find_last_not_of(L' ');
+            return first == std::wstring::npos ? std::wstring() : text.substr(first, last - first + 1);
+        };
+        typed = trim(typed);
+        expansion = trim(expansion);
+        if (!IsValidShortcutTyped(typed))
+        {
+            SetShortcutMessage(Pick(L"A shortcut is 2 to 20 letters, no digits or spaces.",
+                L"Ein K\x00FCrzel hat 2 bis 20 Buchstaben, keine Ziffern oder Leerzeichen."));
+            SetFocus(g_shortcutTyped);
+            return;
+        }
+        if (!IsValidShortcutExpansion(expansion))
+        {
+            SetShortcutMessage(Pick(L"Enter what it becomes.", L"Gib ein, was daraus werden soll."));
+            SetFocus(g_shortcutExpansion);
+            return;
+        }
+        UserShortcuts user = ReadUserShortcuts();
+        user.Set(typed, expansion);
+        if (!LearnedWordsFile::WriteShortcuts(user.Serialize()))
+        {
+            SetShortcutMessage(Pick(L"Couldn't save. Try again.", L"Konnte nicht speichern. Versuch es noch mal."));
+            return;
+        }
+        SetWindowTextW(g_shortcutTyped, L"");
+        SetWindowTextW(g_shortcutExpansion, L"");
+        SetShortcutMessage(L"");
+        FillShortcuts();
+        SetFocus(g_shortcutTyped);
+    }
+
+    void RemoveCheckedShortcuts()
+    {
+        if (g_checkedShortcuts.empty())
+            return;
+        UserShortcuts user = ReadUserShortcuts();
+        for (size_t index : g_checkedShortcuts)
+        {
+            const ListedShortcut &shortcut = g_listedShortcuts[index];
+            user.Remove(shortcut.typed, shortcut.kind != 0);
+        }
+        if (!LearnedWordsFile::WriteShortcuts(user.Serialize()))
+            SetShortcutMessage(Pick(L"Couldn't save. Try again.", L"Konnte nicht speichern. Versuch es noch mal."));
+        FillShortcuts();
+    }
+
+    void RestoreShippedShortcuts()
+    {
+        UserShortcuts user = ReadUserShortcuts();
+        user.removed.clear();
+        if (!LearnedWordsFile::WriteShortcuts(user.Serialize()))
+            SetShortcutMessage(Pick(L"Couldn't save. Try again.", L"Konnte nicht speichern. Versuch es noch mal."));
+        FillShortcuts();
+    }
+
     void UpdateStates()
     {
         SetWindowTextW(g_rowEnabled.sub, (std::wstring(Pick(L"Corrects as you type in every app. Shortcut: ",
@@ -673,6 +892,7 @@ namespace
         SetToggle(g_rowEnabled.control, LanguageState::IsEnabledSetting());
         SetToggle(g_rowAutoStart.control, LanguageState::IsAutoStartEnabled());
         SetToggle(g_rowShowPopup.control, LanguageState::IsShowPopupSetting());
+        SetToggle(g_rowShortcuts.control, LanguageState::IsShortcutsSetting());
 
         bool detect = LanguageState::IsAutoDetectSetting();
         SetToggle(g_rowAutoDetect.control, detect);
@@ -744,6 +964,11 @@ namespace
             g_listedWords.clear();
             g_checkedWords.clear();
             FillWords();
+        }
+        if (page == kShortcuts)
+        {
+            SetShortcutMessage(L"");
+            FillShortcuts();
         }
         UpdateStates();
         for (int i = 0; i < SendMessageW(g_nav, LB_GETCOUNT, 0, 0); ++i)
@@ -1162,6 +1387,13 @@ namespace
             UpdateStates();
             break;
         }
+        case kIdShortcutsOn:
+            LanguageState::WriteShortcuts(!LanguageState::IsShortcutsSetting());
+            UpdateStates();
+            break;
+        case kIdShortcutAdd: AddShortcut(); break;
+        case kIdShortcutRemove: RemoveCheckedShortcuts(); break;
+        case kIdShortcutRestore: RestoreShippedShortcuts(); break;
         case kIdForget:
         {
             if (g_checkedWords.empty() || g_hooks.forgetWords == nullptr)
@@ -1235,6 +1467,29 @@ namespace
                         g_checkedWords.push_back(word);
                     UpdateForgetButton();
                 }
+            }
+            if (header->hwndFrom == g_shortcutList && header->code == LVN_ITEMCHANGED && !g_filling)
+            {
+                auto *change = reinterpret_cast<NMLISTVIEW *>(lParam);
+                bool checkChanged = (change->uChanged & LVIF_STATE) &&
+                    ((change->uNewState ^ change->uOldState) & LVIS_STATEIMAGEMASK) && change->uOldState != 0;
+                if (checkChanged && change->iItem >= 0 && static_cast<size_t>(change->iItem) < g_listedShortcuts.size())
+                {
+                    size_t index = static_cast<size_t>(change->iItem);
+                    std::erase(g_checkedShortcuts, index);
+                    if (ListView_GetCheckState(g_shortcutList, change->iItem))
+                        g_checkedShortcuts.push_back(index);
+                    UpdateShortcutButtons();
+                }
+            }
+            if (header->hwndFrom == g_shortcutList && header->code == NM_CLICK)
+            {
+                auto *click = reinterpret_cast<NMITEMACTIVATE *>(lParam);
+                LVHITTESTINFO hit{};
+                hit.pt = click->ptAction;
+                int index = ListView_SubItemHitTest(g_shortcutList, &hit);
+                if (index >= 0 && !(hit.flags & LVHT_ONITEMSTATEICON))
+                    ListView_SetCheckState(g_shortcutList, index, !ListView_GetCheckState(g_shortcutList, index));
             }
             // A click on the word itself checks it too, not only on the box.
             if (header->hwndFrom == g_words && header->code == NM_CLICK)
@@ -1429,8 +1684,8 @@ namespace SettingsWindow
 
     bool SaveScreenshots(HINSTANCE instance, const Hooks &hooks, const std::wstring &folder)
     {
-        static const wchar_t *const kFiles[kPageCount] = { L"general", L"language", L"appearance", L"keys", L"apps",
-            L"words", L"updates", L"diagnostics" };
+        static const wchar_t *const kFiles[kPageCount] = { L"general", L"language", L"appearance", L"keys", L"shortcuts",
+            L"apps", L"words", L"updates", L"diagnostics" };
         CLSID png{};
         UINT count = 0, size = 0;
         Gdiplus::GetImageEncodersSize(&count, &size);

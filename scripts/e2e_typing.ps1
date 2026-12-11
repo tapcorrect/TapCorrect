@@ -441,14 +441,16 @@ public static class PiE2E
     // 0), LONG enabled (offset 4), LONG showPopup (offset 8), LONG
     // exclusionsVersion (offset 12), LONG highlightColor (16), LONG
     // highlightStrong (20), LONG learnedWordsVersion (24), LONG diagnostics
-    // (28). Writes one field and returns its previous value, or -1 if the
-    // tray app isn't running (no mapping to write to) or is an older build
-    // without the last field.
+    // (28), ... LONG expandShortcuts (48). Writes one field and returns its
+    // previous value, or -1 if the tray app isn't running (no mapping to
+    // write to) or is an older build without the field.
     public static int SetSharedField(int offset, int value)
     {
         IntPtr mapping = OpenFileMappingW(0x0006, false, "Local\\PredictiveInputLanguageState");
         if (mapping == IntPtr.Zero) return -1;
-        IntPtr view = MapViewOfFile(mapping, 0x0006, 0, 0, new UIntPtr(32));
+        // An older tray's section is smaller: a view past its end fails.
+        IntPtr view = MapViewOfFile(mapping, 0x0006, 0, 0, new UIntPtr(64));
+        if (view == IntPtr.Zero && offset + 4 <= 32) view = MapViewOfFile(mapping, 0x0006, 0, 0, new UIntPtr(32));
         int previous = -1;
         if (view != IntPtr.Zero)
         {
@@ -671,6 +673,18 @@ $script:restoreLearned = {
     # app to re-read it.
     if ($null -ne $learnedBackup) { [IO.File]::WriteAllBytes($learnedPath, $learnedBackup) }
     elseif (Test-Path $learnedPath) { [IO.File]::WriteAllBytes($learnedPath, [byte[]]@()) }
+}
+
+# Shortcuts (src/prediction/text_shortcuts.h): turned on for their case,
+# with the user's own file replaced by a test shortcut; both put back.
+$shortcutsPath = Join-Path $env:LOCALAPPDATA "PredictiveInput\shortcuts.txt"
+$shortcutsBackup = $null
+if (Test-Path $shortcutsPath) { $shortcutsBackup = [IO.File]::ReadAllBytes($shortcutsPath) }
+$previousShortcuts = -1
+$script:restoreShortcuts = {
+    if ($previousShortcuts -ge 0) { [void][PiE2E]::SetSharedField(48, $previousShortcuts) }
+    if ($null -ne $shortcutsBackup) { [IO.File]::WriteAllBytes($shortcutsPath, $shortcutsBackup) }
+    elseif (Test-Path $shortcutsPath) { Remove-Item $shortcutsPath -Force -ErrorAction SilentlyContinue }
 }
 
 # Diagnostics (src/common/diagnostics.h), in the diagnostics build only -
@@ -1095,6 +1109,41 @@ try {
         Check-Recorded "diagnostics: the edited word recorded" @("undone", "edited", $word, $seen, $final)
         # Edited after the undo: not kept, so nothing learned ("Accout").
         Check-Kept "edited undo: nothing kept" $word 0
+    }
+
+    # Shortcuts: off by default; turned on, Space writes the shipped one
+    # out, Backspace right after brings the shortcut back, and an own one
+    # from the user's file works too (in both languages).
+    $previousShortcuts = [PiE2E]::SetSharedField(48, 1)
+    if ($previousShortcuts -ge 0) {
+        [IO.File]::WriteAllText($shortcutsPath, "btw`tby the way`n", (New-Object Text.UTF8Encoding($false)))
+        # The tray sees the file change and tells the text service to re-read it.
+        Start-Sleep -Milliseconds 1200
+        if ($Language -eq "de") {
+            $shortcutTyped = "mfg"
+            $shortcutExpansion = "Mit freundlichen Gr$([char]0x00FC)$([char]0x00DF)en"
+        } else {
+            $shortcutTyped = "brgds"
+            $shortcutExpansion = "Best regards"
+        }
+        Clear-Field
+        [PiE2E]::TypeText("1 $shortcutTyped"); Settle 500
+        [PiE2E]::Tap(0x20); Settle 700
+        Check "shortcut: $shortcutTyped + Space -> written out" "1 $shortcutExpansion "
+        [PiE2E]::Tap(0x08); Settle 700
+        Check "shortcut: then Backspace -> the shortcut back" "1 $shortcutTyped"
+        Clear-Field
+        [PiE2E]::TypeText("1 btw"); Settle 500
+        [PiE2E]::Tap(0x20); Settle 700
+        Check "shortcut: an own one from the user's file" "1 by the way "
+        & $script:restoreShortcuts
+        $previousShortcuts = -1
+        & $script:restoreLearned
+        Start-Sleep -Milliseconds 800
+        Clear-Field
+        [PiE2E]::TypeText("1 btw"); Settle 500
+        [PiE2E]::Tap(0x20); Settle 700
+        Check "shortcut: off again -> left alone (an abbreviation)" "1 btw "
     }
 
     # 3. Tab is the app's, with a correction on offer or without: on to the
@@ -1614,6 +1663,7 @@ catch {
 }
 finally {
     & $script:restoreLearned
+    & $script:restoreShortcuts
     & $script:restoreDiagnostics
     if ($script:undoExclusion) { & $script:undoExclusion }
     [void][PiE2E]::SetSharedField(0, $previousLanguage)

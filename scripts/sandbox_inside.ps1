@@ -199,6 +199,9 @@ try {
         $uninstallKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{36ABD995-0287-4300-A3EF-2D60D7EECFA9}_is1"
         $listedAs = (Get-ItemProperty -Path $uninstallKey -ErrorAction SilentlyContinue).DisplayName
         Report "install: listed as TapCorrect in installed apps" ($listedAs -eq "TapCorrect") "$listedAs"
+        # Shortcuts (text_shortcuts.h) are off unless the installer's task is checked.
+        $expand = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).ExpandShortcuts
+        Report "install: shortcuts off by default" (-not $expand) "$expand"
         if ($PreviousDir) {
             # Left as it was: its files are no longer registered or started.
             Report "upgrade: the custom folder is left alone" (Test-Path (Join-Path $PreviousDir "PredictiveInputTray.exe"))
@@ -455,6 +458,14 @@ public static class TrayMenuShot {
         $shotRun = Start-Process -FilePath $tray -ArgumentList @("--settings-shots", "`"$settingsShots`"") -PassThru -Wait
         $pages = @(Get-ChildItem $settingsShots -Filter *.png -ErrorAction SilentlyContinue)
         Report "settings: every page drawn" ($shotRun.ExitCode -eq 0 -and $pages.Count -ge 6) "exit $($shotRun.ExitCode), $($pages.Count) pages"
+
+        # The same installer again with the shortcuts task checked: it turns
+        # them on (the setting the tray starts from).
+        $process = Start-Process -FilePath $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+            "/TASKS=`"autostart,shortcuts`"", "/LOG=`"$results\setup-shortcuts.log`"" -PassThru
+        $process.WaitForExit()
+        $expand = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).ExpandShortcuts
+        Report "install: the shortcuts task turns them on" ($process.ExitCode -eq 0 -and $expand -eq 1) "exit $($process.ExitCode), $expand"
 
         # The uninstaller deletes the data folder with administrator rights:
         # a link in it must be removed, never followed.

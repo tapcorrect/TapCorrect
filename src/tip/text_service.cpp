@@ -10,6 +10,7 @@
 #include "../common/highlight_colors.h"
 #include "../common/learned_words_file.h"
 #include "../common/diagnostics.h"
+#include "../common/process_security.h"
 #include "../common/product.h"
 
 #include <InputScope.h>
@@ -328,6 +329,18 @@ void TextService::LoadLearnedWords()
     _learnedWords.Parse(LearnedWordsFile::Read());
     _english.SetLearnedWords(_learnedWords);
     _german.SetLearnedWords(_learnedWords);
+    // The shortcuts file sits in the same folder, so the same version
+    // covers it. Not in an app with more rights than the user's (run as
+    // administrator, system integrity): any program running as the user can
+    // change that file, and its text would then be written into such an
+    // app. There only the shipped shortcuts apply.
+    if (ProcessSecurity::MayWriteUserFiles())
+        _userShortcuts.Parse(LearnedWordsFile::ReadShortcuts());
+    else
+        _userShortcuts = UserShortcuts();
+    _shortcutsOn = LanguageState::IsShortcutsOn();
+    _english.SetShortcuts(_shortcutsOn, _userShortcuts);
+    _german.SetShortcuts(_shortcutsOn, _userShortcuts);
 }
 
 void TextService::ReloadLearnedWordsIfChanged()
@@ -335,7 +348,17 @@ void TextService::ReloadLearnedWordsIfChanged()
     // A shared-memory read; the file only after the tray saw it change
     // (see learned_words_file.h for why not a change notification here).
     if (LanguageState::LearnedWordsVersion() != _learnedWordsVersion)
+    {
         LoadLearnedWords();
+        return;
+    }
+    bool shortcutsOn = LanguageState::IsShortcutsOn();
+    if (shortcutsOn != _shortcutsOn)
+    {
+        _shortcutsOn = shortcutsOn;
+        _english.SetShortcuts(_shortcutsOn, _userShortcuts);
+        _german.SetShortcuts(_shortcutsOn, _userShortcuts);
+    }
 }
 
 void TextService::Learn(const std::wstring &word, bool fromUse)

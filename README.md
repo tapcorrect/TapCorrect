@@ -21,6 +21,9 @@ English and German, in browsers, Word, Notepad, chat apps and web editors.
 - **Learns your words:** a word you keep three times after undoing its
   correction is learned. The settings window lists them; check the ones to
   forget.
+- **Writes out shortcuts (optional, off by default):** `brgds` becomes
+  `Best regards`, `mfg` `Mit freundlichen Grüßen`; add your own in the
+  settings window. Backspace right after brings the shortcut back.
 - **Detects the language:** the tray sets English or German; three clearly
   typed words of the other language switch it for that text.
 - **Stays out of the way:** never in password, URL, e-mail or number
@@ -133,7 +136,8 @@ Handy-Tastatur tut: `haus` und Leertaste wird `Haus`, `nciht` wird `nicht`,
 Backspace direkt danach holt dein Wort zurück. Eine kleine Leiste über dem
 Cursor zeigt das getippte Wort, die Korrektur und einen zweiten Vorschlag.
 Deutsch und Englisch, mit Großschreibung von Nomen und automatischer
-Spracherkennung.
+Spracherkennung. Auf Wunsch schreibt es auch Kürzel aus: `mfg` wird
+`Mit freundlichen Grüßen`, eigene Kürzel trägst du in den Einstellungen ein.
 
 ![TapCorrect korrigiert beim Tippen](docs/demo-de.gif)
 

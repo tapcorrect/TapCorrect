@@ -6,11 +6,11 @@
 |---|---|
 | `src/tip/` | `PredictiveInputTIP.dll`, the text service: a COM in-process server that Windows loads into every GUI app. It reads the text before the caret, shows the bar, and replaces the word. |
 | `src/ui/` | The bar (`CandidateWindow`): three segments, GDI, per-monitor DPI aware. |
-| `src/prediction/` | The suggestion engine, a static library with no Windows UI or COM in it: word lists, autocorrect, completions, casing, contractions, language detection, learned words. The unit tests and tools link it directly. |
+| `src/prediction/` | The suggestion engine, a static library with no Windows UI or COM in it: word lists, autocorrect, completions, casing, contractions, language detection, learned words, text shortcuts. The unit tests and tools link it directly. |
 | `src/tray/` | `PredictiveInputTray.exe`: the notification-area app with the settings, global shortcuts, learned words, updates. |
-| `src/common/` | Code both sides share: the shared-memory state, excluded apps, the learned-words and diagnostics files. |
+| `src/common/` | Code both sides share: the shared-memory state, excluded apps, the learned-words, shortcuts and diagnostics files. |
 | `src/test_app/` | Small diagnostic tools (`tsf_diag`, `dbgmon`, `predictor_bench`, `symresolve`). |
-| `resources/dictionaries/` | Word lists with frequencies and casing, abbreviations, contractions, and the word-count files. |
+| `resources/dictionaries/` | Word lists with frequencies and casing, abbreviations, contractions, shipped text shortcuts, and the word-count files. |
 | `tools/dictionaries/` | The scripts that build the word lists from their sources. |
 | `tests/` | `prediction_tests.exe` and its cases. |
 | `scripts/` | Build, register, package, installer, and the typing tests. |

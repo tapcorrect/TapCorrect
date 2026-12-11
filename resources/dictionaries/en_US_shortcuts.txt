@@ -1,0 +1,7 @@
+# Shortcuts written out on Space once the user turns them on: typed<TAB>expansion.
+# Only forms people really use that nobody leaves short on purpose: no chat
+# slang (lol, kp), no abbreviations that are right as they are (bzw, e.g.),
+# nothing that is also a word or a name, and nothing two swapped letters or a
+# neighbouring key away from a word or abbreviation (vlg: vgl, atb: tab).
+rgds	Regards
+brgds	Best regards

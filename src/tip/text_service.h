@@ -364,6 +364,11 @@ private:
     // (LanguageState::LearnedWordsVersion).
     LearnedWords _learnedWords;
     long _learnedWordsVersion = -1;
+    // The user's shortcuts file (text_shortcuts.h), read with the learned
+    // words, and whether the tray has shortcuts on (checked per refresh, a
+    // shared-memory read).
+    UserShortcuts _userShortcuts;
+    bool _shortcutsOn = false;
     // From the last refresh: whether keeping _currentWord as typed teaches
     // it (Suggestions::learnIfKept).
     bool _learnIfKept = false;

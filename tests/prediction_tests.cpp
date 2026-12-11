@@ -278,6 +278,95 @@ namespace
     // a word teaches, and what that changes. Each check sets its own learned
     // words; both engines are back to none at the end, so the case file
     // isn't affected.
+    // Shortcuts written out on Space (text_shortcuts.h): off by default,
+    // the shipped list and the user's own once on, left as typed after
+    // being kept kTimesToKeepShortcut times.
+    void RunShortcutChecks(SuggestionEngine &english, SuggestionEngine &german, const std::wstring &dictionaryDir)
+    {
+        // No shipped shortcut is two swapped letters away from a word or an
+        // abbreviation of its language: typed fast, that word would be
+        // written out as a greeting ("vgl" -> "vlg", "tab" -> "atb").
+        for (auto [engine, language] : { std::pair{ &german, L"de_DE" }, std::pair{ &english, L"en_US" } })
+        {
+            std::unordered_set<std::wstring> abbreviations;
+            std::wifstream file(dictionaryDir + language + L"_abbreviations.txt");
+            for (std::wstring line; std::getline(file, line);)
+                abbreviations.insert(line);
+            const Dictionary &words = engine->GetPredictor().GetDictionary();
+            for (const TextShortcut &shortcut : engine->ShippedShortcuts())
+            {
+                std::wstring clash;
+                for (size_t i = 0; i + 1 < shortcut.typed.size() && clash.empty(); ++i)
+                {
+                    std::wstring swapped = shortcut.typed;
+                    std::swap(swapped[i], swapped[i + 1]);
+                    if (swapped != shortcut.typed && (words.Contains(swapped) || abbreviations.contains(swapped)))
+                        clash = swapped;
+                }
+                Check(std::wstring(L"shortcuts: shipped \"") + shortcut.typed + L"\" isn't a swap of \"" + clash + L"\"",
+                    clash.empty());
+            }
+        }
+
+        auto space = [](SuggestionEngine &engine, const std::wstring &typed)
+        {
+            std::wstring after = AfterSpace(typed, engine.Suggest(typed, true));
+            after.pop_back(); // the space itself
+            return after;
+        };
+        const std::wstring greeting = L"Mit freundlichen Gr\x00FC\x00DF" L"en";
+        UserShortcuts none;
+        Check(L"shortcuts: off by default, \"1 mfg\" stays", space(german, L"1 mfg") == L"1 mfg");
+
+        german.SetShortcuts(true, none);
+        english.SetShortcuts(true, none);
+        Check(L"shortcuts: \"1 mfg\" -> " + greeting, space(german, L"1 mfg") == L"1 " + greeting);
+        Check(L"shortcuts: \"1 MFG\" -> " + greeting + L" (not shouted)", space(german, L"1 MFG") == L"1 " + greeting);
+        Check(L"shortcuts: \"1 sgdh\" -> Sehr geehrte Damen und Herren", space(german, L"1 sgdh") == L"1 Sehr geehrte Damen und Herren");
+        Check(L"shortcuts: \"1 mfg\" is active, learnIfKept, why shortcut",
+            german.Suggest(L"1 mfg", true).middleIsActive && german.Suggest(L"1 mfg", true).learnIfKept &&
+            std::wstring(german.Suggest(L"1 mfg", true).why) == L"shortcut");
+        Check(L"shortcuts: German list only in German, not \"1 mfg\" in English", space(english, L"1 mfg") != L"1 " + greeting);
+        Check(L"shortcuts: \"brgds\" at the start -> Best regards", space(english, L"brgds") == L"Best regards");
+        Check(L"shortcuts: not inside an address, \"x.mfg\"", space(german, L"1 x.mfg") == L"1 x.mfg");
+        Check(L"shortcuts: \"mfgx\" isn't one", space(german, L"1 mfgx") != L"1 " + greeting);
+
+        UserShortcuts user;
+        Check(L"shortcuts: own \"adr\" accepted", user.Set(L"Adr", L"Musterstra\x00DF" L"e 1, 12345 Musterstadt"));
+        Check(L"shortcuts: own \"mail\" accepted", user.Set(L"mail", L"name@example.com"));
+        Check(L"shortcuts: \"a1\" refused (digit)", !user.Set(L"a1", L"x"));
+        Check(L"shortcuts: \"x\" refused (one letter)", !user.Set(L"x", L"y"));
+        Check(L"shortcuts: an empty expansion refused", !user.Set(L"leer", L"  "));
+        user.Remove(L"mfg", true);
+        german.SetShortcuts(true, user);
+        english.SetShortcuts(true, user);
+        Check(L"shortcuts: own in German", space(german, L"1 adr") == L"1 Musterstra\x00DF" L"e 1, 12345 Musterstadt");
+        Check(L"shortcuts: own in English too", space(english, L"1 adr") == L"1 Musterstra\x00DF" L"e 1, 12345 Musterstadt");
+        Check(L"shortcuts: an address at the start keeps its small letter", space(german, L"mail") == L"name@example.com");
+        Check(L"shortcuts: removed \"mfg\" stays", space(german, L"1 mfg") == L"1 mfg");
+        Check(L"shortcuts: \"lg\" still there", space(german, L"1 lg") == L"1 Liebe Gr\x00FC\x00DF" L"e");
+
+        UserShortcuts reread;
+        reread.Parse(user.Serialize());
+        Check(L"shortcuts: the user's file reads back the same", reread.Serialize() == user.Serialize() &&
+            reread.own.size() == 2 && reread.removed.size() == 1);
+
+        // Taken back and kept: still written out four times, left as typed
+        // from the fifth.
+        LearnedWords learned;
+        for (int i = 0; i < SuggestionEngine::kTimesToKeepShortcut - 1; ++i)
+            learned.Add(L"lg");
+        german.SetLearnedWords(learned);
+        Check(L"shortcuts: \"lg\" kept 4 times still written out", space(german, L"1 lg") == L"1 Liebe Gr\x00FC\x00DF" L"e");
+        learned.Add(L"LG");
+        german.SetLearnedWords(learned);
+        Check(L"shortcuts: \"lg\" kept 5 times (any casing) left as typed", space(german, L"1 lg") == L"1 lg");
+
+        german.SetLearnedWords(LearnedWords());
+        german.SetShortcuts(false, none);
+        english.SetShortcuts(false, none);
+    }
+
     void RunLearningChecks(SuggestionEngine &english, SuggestionEngine &german)
     {
         auto space = [](SuggestionEngine &engine, const std::wstring &typed)
@@ -1440,6 +1529,7 @@ int wmain(int argc, wchar_t **argv)
     TestBrake();
     RunWordListChecks(english, german);
     RunLearningChecks(english, german);
+    RunShortcutChecks(english, german, dictionaryDir);
 
     wprintf(L"%d passed, %d failed\n", g_passes, g_failures);
     return g_failures;

@@ -8,6 +8,7 @@ namespace
 {
     constexpr wchar_t kFolderName[] = L"PredictiveInput";
     constexpr wchar_t kFileName[] = L"learned_words.txt";
+    constexpr wchar_t kShortcutsFileName[] = L"shortcuts.txt";
     constexpr wchar_t kMutexName[] = L"Local\\PredictiveInputLearnedWords";
 
     // How long a writer waits for the other one. Appending is one short
@@ -78,8 +79,23 @@ namespace LearnedWordsFile
 
     std::string Read()
     {
+        return ReadFrom(Path());
+    }
+
+    std::wstring ShortcutsPath()
+    {
+        std::wstring folder = FolderPath();
+        return folder.empty() ? L"" : folder + L"\\" + kShortcutsFileName;
+    }
+
+    std::string ReadShortcuts()
+    {
+        return ReadFrom(ShortcutsPath());
+    }
+
+    std::string ReadFrom(const std::wstring &path)
+    {
         std::string content;
-        std::wstring path = Path();
         if (path.empty())
             return content;
         // FILE_SHARE_DELETE: the tray app can replace the file while it's open.
@@ -138,12 +154,21 @@ namespace LearnedWordsFile
 
     bool Write(const std::string &content)
     {
+        return WriteTo(Path(), content);
+    }
+
+    bool WriteShortcuts(const std::string &content)
+    {
+        return WriteTo(ShortcutsPath(), content);
+    }
+
+    bool WriteTo(const std::wstring &path, const std::string &content)
+    {
         if (EnsureFile().empty())
             return false;
         FileLock lock;
         if (!lock.Held())
             return false;
-        std::wstring path = Path();
         std::wstring temporary = path + L".new";
         HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file == INVALID_HANDLE_VALUE)
