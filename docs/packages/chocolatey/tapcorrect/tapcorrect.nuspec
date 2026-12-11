@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>tapcorrect</id>
+    <version>2026.12.11.1544</version>
+    <packageSourceUrl>https://github.com/tapcorrect/TapCorrect/tree/main/docs/packages/chocolatey/tapcorrect</packageSourceUrl>
+    <owners>arthurengelmann</owners>
+    <title>TapCorrect</title>
+    <authors>Arthur Engelmann</authors>
+    <projectUrl>https://tapcorrect.com/en/</projectUrl>
+    <iconUrl>https://tapcorrect.com/apple-touch-icon.png</iconUrl>
+    <copyright>Copyright (C) 2026 Arthur Engelmann</copyright>
+    <licenseUrl>https://github.com/tapcorrect/TapCorrect/blob/main/LICENSE</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/tapcorrect/TapCorrect</projectSourceUrl>
+    <docsUrl>https://tapcorrect.com/en/</docsUrl>
+    <bugTrackerUrl>https://github.com/tapcorrect/TapCorrect/issues</bugTrackerUrl>
+    <tags>tapcorrect autocorrect spelling typing keyboard productivity open-source gpl admin</tags>
+    <summary>Phone-style autocorrect for every Windows app.</summary>
+    <description><![CDATA[TapCorrect fixes typos as you type, the way a phone keyboard does: type a word, press Space, and a typo is corrected; Backspace right after brings your word back.
+
+It works in the text field of every app (browsers, Word, Outlook, chat apps, web editors) as a Text Services Framework text service, next to your keyboard layout. English and German, detected automatically. It learns your own words, and optional shortcuts (`brgds` becomes "Best regards", or your own) are written out on Space. Nothing you type leaves your PC.
+
+## Notes
+
+- Windows 10 or 11, 64-bit.
+- The installer is machine-wide and needs administrator rights (Chocolatey runs it elevated). It registers a text service, so a portable install is not possible.
+- The installer is not code-signed yet, so Windows SmartScreen may warn once when you run it by hand.
+- Free and open source (GPL-3.0).
+]]></description>
+    <releaseNotes>https://github.com/tapcorrect/PredictiveInput-Releases/releases/tag/v2026.12.11.1544</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
