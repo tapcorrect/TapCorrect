@@ -33,6 +33,11 @@ public:
     // 0.02 98.5%, 0.03 98.7%, 0.05 no better. SuggestionEngine weighs
     // completions against corrections with the same term.
     static constexpr float kFrequencyWeight = 0.03f;
+    // The same for a candidate one finger slip away (see Suggest): measured
+    // on the 2,000 most common words, a left-out letter is fixed 4 to 8
+    // points more often. A stronger weight, or this one for every candidate,
+    // also changed more words typed on purpose.
+    static constexpr float kSlipFrequencyWeight = 0.06f;
 
     // The physical keyboard typos are judged against (default US QWERTY).
     void SetKeyboardLayout(const KeyboardLayout &keyboard);

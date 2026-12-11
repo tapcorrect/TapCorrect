@@ -406,6 +406,21 @@ de | 1 arbeittest | 1 arbeitest
 de | 1 rettet | 1 rettet
 de | 1 redet | 1 redet
 de | 1 gewandten | 1 gewandten
+# One slip away from a far more common word: that word, not a rarer one
+# the same slip or a cheaper one reaches ("wisst", "Hafen", "Wesen").
+de | 1 eißt | 1 weißt
+de | 1 haten | 1 hatten
+de | 1 weden | 1 werden
+de | 1 ind | 1 und
+de | 1 falche | 1 falsche
+de | 1 ales | 1 alles
+de | 1 iner | 1 einer
+# Not for an extra letter: "odern" stays a slip of "modern".
+de | 1 odern | 1 modern
+# An adjective used as a noun ("das Gelernte") keeps its -es small:
+# "gelerntes Wissen". A real genitive still gets its capital.
+de | 1 gelerntes | 1 gelerntes
+de | 1 kantons | 1 Kantons
 en | 1 whatsapp | 1 WhatsApp
 # The product's own name, in both languages.
 de | 1 tapcorrect | 1 TapCorrect

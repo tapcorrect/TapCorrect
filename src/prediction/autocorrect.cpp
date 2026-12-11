@@ -363,8 +363,18 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
         // the whole word, so that a common word two cheap slips away kept
         // beating the word one letter away ("Abbld": "bald" over "Abbild",
         // "Momnte": "konnte" over "Momente").
+        // One slip of a finger (a neighbouring key, a swapped pair, a letter
+        // doubled or left out, also the first one) leaves the word itself
+        // open, and then how common the word is decides much more: "haten"
+        // is "hatten", not "Hafen", "falche" "falsche", not "flache", "eisst"
+        // "weisst", not the rare "wisst". Not for an extra letter (deleting
+        // one costs more for a reason: "Gibtr" isn't "gibt"), not for a key
+        // far from the right one (no slip: "fpt" isn't "fit"), not for two
+        // changes ("bewrtung" isn't "Bewegung").
+        bool oneSlip = edits == 1 && distance <= kFirstInsertCost + 0.001f &&
+            std::abs(distance - kSubstituteDefaultCost) > 0.001f;
         float score = candidateConfidence +
-            kFrequencyWeight * std::log10(static_cast<float>((std::max)(1, _dictionary.FrequencyAt(index)))) -
+            (oneSlip ? kSlipFrequencyWeight : kFrequencyWeight) * std::log10(static_cast<float>((std::max)(1, _dictionary.FrequencyAt(index)))) -
             kExtraEditCost * static_cast<float>(edits - 1);
         if (!haveBest || score > bestScore)
         {

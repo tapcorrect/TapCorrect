@@ -637,6 +637,12 @@ SuggestionEngine::WordForm SuggestionEngine::FormOf(const std::wstring &lowerWor
     if (lowerWord.size() >= 5 && lowerWord.back() == L's' && lowerWord[lowerWord.size() - 2] != L's' &&
         isNoun(lowerWord.substr(0, lowerWord.size() - 1), kGenitiveMinFrequency))
     {
+        // An adjective used as a noun ("das Gelernte") is in the list both
+        // ways; with its small forms on -e and -er next to it, -es is the
+        // adjective's ending ("gelerntes Wissen"), so it stays small.
+        std::wstring stem = lowerWord.substr(0, lowerWord.size() - 1);
+        if (stem.back() == L'e' && dictionary.IsValidCasing(stem) && dictionary.IsValidCasing(stem + L"r"))
+            return { stem.size(), false, true };
         return { lowerWord.size() - 1, true, false };
     }
     return {};
