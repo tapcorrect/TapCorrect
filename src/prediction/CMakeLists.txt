@@ -2,6 +2,10 @@ add_library(PredictiveInputPrediction STATIC
     candidate.h
     utf8.h
     utf8.cpp
+    char_classes.h
+    char_classes.cpp
+    char_classes_table.inc
+    file_path.h
     dictionary.h
     dictionary.cpp
     contraction_map.h
@@ -22,6 +26,15 @@ add_library(PredictiveInputPrediction STATIC
     autocorrect.cpp
     suggestion_engine.h
     suggestion_engine.cpp
+    languages.h
+    word_set.h
+    word_set.cpp
+    languages/language_rules.h
+    languages/language_rules.cpp
+    languages/german.h
+    languages/german.cpp
+    languages/spanish.h
+    languages/spanish.cpp
 )
 
 target_include_directories(PredictiveInputPrediction PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

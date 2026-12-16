@@ -48,7 +48,8 @@ target_include_directories(PredictiveInputTIP PRIVATE
 )
 
 target_link_libraries(PredictiveInputTIP PRIVATE
-    PredictiveInputPrediction
+    PredictiveInputBarGeometry
+    PredictiveInputTyping
     ole32
     oleaut32
     uuid

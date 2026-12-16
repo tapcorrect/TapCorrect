@@ -1,9 +1,10 @@
 #include "casing.h"
+#include "char_classes.h"
+#include "file_path.h"
 #include "text_shortcuts.h"
 #include "utf8.h"
 
 #include <algorithm>
-#include <cwctype>
 #include <fstream>
 #include <sstream>
 
@@ -53,7 +54,7 @@ std::wstring LowerShortcut(std::wstring_view typed)
 bool IsValidShortcutTyped(std::wstring_view typed)
 {
     return typed.size() >= 2 && typed.size() <= kMaxShortcutTypedLength &&
-        std::all_of(typed.begin(), typed.end(), [](wchar_t c) { return std::iswalpha(c) != 0; });
+        std::all_of(typed.begin(), typed.end(), [](wchar_t c) { return CharClasses::IsLetter(c); });
 }
 
 bool IsValidShortcutExpansion(std::wstring_view expansion)
@@ -66,7 +67,7 @@ bool IsValidShortcutExpansion(std::wstring_view expansion)
 std::vector<TextShortcut> LoadShortcutList(const std::wstring &path)
 {
     std::vector<TextShortcut> list;
-    std::ifstream file(path, std::ios::binary);
+    std::ifstream file(FilePath(path), std::ios::binary);
     if (!file.is_open())
         return list;
     std::stringstream content;

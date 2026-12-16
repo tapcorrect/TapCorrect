@@ -11,8 +11,7 @@
 #include <vector>
 
 #include "../ui/candidate_window.h"
-#include "../prediction/language_detector.h"
-#include "../prediction/suggestion_engine.h"
+#include "../typing/typing_session.h"
 
 // Tracks the focused document's text context and caret
 // position, shows a three-candidate bar anchored to it fed by a real
@@ -85,24 +84,6 @@ private:
     void AdviseThreadMgrSink();
     void UnadviseThreadMgrSink();
 
-    // Loads all dictionaries on first real use rather than in the
-    // constructor. TSF creates one TextService per activated thread, and
-    // as a speech-category service it's activated in every GUI thread of
-    // every process (Explorer included) whether or not the user ever types
-    // there - loading ~25k words up front each time would make every one of those
-    // activations slow and memory-hungry for nothing.
-    void EnsureDictionariesLoaded();
-    // The Spanish word lists, loaded the first time Spanish is ticked or
-    // selected (most users never write it: each app would carry them).
-    void EnsureSpanishLoaded();
-    SuggestionEngine &EngineFor(LanguageDetector::Language language);
-    // Every engine, loaded or not (settings apply to all three).
-    template <typename F> void ForEachEngine(F f)
-    {
-        f(_english);
-        f(_german);
-        f(_spanish);
-    }
     void SetFocusedContext(ITfContext *context);
     void LogCurrentTextContext(ITfContext *pic, TfEditCookie ec);
 
@@ -124,8 +105,9 @@ private:
     // and moves the caret past it. index 0 is always the literal typed
     // word itself; 1/2 are the middle/right slots (1 = Space).
     // Accepting index 1 when it's an autocorrect suggestion (not a real
-    // completion - see _middleIsAutocorrect) also records the replacement
-    // in _lastCorrection so an immediate Backspace can undo it.
+    // completion - see TypingSession::Bar::middleActive) also records the
+    // replacement as the last correction, so an immediate Backspace can
+    // undo it.
     // Both return whether the edit was actually carried out (or queued to
     // run right after the current keystroke) - OnKeyDown only eats the key
     // when it was, so a failed replacement never swallows a keystroke.
@@ -139,12 +121,8 @@ private:
     // keyboard layout in use. caret: the collapsed selection. wordRange
     // (the word's range, for replacing it) is the caller's to release;
     // nullptr when there's no word. False if the text couldn't be read.
-    struct WordAtCaret
+    struct WordAtCaret : TypingSession::WordAtCaret
     {
-        std::wstring before;          // up to kContextWindow characters
-        bool reachesDocumentStart = false;
-        Suggestions suggestions;
-        LanguageDetector::Language language = LanguageDetector::Language::English;
         ITfRange *wordRange = nullptr;
     };
     bool ReadWordAtCaret(TfEditCookie ec, ITfRange *caret, WordAtCaret &out);
@@ -157,13 +135,8 @@ private:
     // is replaced here and the app types trailing itself, so the key survives
     // an edit the app ignores. Returns whether the key must be eaten after
     // all: the host queued the edit, which then adds trailing too.
-    enum class KeyAction
-    {
-        Space,        // apply the middle if it's active
-        Punctuation,  // apply the middle if this mark does (AppliesOnPunctuation)
-        TakeRight,    // the right-word key: the right word, or nothing at all if there's none
-    };
-    // lettersTyped: letters typed in a row right before (_lettersInARow).
+    using KeyAction = TypingSession::KeyAction;
+    // lettersTyped: letters typed in a row right before (TypingSession::NoteKey).
     bool ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int lettersTyped);
     // Ctrl or Shift tapped on its own, when it's one of the bar's keys
     // (Shortcuts: Ctrl takes the right word by default): every key down goes
@@ -194,61 +167,11 @@ private:
     bool RevertLastCorrection();
     void ClearPendingCorrection();
 
-    // Learning words (see LearnedWords). Learn adds one to both engines and appends it to the shared
-    // file; ReloadLearnedWordsIfChanged picks up what other apps learned or
-    // the tray app removed - a shared-memory check per refresh, the file is only
-    // read after it changed. FollowKeptWord watches a word the user just got
-    // back with Backspace: Space then keeps it rather than correcting it
-    // again, and once it's finished (a space or punctuation after it) it's
-    // learned, if the correction was one worth learning from.
-    void Learn(const std::wstring &word, bool fromUse = false);
-    void LoadLearnedWords();
-    void ReloadLearnedWordsIfChanged();
-    void FollowKeptWord(std::wstring_view textBeforeCaret, Suggestions &suggestions);
-    // After FollowKeptWord: an undone word that was edited is finished
-    // (a space or mark typed) - the diagnostics file gets what it became.
-    void FollowUndoneWord(std::wstring_view textBeforeCaret, const Suggestions &suggestions);
-    // The undone word is left behind (caret moved away, focus lost, Esc):
-    // recorded as such, with no final word.
-    void DropUndoneWord(const wchar_t *how);
-    // Learning from use: a word no list knows, finished (a space or
-    // punctuation after it) without anything changing it, counted per app;
-    // the SuggestionEngine::kTimesTypedToLearn-th time it's learned. Counts
-    // stay in memory - unknown words the user types are never written
-    // anywhere until they're learned (and then listed in the tray).
-    void NoticeFinishedWord(std::wstring_view textBeforeCaret, const Suggestions &suggestions,
-        const SuggestionEngine &engine);
-    // Ctrl+Z right after a key taught a word takes it back - one keep less,
-    // in both engines and in the file (LearnedWords::TakeBackLine); the app
-    // undoes its own edit as usual, the key isn't eaten.
-    void Unlearn(const std::wstring &word);
-
-    // One line in the local diagnostics file (common/diagnostics.h), with
-    // the language of the last refresh; nothing while the switch is off.
-    // Events: correct, complete, casing (the middle applied: how, typed,
-    // result), right (the right word taken), keep (a click on the typed
-    // word), undo (Backspace after a correction), esc, learn, unlearn. how
-    // is free text (space, click, mark ,); every word is masked unless it's
-    // a plain word (Diagnostics::Masked) - never a password.
-    // detail is written as it is, after the words (a rule's name, never
-    // typed text).
-    void Note(const wchar_t *event, std::wstring_view how, std::initializer_list<std::wstring_view> words,
-        std::wstring_view detail = {}) const;
-
     // Esc on the popup, and text put in by pasting: the word at the caret
     // is left alone - no popup, Space and punctuation just go in,
     // nothing is learned or counted - until it changes (typing on, or
-    // finishing it). FollowDismissedWord says whether the word a refresh
-    // found is still that word.
+    // finishing it).
     void DismissCurrentWord();
-    bool FollowDismissedWord(const Suggestions &suggestions);
-    // Whether the word at the caret got more than one letter more than
-    // keys were typed for it since the last refresh - so it came some other
-    // way: pasted, the app's own autocomplete, undo. One letter of slack:
-    // a host can report a key late. Updates what the next call compares
-    // with.
-    bool ArrivedUntyped(const std::wstring &word);
-
     // Requests a read/write edit session, synchronously if the host allows
     // it, otherwise as soon as it can (see the implementation for why
     // Chromium-based hosts need the latter). Returns S_OK if it already
@@ -314,129 +237,27 @@ private:
     DWORD _textEditSinkCookie;
     DWORD _textLayoutSinkCookie;
 
-    // The word currently being typed (if any) and the exact TSF range it
-    // occupies, kept alive across edit sessions - TSF ranges are
-    // persistent position-trackers, valid to reuse in a later session's
-    // edit cookie, which is what AcceptCandidate does.
-    std::wstring _currentWord;
+    // The TSF range of the word the bar shows, kept across edit sessions -
+    // a click on the bar finds the word by its text first and falls back
+    // to this (AcceptCandidate). What the bar shows is _session's.
     ITfRange *_currentWordRange;
 
-    // What the middle/right slots currently show, refreshed alongside
-    // _currentWord - AcceptCandidate inserts whichever of these was picked,
-    // so the UI and the insertion never disagree about what they mean.
-    // _middleIsAutocorrect (despite the name - kept to avoid a larger
-    // rename) means "is the middle slot active": Space applies it and it's
-    // shown highlighted. True for autocorrect/capitalization always, and
-    // for a plain completion only when the typed word isn't already a
-    // complete word on its own (see RefreshSuggestions) - false otherwise,
-    // meaning the suggestion is passive/click-only. RefreshSuggestions
-    // decides all of this once per refresh, so nothing downstream needs to
-    // re-derive it.
-    std::wstring _middleSuggestion;
-    bool _middleIsAutocorrect = false;
-    std::wstring _rightSuggestion;
-
-    // English, German and Spanish are complete, parallel sets of
-    // dictionary/autocorrector/names data - never merged, never both
-    // active at once. Which one RefreshSuggestions uses each call is
-    // detected from the text before the caret (_detector), starting from
-    // LanguageState::Read(), the choice in PredictiveInputTray's
-    // tray-icon menu - not from the active TSF keyboard layout (deliberate,
-    // so a bilingual user doesn't have to switch OS keyboard layout just to
-    // switch which language they're typing; with detection, mostly not even
-    // the tray). Everything about what to
-    // suggest lives in SuggestionEngine (src/prediction), tested by tests/.
-    SuggestionEngine _english;
-    SuggestionEngine _german;
-    SuggestionEngine _spanish;
-    bool _spanishLoaded = false;
-    // Which of them the text before the caret is written in - the tray's
-    // language is only the starting point (see language_detector.h). Built
-    // on the engines' word lists, so declared after them.
-    LanguageDetector _detector{ _english.GetPredictor().GetDictionary(), _german.GetPredictor().GetDictionary() };
-    // What the detector goes by: the words finished by typing, and the ones
-    // a correction, completion or click put in their place. Pasted text and
-    // text already in a field never get here.
-    TypedWords _typedWords;
-    // Whether the word at the caret at the last refresh came by keys (not
-    // pasted, not dismissed) - NoticeFinishedWord adds it once it's done.
-    bool _lastWordTyped = false;
-    // The language the last refresh used.
-    LanguageDetector::Language _typingLanguage = LanguageDetector::Language::English;
     // The Windows keyboard layout the engines' adjacent-key typo costs
-    // were last built from (RefreshSuggestions follows changes).
+    // were last built from (ReadWordAtCaret follows changes).
     HKL _keyboardLayout = nullptr;
     // Whether the last refresh was in a prose field (see IsProseField in
-    // text_service.cpp) - only to log when that changes.
+    // text_service.cpp).
     bool _inProseField = true;
 
-    bool _dictionariesLoaded = false;
+    // Everything decided about typing - which word the bar shows, what
+    // each key does with it, learning words, the language - is the same on
+    // every system (src/typing); this class reads the text, draws the bar
+    // and edits. Host is what TypingSession asks of Windows: the tray's
+    // shared memory, the files, the diagnostics file.
+    struct Host;
+    std::unique_ptr<Host> _host;
+    TypingSession _session;
 
-    // The words the user taught, shared by both engines (see Learn), and
-    // the version of the file they were read from
-    // (LanguageState::LearnedWordsVersion).
-    LearnedWords _learnedWords;
-    long _learnedWordsVersion = -1;
-    // The user's shortcuts file (text_shortcuts.h), read with the learned
-    // words, and whether the tray has shortcuts on (checked per refresh, a
-    // shared-memory read).
-    UserShortcuts _userShortcuts;
-    bool _shortcutsOn = false;
-    // From the last refresh: whether keeping _currentWord as typed teaches
-    // it (Suggestions::learnIfKept).
-    bool _learnIfKept = false;
-    // From the last refresh: whether the middle is a completion
-    // (Suggestions::middleOnlyAddsLetters).
-    bool _middleOnlyAddsLetters = false;
-    // From the last refresh: Suggestions::why, for the diagnostics file.
-    const wchar_t *_middleWhy = L"";
-    // For NoticeFinishedWord: the word at the caret at the last refresh,
-    // whether finishing it as it is would count, and the counts so far.
-    std::wstring _lastWordAtCaret;
-    bool _lastWordCounts = false;
-    std::unordered_map<std::wstring, int> _timesTypedUnknown;
-    // The word an immediate Backspace just restored, until it's finished
-    // or edited (see FollowKeptWord).
-    struct
-    {
-        bool active = false;
-        std::wstring word;
-        bool learn = false;
-    } _keptWord;
-    // For the diagnostics file: the last undone correction, until what
-    // became of the word is known - kept as typed, edited into another
-    // word, or left behind (FollowUndoneWord, DropUndoneWord).
-    struct
-    {
-        bool active = false;
-        std::wstring typed;
-        std::wstring correction;
-        // The end of the text before the word's place (the first refresh
-        // after the undo): a word finished elsewhere leaves it behind.
-        bool placed = false;
-        std::wstring prefix;
-    } _undone;
-    static constexpr size_t kUndonePrefixChars = 24;
-    // The word the last key taught (Learn), for Ctrl+Z right after it; any
-    // other key clears it.
-    std::wstring _justLearned;
-    // The word Esc or a paste dismissed (DismissCurrentWord); empty if none.
-    std::wstring _dismissedWord;
-    // The last key was Ctrl+V or Shift+Insert: the word the text it puts in
-    // ends in was pasted, not typed, and is dismissed - until the next key.
-    bool _pasting = false;
-    // For ArrivedUntyped: the word at the caret at the last refresh,
-    // whether that's known (not right after the caret moved), and how many
-    // keys that type part of a word were pressed and haven't shown up in
-    // it yet.
-    std::wstring _typingBaseline;
-    bool _typingBaselineKnown = false;
-    int _wordKeysPending = 0;
-    // Letters typed in a row since the last key that ends a word, moves the
-    // caret or does anything else (0: not known). A word at the caret
-    // shorter than that when Space comes means the app's text is behind
-    // what was typed (MarkText): nothing is replaced then (ApplyKeyAtCaret).
-    int _lettersInARow = 0;
     // The last key typed something, and no click, focus change or Esc came
     // after it: only then may a layout refresh open the bar. (Not "text
     // changed": Chromium doesn't report typing that way reliably.) The mouse hook can run on another thread.
@@ -444,24 +265,6 @@ private:
     // A mouse button went down outside the bar, and no key has typed since:
     // whatever a host reports now, no bar.
     std::atomic<bool> _clickedSinceKey{ false };
-
-    // The most recent autocorrection, kept only long enough for an
-    // *immediate* Backspace to undo it - any other keystroke clears this
-    // (see ClearPendingCorrection). No range: what we wrote is found again
-    // by its text right before the caret when it's needed (RangeBeforeCaret
-    // - a range held across edits drifts in a browser). typedKey is the character the app typed after the word
-    // (0 if we wrote it), which goes when the word is replaced back.
-    struct
-    {
-        bool active = false;
-        std::wstring original;
-        // What's there now, the trailing space or mark included ("the ").
-        std::wstring replacement;
-        wchar_t typedKey = 0;
-        bool learnIfKept = false;
-        // What it was, for the diagnostics file's "undo" line (MiddleKind).
-        const wchar_t *event = L"";
-    } _lastCorrection;
 
     // During an edit for Space or a mark: the app types that key next, so
     // the word at the caret is finished, whatever a refresh would read.
@@ -481,8 +284,8 @@ private:
     bool OwnEditWindowOpen() const;
 
     // VK_SPACE/VK_BACK and the like eaten by OnKeyDown, remembered so the
-    // matching OnKeyUp/OnTestKeyUp gets eaten too - checking _currentWord
-    // or _lastCorrection there wouldn't work since OnKeyDown already
+    // matching OnKeyUp/OnTestKeyUp gets eaten too - checking the bar or
+    // the last correction there wouldn't work since OnKeyDown already
     // mutates both by the time KeyUp arrives.
     WPARAM _pendingEatenVk = 0;
 

@@ -132,7 +132,7 @@ namespace
     // Owns a COM reference for as long as an edit session's callback might
     // still run. A write session can complete asynchronously (see
     // RequestWriteSession), after the members it was built from - the
-    // focused context, _currentWordRange, _lastCorrection.range - have
+    // focused context, _currentWordRange - have
     // already been released or reassigned, so its callback has to hold its
     // own references instead of borrowing ours. The reference drops when
     // TSF releases the session, whether or not the callback ever ran.
@@ -277,6 +277,79 @@ namespace
     }
 }
 
+// What the typing logic asks of Windows: the tray's shared memory, the
+// files in the data folder, the diagnostics file.
+struct TextService::Host : TypingHost
+{
+    explicit Host(TextService &service) : _service(service) {}
+
+    LanguageChoice ReadLanguageChoice() override
+    {
+        LanguageChoice choice;
+        choice.chosen = LanguageState::Read();
+        choice.languages = LanguageState::ReadLanguages();
+        choice.autoDetect = LanguageState::IsAutoDetectOn();
+        return choice;
+    }
+    long LearnedWordsVersion() override { return LanguageState::LearnedWordsVersion(); }
+    bool ShortcutsOn() override { return LanguageState::IsShortcutsOn(); }
+
+    std::wstring DictionaryFolder() override { return GetModuleDirectory() + L"dictionaries\\"; }
+    std::string ReadLearnedWords() override { return LearnedWordsFile::Read(); }
+    std::string ReadShortcuts() override
+    {
+        // Not in an app with more rights than the user's (run as
+        // administrator, system integrity): any program running as the
+        // user can change that file, and its text would then be written
+        // into such an app. There only the shipped shortcuts apply.
+        return ProcessSecurity::MayWriteUserFiles() ? LearnedWordsFile::ReadShortcuts() : std::string();
+    }
+    // The files on another thread: their lock may wait (BackgroundWriter).
+    void SaveLearnedLines(std::string lines) override
+    {
+        BackgroundWriter::Queue([lines = std::move(lines)]()
+        {
+            if (!LearnedWordsFile::AppendLine(lines))
+                Logging::Debug(L"learned word not saved to the file");
+        });
+    }
+    void SaveTakeBack(std::wstring word) override
+    {
+        BackgroundWriter::Queue([word = std::move(word)]()
+        {
+            if (!LearnedWordsFile::TakeBack(word))
+                Logging::Debug(L"take-back not saved to the file");
+        });
+    }
+
+    // Every word is masked unless it's a plain word (Diagnostics::Masked) -
+    // never a password; detail is written as it is (a rule's name, never
+    // typed text).
+    void Record(const wchar_t *language, const wchar_t *event, std::wstring_view how,
+        std::span<const std::wstring_view> words, std::wstring_view detail) override
+    {
+        if (!Diagnostics::IsAvailableInThisBuild())
+            return;
+        std::vector<std::wstring> masked;
+        for (std::wstring_view word : words)
+            masked.push_back(Diagnostics::Masked(word));
+        std::vector<std::wstring_view> fields;
+        if (!how.empty())
+            fields.push_back(how);
+        for (const std::wstring &word : masked)
+            fields.push_back(word);
+        if (!detail.empty())
+            fields.push_back(detail);
+        Diagnostics::Record(language, event, std::span<const std::wstring_view>(fields));
+    }
+    void Debug([[maybe_unused]] const std::wstring &message) override { Logging::Debug(message); }
+    std::wstring Text(std::wstring_view text) override { return Logging::Text(text); }
+    // Once per app, about 0.1 s: not a slow key.
+    void LoadingWordLists() override { Brake::ExcuseCurrent(); }
+
+    TextService &_service;
+};
+
 TextService::TextService()
     : _refCount(1)
     , _threadMgr(nullptr)
@@ -290,351 +363,29 @@ TextService::TextService()
     , _windowPosHook(nullptr)
     , _hookedThreadId(0)
     , _currentWordRange(nullptr)
+    , _host(std::make_unique<Host>(*this))
+    , _session(*_host)
 {
     DllAddRef();
 
     _caretOverlay.SetClickHandler([this](int index)
     {
         // With no word behind it any more, a click at least closes the bar.
-        if (!AcceptCandidate(index) && _currentWord.empty())
+        if (!AcceptCandidate(index) && !_session.CurrentBar().Shown())
             _caretOverlay.Hide();
     });
 }
 
-void TextService::EnsureDictionariesLoaded()
-{
-    if (_dictionariesLoaded)
-        return;
-    _dictionariesLoaded = true;
-    // Once per app, about 0.1 s: not a slow key.
-    Brake::ExcuseCurrent();
-
-    std::wstring dictionaryDir = GetModuleDirectory() + L"dictionaries\\";
-    if (!_english.Load(dictionaryDir, L"en_US"))
-        Logging::Debug(L"Failed to load some en_US word lists from " + dictionaryDir);
-    if (!_german.Load(dictionaryDir, L"de_DE"))
-        Logging::Debug(L"Failed to load some de_DE word lists from " + dictionaryDir);
-    // German text borrows English words ("nice", "Meeting"): common ones
-    // are left alone there - not the other way round (see
-    // SuggestionEngine::SetOtherLanguage).
-    _german.SetOtherLanguage(&_english.GetPredictor().GetDictionary());
-    LoadLearnedWords();
-}
-
-void TextService::EnsureSpanishLoaded()
-{
-    if (_spanishLoaded)
-        return;
-    _spanishLoaded = true;
-    Brake::ExcuseCurrent();
-    std::wstring dictionaryDir = GetModuleDirectory() + L"dictionaries\\";
-    if (!_spanish.Load(dictionaryDir, L"es_ES"))
-        Logging::Debug(L"Failed to load some es_ES word lists from " + dictionaryDir);
-    // Spanish text borrows English words too ("email", "online").
-    _spanish.SetOtherLanguage(&_english.GetPredictor().GetDictionary());
-    _spanish.SetLearnedWords(_learnedWords);
-    _spanish.SetShortcuts(_shortcutsOn, _userShortcuts);
-    if (_keyboardLayout != nullptr)
-        _spanish.SetKeyboardLayout(ReadKeyboardLayout(_keyboardLayout));
-    _detector.SetDictionary(LanguageDetector::Language::Spanish, &_spanish.GetPredictor().GetDictionary());
-}
-
-SuggestionEngine &TextService::EngineFor(LanguageDetector::Language language)
-{
-    switch (language)
-    {
-    case LanguageDetector::Language::German: return _german;
-    case LanguageDetector::Language::Spanish: return _spanishLoaded ? _spanish : _english;
-    default: return _english;
-    }
-}
-
-void TextService::LoadLearnedWords()
-{
-    // Version first, then read: a change in between is then read again
-    // rather than missed.
-    _learnedWordsVersion = LanguageState::LearnedWordsVersion();
-    _learnedWords.Parse(LearnedWordsFile::Read());
-    ForEachEngine([&](SuggestionEngine &engine) { engine.SetLearnedWords(_learnedWords); });
-    // The shortcuts file sits in the same folder, so the same version
-    // covers it. Not in an app with more rights than the user's (run as
-    // administrator, system integrity): any program running as the user can
-    // change that file, and its text would then be written into such an
-    // app. There only the shipped shortcuts apply.
-    if (ProcessSecurity::MayWriteUserFiles())
-        _userShortcuts.Parse(LearnedWordsFile::ReadShortcuts());
-    else
-        _userShortcuts = UserShortcuts();
-    _shortcutsOn = LanguageState::IsShortcutsOn();
-    ForEachEngine([&](SuggestionEngine &engine) { engine.SetShortcuts(_shortcutsOn, _userShortcuts); });
-}
-
-void TextService::ReloadLearnedWordsIfChanged()
-{
-    // A shared-memory read; the file only after the tray saw it change
-    // (see learned_words_file.h for why not a change notification here).
-    if (LanguageState::LearnedWordsVersion() != _learnedWordsVersion)
-    {
-        LoadLearnedWords();
-        return;
-    }
-    bool shortcutsOn = LanguageState::IsShortcutsOn();
-    if (shortcutsOn != _shortcutsOn)
-    {
-        _shortcutsOn = shortcutsOn;
-        ForEachEngine([&](SuggestionEngine &engine) { engine.SetShortcuts(_shortcutsOn, _userShortcuts); });
-    }
-}
-
-void TextService::Learn(const std::wstring &word, bool fromUse)
-{
-    if (!LearnedWords::IsLearnable(word))
-        return;
-    // Kept once more - learned the third time (LearnedWords::kTimesToLearn).
-    // Typed often enough without changing it: learned right away. Quietly:
-    // the tray's "Learned words" menu lists them.
-    int times = fromUse ? std::max(1, LearnedWords::kTimesToLearn - _learnedWords.TimesKept(word)) : 1;
-    std::string lines;
-    for (int i = 0; i < times; ++i)
-    {
-        _learnedWords.Add(word);
-        lines += LearnedWords::Line(word);
-    }
-    ForEachEngine([&](SuggestionEngine &engine) { engine.SetLearnedWords(_learnedWords); });
-    _justLearned = word;
-    // The file on another thread: its lock may wait (BackgroundWriter). The
-    // word is learned here at once either way.
-    BackgroundWriter::Queue([lines = std::move(lines)]()
-    {
-        if (!LearnedWordsFile::AppendLine(lines))
-            Logging::Debug(L"learned word not saved to the file");
-    });
-    Logging::Debug(L"Kept [" + Logging::Text(word) + L"] " + std::to_wstring(_learnedWords.TimesKept(word)) + L" times");
-    Note(L"learn", (fromUse ? L"typed " : L"kept ") + std::to_wstring(_learnedWords.TimesKept(word)), { word });
-}
-
-void TextService::Unlearn(const std::wstring &word)
-{
-    _learnedWords.TakeBack(word);
-    ForEachEngine([&](SuggestionEngine &engine) { engine.SetLearnedWords(_learnedWords); });
-    BackgroundWriter::Queue([word]()
-    {
-        if (!LearnedWordsFile::TakeBack(word))
-            Logging::Debug(L"take-back not saved to the file");
-    });
-    Logging::Debug(L"Unlearned [" + Logging::Text(word) + L"]");
-    Note(L"unlearn", L"", { word });
-}
-
-void TextService::Note(const wchar_t *event, std::wstring_view how, std::initializer_list<std::wstring_view> words,
-    std::wstring_view detail) const
-{
-    if (!Diagnostics::IsAvailableInThisBuild())
-        return;
-    std::vector<std::wstring> masked;
-    for (std::wstring_view word : words)
-        masked.push_back(Diagnostics::Masked(word));
-    std::vector<std::wstring_view> fields;
-    if (!how.empty())
-        fields.push_back(how);
-    for (const std::wstring &word : masked)
-        fields.push_back(word);
-    if (!detail.empty())
-        fields.push_back(detail);
-    // However many words there are, all of them are recorded.
-    const wchar_t *language = _typingLanguage == LanguageDetector::Language::German ? L"de"
-        : _typingLanguage == LanguageDetector::Language::Spanish ? L"es" : L"en";
-    Diagnostics::Record(language, event, std::span<const std::wstring_view>(fields));
-}
-
-namespace
-{
-    // What the middle slot is, for the diagnostics file: a completion adds
-    // letters, a casing fix changes only the case, a correction the rest.
-    const wchar_t *MiddleKind(bool onlyAddsLetters, std::wstring_view typed, std::wstring_view chosen)
-    {
-        if (onlyAddsLetters)
-            return L"complete";
-        if (typed.size() != chosen.size())
-            return L"correct";
-        for (size_t i = 0; i < typed.size(); ++i)
-        {
-            if (std::towlower(typed[i]) != std::towlower(chosen[i]))
-                return L"correct";
-        }
-        return L"casing";
-    }
-}
-
 void TextService::DismissCurrentWord()
 {
-    _dismissedWord = _currentWord;
+    _session.DismissCurrentWord();
     _typing = false;
-    // Not learned either: a word Backspace restored isn't followed any
-    // more, and finishing it doesn't count as typing it (NoticeFinishedWord).
-    _keptWord = {};
-    DropUndoneWord(L"left");
-    _lastWordCounts = false;
     if (_currentWordRange != nullptr)
     {
         _currentWordRange->Release();
         _currentWordRange = nullptr;
     }
-    _currentWord.clear();
-    _middleSuggestion.clear();
-    _middleIsAutocorrect = false;
-    _rightSuggestion.clear();
     _caretOverlay.Hide();
-}
-
-bool TextService::ArrivedUntyped(const std::wstring &word)
-{
-    // A word Backspace restored (RevertLastCorrection) came back at once -
-    // but that's ours, and FollowKeptWord's.
-    bool restored = _keptWord.active && word == _keptWord.word;
-    int grown = static_cast<int>(word.size()) - static_cast<int>(_typingBaseline.size());
-    bool untyped = _typingBaselineKnown && !restored && grown > _wordKeysPending + 1;
-    _wordKeysPending = std::max(0, _wordKeysPending - std::max(0, grown));
-    _typingBaseline = word;
-    _typingBaselineKnown = true;
-    return untyped;
-}
-
-bool TextService::FollowDismissedWord(const Suggestions &suggestions)
-{
-    if (_dismissedWord.empty())
-        return false;
-    if (suggestions.word == _dismissedWord)
-        return true;
-    // Typed on, finished, or another word: back to normal.
-    _dismissedWord.clear();
-    return false;
-}
-
-void TextService::NoticeFinishedWord(std::wstring_view textBeforeCaret, const Suggestions &suggestions,
-    const SuggestionEngine &engine)
-{
-    std::wstring word = std::move(_lastWordAtCaret);
-    bool counts = _lastWordCounts;
-    bool typed = _lastWordTyped;
-    // A word typed and finished as it is - a space or mark right after it:
-    // the language detector's evidence from now on (_typedWords).
-    if (typed && !word.empty() && suggestions.word.empty() && textBeforeCaret.size() > word.size() &&
-        textBeforeCaret.substr(textBeforeCaret.size() - 1 - word.size(), word.size()) == word)
-    {
-        _typedWords.Add(word);
-    }
-    // For the next refresh: Space won't change this word, and no list
-    // knows it.
-    _lastWordAtCaret = suggestions.word;
-    _lastWordCounts = !suggestions.word.empty() && !suggestions.middleIsActive && engine.IsUnknownWord(suggestions.word);
-
-    // Finished: the word from the last refresh, exactly, with one space or
-    // punctuation character typed after it.
-    if (!counts || word.empty() || !suggestions.word.empty() || textBeforeCaret.size() <= word.size() ||
-        std::iswdigit(textBeforeCaret.back()) ||
-        textBeforeCaret.substr(textBeforeCaret.size() - 1 - word.size(), word.size()) != word)
-    {
-        return;
-    }
-    // Still unknown? FollowKeptWord may have just learned it, in this same
-    // refresh - then it isn't learned a second time.
-    if (!engine.IsUnknownWord(word))
-    {
-        _timesTypedUnknown.erase(word);
-        return;
-    }
-    // A safety net for a very long session: these are only ever a few.
-    if (_timesTypedUnknown.size() > 1000)
-        _timesTypedUnknown.clear();
-    if (++_timesTypedUnknown[word] >= SuggestionEngine::kTimesTypedToLearn)
-    {
-        _timesTypedUnknown.erase(word);
-        Learn(word, true);
-    }
-}
-
-void TextService::FollowKeptWord(std::wstring_view textBeforeCaret, Suggestions &suggestions)
-{
-    if (!_keptWord.active)
-        return;
-    const std::wstring &word = _keptWord.word;
-
-    // Still right after it: Space just adds a space (the correction stays
-    // on offer, not applied) - the user already said no to it once.
-    if (suggestions.word == word)
-    {
-        suggestions.middleIsActive = false;
-        suggestions.learnIfKept = false;
-        if (_undone.active && !_undone.placed && _undone.typed == word && textBeforeCaret.ends_with(word))
-        {
-            std::wstring_view prefix = textBeforeCaret.substr(0, textBeforeCaret.size() - word.size());
-            if (prefix.size() > kUndonePrefixChars)
-                prefix.remove_prefix(prefix.size() - kUndonePrefixChars);
-            _undone.prefix = std::wstring(prefix);
-            _undone.placed = true;
-        }
-        return;
-    }
-
-    // Finished: a space or punctuation typed right after the word, which
-    // is still exactly as it was restored.
-    bool finished = suggestions.word.empty() && textBeforeCaret.size() > word.size() &&
-        !std::iswdigit(textBeforeCaret.back()) &&
-        textBeforeCaret.substr(textBeforeCaret.size() - 1 - word.size(), word.size()) == word;
-    if (finished && _keptWord.learn)
-        Learn(word);
-    // Either way it's no longer followed: finished, or edited.
-    Logging::Debug(std::wstring(L"kept word [") + Logging::Text(word) + (finished ? L"] finished" : L"] edited: word=[") +
-        (finished ? L"" : Logging::Text(suggestions.word) + L"]"));
-    // Kept exactly as typed: the user meant it. Edited: FollowUndoneWord
-    // waits for the word it becomes. (Decided before the reset: word is
-    // a reference into _keptWord.)
-    bool keptAsTyped = finished && _undone.active && _undone.typed == word;
-    _keptWord = {};
-    if (keptAsTyped)
-    {
-        Note(L"undone", L"kept", { _undone.typed, _undone.correction });
-        _undone = {};
-    }
-}
-
-void TextService::FollowUndoneWord(std::wstring_view textBeforeCaret, const Suggestions &suggestions)
-{
-    // Still at the caret as restored: FollowKeptWord's. Still being typed:
-    // not finished yet.
-    if (!_undone.active || _keptWord.active || !suggestions.word.empty())
-        return;
-    // Finished: the word before the space or mark just typed - after any
-    // correction that key applied, so what's in the text now.
-    std::wstring_view before = textBeforeCaret;
-    if (!before.empty())
-        before.remove_suffix(1);
-    auto isWordChar = [](wchar_t c) { return std::iswalpha(c) || c == 0x0027 || c == 0x2019 || c == L'-'; };
-    size_t start = before.size();
-    while (start > 0 && isWordChar(before[start - 1]))
-        --start;
-    // No word there (deleted, not yet retyped; or a state in between): not
-    // finished yet.
-    if (start == before.size())
-        return;
-    // At the undone word's place - or somewhere else, which leaves it as
-    // it is (a few characters of earlier text, so the window doesn't
-    // matter, and an edit further back counts as leaving too).
-    bool samePlace = !_undone.placed || before.substr(0, start).ends_with(_undone.prefix);
-    if (samePlace)
-        Note(L"undone", L"edited", { _undone.typed, _undone.correction, before.substr(start) });
-    else
-        Note(L"undone", L"left", { _undone.typed, _undone.correction });
-    _undone = {};
-}
-
-void TextService::DropUndoneWord(const wchar_t *how)
-{
-    if (!_undone.active)
-        return;
-    Note(L"undone", how, { _undone.typed, _undone.correction });
-    _undone = {};
 }
 
 TextService::~TextService()
@@ -728,14 +479,7 @@ try
         _currentWordRange->Release();
         _currentWordRange = nullptr;
     }
-    _currentWord.clear();
-    _middleSuggestion.clear();
-    _middleIsAutocorrect = false;
-    _rightSuggestion.clear();
-    ClearPendingCorrection();
-    _keptWord = {};
-    DropUndoneWord(L"left");
-    _lastWordAtCaret.clear();
+    _session.Inactive();
 
     if (_threadMgr != nullptr)
     {
@@ -961,20 +705,8 @@ try
         _currentWordRange->Release();
         _currentWordRange = nullptr;
     }
-    _currentWord.clear();
-    _middleSuggestion.clear();
-    _middleIsAutocorrect = false;
-    _rightSuggestion.clear();
-    _keptWord = {};
-    DropUndoneWord(L"left");
-    _lastWordAtCaret.clear();
-    _justLearned.clear();
-    _dismissedWord.clear();
-    _pasting = false;
+    _session.FocusChanged();
     _typing = false;
-    _typingBaselineKnown = false;
-    _wordKeysPending = 0;
-    _lettersInARow = 0;
 
     SetFocusedContext(context);
 
@@ -1051,18 +783,14 @@ try
             _currentWordRange->Release();
             _currentWordRange = nullptr;
         }
-        _currentWord.clear();
-        _middleSuggestion.clear();
-        _rightSuggestion.clear();
+        _session.ClearBar();
         _caretOverlay.Hide();
-        // Moved away from a restored word: not followed any more (and not
-        // learned - only finishing it in place counts). Unless the caret is
-        // still right after that very word: a browser reports selection
-        // changes of its own after our stepwise edits (Edge),
-        // and a word just restored would be dropped on those, unlearned.
-        // While the browser replays our steps, it also selects each
-        // character it deletes: a selection that isn't a caret is part of
-        // that replay too.
+        // A browser reports selection changes of its own after our
+        // stepwise edits (Edge), and a word just restored would be dropped
+        // on those, unlearned (TypingSession::SelectionOnly). While the
+        // browser replays our steps, it also selects each character it
+        // deletes: a selection that isn't a caret is part of that replay
+        // too.
         std::wstring atCaret;
         bool collapsed = false;
         bool echo = false;
@@ -1092,14 +820,7 @@ try
         // An echo of our own steps (see _ownEditStates): nothing happened.
         if (echo)
             return S_OK;
-        if (!(_keptWord.active && !atCaret.empty() && atCaret == _keptWord.word))
-            _keptWord = {};
-        if (atCaret.empty() || atCaret != _lastWordAtCaret)
-        {
-            _lastWordAtCaret.clear();
-            // Whatever word the caret is at now wasn't typed just now.
-            _typingBaselineKnown = false;
-        }
+        _session.SelectionOnly(atCaret);
     }
 
     return S_OK;
@@ -1182,13 +903,7 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
             _currentWordRange->Release();
             _currentWordRange = nullptr;
         }
-        _currentWord.clear();
-        _middleSuggestion.clear();
-        _middleIsAutocorrect = false;
-        _rightSuggestion.clear();
-        _lastWordAtCaret.clear();
-        _lastWordCounts = false;
-        _typingBaselineKnown = false;
+        _session.KeyFollows();
         return;
     }
 
@@ -1213,20 +928,15 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
             _currentWordRange->Release();
             _currentWordRange = nullptr;
         }
-        _currentWord.clear();
-        _middleSuggestion.clear();
-        _middleIsAutocorrect = false;
-        _rightSuggestion.clear();
-        ClearPendingCorrection();
-        _keptWord = {};
-        DropUndoneWord(L"left");
-        _lastWordAtCaret.clear();
-        _typingBaselineKnown = false;
+        _session.Inactive();
         return;
     }
 
-    EnsureDictionariesLoaded();
-    ReloadLearnedWordsIfChanged();
+    // Word lists on first real use, not when the text service starts: as
+    // a speech-category service it's activated in every GUI thread of
+    // every process, whether or not anyone types there.
+    _session.EnsureDictionariesLoaded();
+    _session.ReloadLearnedWordsIfChanged();
 
     if (pic == nullptr)
     {
@@ -1310,46 +1020,14 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
             if (!echo)
                 _ownEditStates.clear();
         }
-        if (at.language != _typingLanguage)
-        {
-            _typingLanguage = at.language;
-            Logging::Debug(at.language == LanguageDetector::Language::German ? L"language: German"
-                : at.language == LanguageDetector::Language::Spanish ? L"language: Spanish" : L"language: English");
-            // Which word tipped it, and whether detection or the tray's
-            // choice did.
-            if (!at.suggestions.word.empty())
-                Note(L"lang", LanguageState::IsAutoDetectOn() ? L"detected" : L"chosen", { at.suggestions.word });
-        }
-        suggestions = at.suggestions;
-        // Not typed - pasted, or more letters at once than keys typed: left
-        // alone like a word Esc dismissed (suggestions apply only while
-        // single letters are typed).
-        bool untyped = ArrivedUntyped(suggestions.word);
-        if ((_pasting || untyped) && !suggestions.word.empty())
-            _dismissedWord = suggestions.word;
-        bool dismissed = FollowDismissedWord(suggestions);
-        if (dismissed)
-        {
-            _keptWord = {};
-            DropUndoneWord(L"left");
-        }
-        FollowKeptWord(at.before, suggestions);
-        FollowUndoneWord(at.before, suggestions);
-        NoticeFinishedWord(at.before, suggestions, EngineFor(at.language));
-        // Nor does finishing a pasted or dismissed word count as typing it.
-        if (dismissed || _pasting)
-            _lastWordCounts = false;
-        _lastWordTyped = !dismissed && !_pasting;
-        // No popup, nothing for Space or punctuation to do.
-        if (dismissed)
-            suggestions = Suggestions{};
+        suggestions = _session.Refresh(at);
         wordRange = at.wordRange; // released below unless kept
         at.wordRange = nullptr;
     }
     else
     {
         // A selection, or unreadable: typing starts over from the next word.
-        _typingBaselineKnown = false;
+        _session.SelectionUnreadable();
     }
 
     if (_currentWordRange != nullptr)
@@ -1360,17 +1038,12 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
 
     if (!suggestions.word.empty() && havePosition)
     {
-        _currentWord = suggestions.word;
+        _session.ShowBar(suggestions);
+        const TypingSession::Bar &bar = _session.CurrentBar();
         _currentWordRange = wordRange; // ownership transferred here
         wordRange = nullptr;
-        _middleSuggestion = suggestions.middle;
-        _middleIsAutocorrect = suggestions.middleIsActive;
-        _rightSuggestion = suggestions.right;
-        _learnIfKept = suggestions.learnIfKept;
-        _middleOnlyAddsLetters = suggestions.middleOnlyAddsLetters;
-        _middleWhy = suggestions.why;
 
-        // Suggestion state (_middleSuggestion/_middleIsAutocorrect/etc.) is
+        // The bar's state (TypingSession::Bar) is
         // always computed and kept live regardless of this setting -
         // Space and Backspace still work exactly as if the bar were
         // visible. Only the actual drawing is conditional: some users want
@@ -1381,7 +1054,7 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
             LanguageState::Highlight highlight = LanguageState::ReadHighlight();
             HighlightColors::Colors colors = HighlightColors::Resolve(highlight.color, highlight.strong);
             _caretOverlay.SetActiveColors(colors.fill, colors.text);
-            _caretOverlay.SetCandidates(L"\"" + _currentWord + L"\"", _middleSuggestion, _rightSuggestion, _middleIsAutocorrect);
+            _caretOverlay.SetCandidates(L"\"" + bar.word + L"\"", bar.middle, bar.right, bar.middleActive);
             _caretOverlay.ShowAt(rect);
         }
         else
@@ -1391,10 +1064,7 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
     }
     else
     {
-        _currentWord.clear();
-        _middleSuggestion.clear();
-        _middleIsAutocorrect = false;
-        _rightSuggestion.clear();
+        _session.ClearBar();
         _caretOverlay.Hide();
     }
 
@@ -1414,12 +1084,11 @@ bool TextService::ReadWordAtCaret(TfEditCookie ec, ITfRange *caret, WordAtCaret 
     LONG shifted = 0;
     beforeRange->ShiftStart(ec, -kContextWindow, &shifted, nullptr);
     // Moved less than asked: the buffer reaches the document start.
-    out.reachesDocumentStart = shifted > -kContextWindow;
+    bool reachesStart = shifted > -kContextWindow;
 
     wchar_t beforeBuf[kContextWindow + 1] = {};
     ULONG beforeLen = 0;
     beforeRange->GetText(ec, 0, beforeBuf, kContextWindow, &beforeLen);
-    out.before.assign(beforeBuf, beforeLen);
 
     // Typos are judged against the keyboard actually in use (it can change
     // while the app runs, e.g. via Win+Space); cheap to check, only re-read
@@ -1428,27 +1097,10 @@ bool TextService::ReadWordAtCaret(TfEditCookie ec, ITfRange *caret, WordAtCaret 
     if (keyboardLayout != _keyboardLayout)
     {
         _keyboardLayout = keyboardLayout;
-        KeyboardLayout keys = ReadKeyboardLayout(keyboardLayout);
-        ForEachEngine([&](SuggestionEngine &engine) { engine.SetKeyboardLayout(keys); });
+        _session.SetKeyboardLayout(ReadKeyboardLayout(keyboardLayout));
     }
 
-    // The language: detected from the text before the caret, the tray's
-    // choice as the starting point (language_detector.h).
-    // The two enums count the languages the same way.
-    LanguageDetector::Language tray = static_cast<LanguageDetector::Language>(LanguageState::Read());
-    unsigned languages = LanguageState::ReadLanguages() | LanguageState::Bit(LanguageState::Read());
-    if ((languages & LanguageState::Bit(LanguageState::Language::Spanish)) != 0)
-        EnsureSpanishLoaded();
-    // Only what was typed counts (_typedWords): right after Ctrl+V the
-    // pasted text is all there is before the caret, and it would decide
-    // the language ("und" became "understand" after pasted English). The word at the
-    // caret counts unless it was pasted or dismissed.
-    bool wordAtCaretTyped = !_pasting && (_dismissedWord.empty() || !out.before.ends_with(_dismissedWord));
-    // With detection off in the tray, always the selected language.
-    out.language = LanguageState::IsAutoDetectOn()
-        ? _detector.Detect(out.before, tray, &_typedWords, wordAtCaretTyped, languages)
-        : tray;
-    out.suggestions = EngineFor(out.language).Suggest(out.before, out.reachesDocumentStart);
+    static_cast<TypingSession::WordAtCaret &>(out) = _session.Read(std::wstring(beforeBuf, beforeLen), reachesStart);
 
     if (out.suggestions.word.empty())
     {
@@ -1700,46 +1352,12 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
             if (collapsed)
                 self->ReadWordAtCaret(ec, sel.range, at);
 
-            Suggestions &s = at.suggestions;
-            // A word Backspace just restored stays as typed (FollowKeptWord),
-            // and so does one Esc or a paste dismissed.
-            bool leftAlone = !s.word.empty() &&
-                ((self->_keptWord.active && s.word == self->_keptWord.word) || s.word == self->_dismissedWord);
-            if (leftAlone)
-            {
-                Logging::Debug(L"key: left alone [" + Logging::Text(s.word) + L"]");
-                s.middleIsActive = false;
-                s.learnIfKept = false;
-            }
-            // Fewer letters at the caret than were just typed in a row: the
-            // app's text is behind (MarkText reported "h" when "haus" + Space
-            // had been typed). An edit planned on that text lands in the wrong
-            // place once the app catches up ("H aus", "Geburts,t") - so the
-            // word is left as it is.
-            bool behind = lettersTyped > 0 && !s.word.empty() && s.word.size() < static_cast<size_t>(lettersTyped);
-            if (behind)
-            {
-                Logging::Debug(L"key: text behind the keys (word [" + Logging::Text(s.word) + L"], " +
-                    std::to_wstring(lettersTyped) + L" letters typed) - left alone");
-                // How often this happens in daily use, and in which apps.
-                self->Note(L"behind", std::to_wstring(lettersTyped - static_cast<int>(s.word.size())), { s.word });
-            }
-            const std::wstring &chosen = action == KeyAction::TakeRight ? s.right : s.middle;
-            bool apply = !behind && at.wordRange != nullptr && !chosen.empty() && chosen != s.word &&
-                (action == KeyAction::TakeRight || (action == KeyAction::Space ? s.middleIsActive :
-                 SuggestionEngine::AppliesOnPunctuation(s, trailing)));
+            // What the key does: decided from the text as it is now.
+            TypingSession::KeyPlan plan = self->_session.PlanKey(action, trailing, lettersTyped, at);
+            bool apply = plan.apply && at.wordRange != nullptr;
             // Space or a mark in a session that ran at once: the app types
             // the key's character after our edit, whatever became of it.
             bool keyPasses = action != KeyAction::TakeRight && !*queued;
-            // Space with a gray middle: the word stays, and why it wasn't
-            // blue - what to look at when a wanted word wasn't taken.
-            if (!apply && action == KeyAction::Space && !behind && !s.middle.empty() && s.middle != s.word)
-            {
-                std::wstring why = leftAlone ? L"left alone" : s.why;
-                if (!leftAlone && s.whyNeeded > 0)
-                    why += L" " + std::to_wstring(s.whyFrequency) + L"<" + std::to_wstring(s.whyNeeded);
-                self->Note(L"passive", why, { s.word, s.middle, s.right });
-            }
             if (!apply)
             {
                 // A tap of Ctrl types nothing of its own, and a key the app
@@ -1765,19 +1383,13 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
                 keyPasses = false;
                 *ateKey = true;
             }
-            std::wstring word = s.word;
-            std::wstring text = chosen;
+            std::wstring text = plan.chosen;
             if (!keyPasses)
                 text += trailing;
-            bool learnIfKept = action != KeyAction::TakeRight && s.learnIfKept;
-            // For the diagnostics file.
-            const wchar_t *event = action == KeyAction::TakeRight ? L"right" : MiddleKind(s.middleOnlyAddsLetters, word, chosen);
-            const wchar_t *why = action == KeyAction::TakeRight ? L"" : s.why;
-            std::wstring how = action == KeyAction::TakeRight ? L"ctrl" : action == KeyAction::Space ? L"space" : L"mark " + std::wstring(1, trailing);
             steps->range = HoldRef(at.wordRange);
             steps->text = text;
             steps->keyFollows = keyPasses;
-            steps->done = [self, word, chosen, trailing, keyPasses, learnIfKept, event, why, how](TfEditCookie ec, StepwiseReplace &st, bool ok)
+            steps->done = [self, plan, trailing, keyPasses](TfEditCookie ec, StepwiseReplace &st, bool ok)
             {
                 if (!ok)
                 {
@@ -1796,16 +1408,9 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
                     return;
                 }
                 PlaceCaretAfter(ec, st.pic.get(), st.range.get());
-                // The undo record (an immediate Backspace reverts it).
-                self->_lastCorrection.active = true;
-                self->_lastCorrection.original = word;
-                self->_lastCorrection.replacement = chosen + trailing;
-                self->_lastCorrection.typedKey = keyPasses ? trailing : 0;
-                self->_lastCorrection.learnIfKept = learnIfKept;
-                self->_lastCorrection.event = event;
-                Logging::Debug(L"Autocorrect: [" + Logging::Text(word) + L"] -> [" + Logging::Text(chosen + trailing) + L"]");
-                self->Note(event, how, { word, chosen }, why);
-                self->_typedWords.Add(chosen);
+                // The undo record (an immediate Backspace reverts it), and
+                // what the word became.
+                self->_session.KeyApplied(plan, trailing, keyPasses);
             };
             steps->Step(ec);
             self->NoteOwnEdit(ec, *steps);
@@ -1834,8 +1439,9 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
 
 bool TextService::PunctuationAfterCorrection(wchar_t mark, bool &eatKey)
 {
-    const std::wstring &replacement = _lastCorrection.replacement;
-    if (!_lastCorrection.active || _focusedContext == nullptr || replacement.empty() || replacement.back() != L' ')
+    const TypingSession::Correction &correction = _session.LastCorrection();
+    const std::wstring &replacement = correction.replacement;
+    if (!correction.active || _focusedContext == nullptr || replacement.empty() || replacement.back() != L' ')
         return false;
     // "the " becomes "the,": the space Space added goes, the mark takes its
     // place. Still one correction - Backspace right after gives back the
@@ -1843,7 +1449,7 @@ bool TextService::PunctuationAfterCorrection(wchar_t mark, bool &eatKey)
     auto self = HoldRef(this);
     std::wstring written = replacement;
     std::wstring text = replacement.substr(0, replacement.size() - 1) + mark;
-    wchar_t typedSpace = _lastCorrection.typedKey;
+    wchar_t typedSpace = correction.typedKey;
     auto steps = std::make_shared<StepwiseReplace>();
     steps->pic = HoldRef(_focusedContext);
     // What we wrote and the space the app typed, found by their text. If
@@ -1877,8 +1483,7 @@ bool TextService::PunctuationAfterCorrection(wchar_t mark, bool &eatKey)
             return;
         }
         PlaceCaretAfter(ec, st.pic.get(), st.range.get());
-        self->_lastCorrection.replacement = text;
-        self->_lastCorrection.typedKey = st.keyFollows ? mark : 0;
+        self->_session.PunctuationAfterCorrectionDone(text, st.keyFollows ? mark : 0);
     };
     _keyFollows = true;
     bool queued = RunSteps(steps);
@@ -1917,53 +1522,17 @@ wchar_t TextService::CorrectingPunctuationFor(WPARAM vk)
 
 bool TextService::PunctuationApplies(WPARAM vk) const
 {
-    Suggestions current;
-    current.middleIsActive = _middleIsAutocorrect;
-    current.middleOnlyAddsLetters = _middleOnlyAddsLetters;
-    return !_currentWord.empty() && SuggestionEngine::AppliesOnPunctuation(current, CorrectingPunctuationFor(vk));
+    return _session.PunctuationApplies(CorrectingPunctuationFor(vk));
 }
 
 bool TextService::AcceptCandidate(int index, wchar_t trailing)
 {
-    if (index < 0 || index > 2)
+    if (_focusedContext == nullptr || _currentWordRange == nullptr)
         return false;
-    if (_focusedContext == nullptr || _currentWordRange == nullptr || _currentWord.empty())
+    TypingSession::AcceptPlan plan = _session.PlanAccept(index, trailing);
+    if (!plan.ok)
         return false;
-
-    std::wstring replacement;
-    switch (index)
-    {
-    case 0: replacement = _currentWord; break;        // keep what I typed, as-is
-    case 1: replacement = _middleSuggestion; break;    // Space: completion or autocorrect
-    case 2: replacement = _rightSuggestion; break;     // a click (Ctrl tapped: ApplyKeyAtCaret)
-    }
-    if (replacement.empty())
-        return false; // no completion in that slot to accept
-
-    // Accepting an autocorrect-sourced middle suggestion needs an undo
-    // record (immediate Backspace reverts it); accepting a real completion
-    // or the literal typed word doesn't get that treatment.
-    bool isCorrection = (index == 1 && _middleIsAutocorrect);
-    std::wstring original = _currentWord;
-    bool learnIfKept = _middleIsAutocorrect && _learnIfKept;
-    // A click on the typed word, "keep what I typed", teaches it (the second
-    // time: see Learn) when Space would have changed it, as undoing the
-    // correction does, or when no list knows it. Not a word Backspace
-    // restored - finishing that teaches it already.
-    const SuggestionEngine &engine = EngineFor(_typingLanguage);
-    bool restored = _keptWord.active && _keptWord.word == original;
-    bool learnNow = index == 0 && !restored && (learnIfKept || engine.IsUnknownWord(original));
-    // For the diagnostics file: a click on the typed word keeps it against
-    // whatever the middle offered.
-    const wchar_t *event = index == 0 ? L"keep" : index == 2 ? L"right" :
-        MiddleKind(_middleOnlyAddsLetters, original, _middleSuggestion);
-    std::wstring offered = index == 0 ? _middleSuggestion : replacement;
-    std::wstring how = index == 0 && _middleIsAutocorrect ? L"click active" : L"click";
-    const wchar_t *why = index == 2 ? L"" : _middleWhy;
-    // The undo record covers the trailing character too: Backspace right
-    // after "the," gives back "teh", as after "the " - it undoes what the
-    // last key did.
-    replacement += trailing;
+    std::wstring original = plan.original;
 
     // The steps own their own references (see HoldRef): if the host defers
     // a session, the nested OnEndEdit of an *earlier* edit may already have
@@ -1972,7 +1541,7 @@ bool TextService::AcceptCandidate(int index, wchar_t trailing)
     auto stored = HoldRef(_currentWordRange);
     auto steps = std::make_shared<StepwiseReplace>();
     steps->pic = HoldRef(_focusedContext);
-    steps->text = replacement;
+    steps->text = plan.replacement;
     // The word by its text right before the caret, as a key would find it
     // (the range from the last refresh may have drifted); that range if
     // the text isn't there.
@@ -1981,36 +1550,22 @@ bool TextService::AcceptCandidate(int index, wchar_t trailing)
         ITfRange *range = RangeBeforeCaret(ec, st.pic.get(), original);
         st.range = range != nullptr ? TakeRef(range) : stored;
     };
-    steps->done = [self, replacement, original, isCorrection, learnIfKept, event, why, offered, how](TfEditCookie ec, StepwiseReplace &st, bool ok)
+    steps->done = [self, plan](TfEditCookie ec, StepwiseReplace &st, bool ok)
     {
         if (!ok)
             return;
         PlaceCaretAfter(ec, st.pic.get(), st.range.get());
-        if (isCorrection)
-        {
-            self->_lastCorrection.active = true;
-            self->_lastCorrection.original = original;
-            self->_lastCorrection.replacement = replacement;
-            self->_lastCorrection.typedKey = 0;
-            self->_lastCorrection.learnIfKept = learnIfKept;
-            self->_lastCorrection.event = event;
-        }
-        self->Note(event, how, { original, offered }, why);
-        self->_typedWords.Add(replacement);
+        self->_session.Accepted(plan);
     };
-
-    Logging::Debug((isCorrection ? L"Autocorrect: [" : L"AcceptCandidate: [") + Logging::Text(original) +
-        L"] -> [" + Logging::Text(replacement) + L"]");
 
     bool queued = RunSteps(steps);
     bool ok = steps->Succeeded(queued);
-    if (ok && learnNow)
-        Learn(original);
+    _session.AcceptFinished(plan, ok);
 
     // No manual cleanup here: when a session runs synchronously, the edits
     // above commit before RequestEditSession returns, which fires our own
     // OnEndEdit re-entrantly (still inside this call). That nested call
-    // already re-derives _currentWord/_currentWordRange/the overlay for the
+    // already re-derives the bar, _currentWordRange and the overlay for the
     // caret's new position via RefreshSuggestions. Repeating that cleanup
     // here would crash: _currentWordRange is already null, released by the
     // nested call. When it runs asynchronously, the same OnEndEdit simply
@@ -2020,13 +1575,12 @@ bool TextService::AcceptCandidate(int index, wchar_t trailing)
 
 bool TextService::RevertLastCorrection()
 {
-    if (!_lastCorrection.active || _focusedContext == nullptr)
+    const TypingSession::Correction &correction = _session.LastCorrection();
+    if (!correction.active || _focusedContext == nullptr)
         return false;
 
-    std::wstring original = _lastCorrection.original;
-    std::wstring written = _lastCorrection.replacement;
-    // What is taken back, for the diagnostics file.
-    const wchar_t *kind = _lastCorrection.event;
+    std::wstring original = correction.original;
+    std::wstring written = correction.replacement;
     auto steps = std::make_shared<StepwiseReplace>();
     steps->pic = HoldRef(_focusedContext);
     steps->text = original;
@@ -2047,34 +1601,14 @@ bool TextService::RevertLastCorrection()
             PlaceCaretAfter(ec, st.pic.get(), st.range.get());
     };
 
-    Logging::Debug(L"Autocorrect reverted -> [" + Logging::Text(original) + L"]");
-
-    // Set before the steps run: when they run synchronously, the refresh
-    // they trigger already needs to know (see FollowKeptWord, which also
-    // places _undone then).
-    _keptWord.active = true;
-    _keptWord.word = original;
-    _keptWord.learn = _lastCorrection.learnIfKept;
-    // Without the space or mark after the word.
-    std::wstring_view result(written);
-    if (!result.empty() && !std::iswalpha(result.back()))
-        result.remove_suffix(1);
-    _undone = {};
-    _undone.active = true;
-    _undone.typed = original;
-    _undone.correction = std::wstring(result);
-
+    // Before the steps run: when they run synchronously, the refresh they
+    // trigger already needs to know (see TypingSession::BeginRevert).
+    _session.BeginRevert();
     bool queued = RunSteps(steps);
     bool ok = steps->Succeeded(queued);
-    if (!ok)
-    {
-        _keptWord = {};
-        _undone = {};
-    }
-    else
-        Note(L"undo", kind, { original, result });
+    _session.EndRevert(ok);
 
-    // Ownership cleanup (_lastCorrection.active) is the caller's job
+    // Clearing the correction is the caller's job
     // (OnKeyDown calls ClearPendingCorrection() right after this) - this
     // method's only job is performing the revert itself.
     return ok;
@@ -2112,11 +1646,7 @@ HRESULT TextService::RequestWriteSession(ITfContext *pic, ITfEditSession *sessio
 
 void TextService::ClearPendingCorrection()
 {
-    _lastCorrection.active = false;
-    _lastCorrection.original.clear();
-    _lastCorrection.replacement.clear();
-    _lastCorrection.typedKey = 0;
-    _lastCorrection.learnIfKept = false;
+    _session.ClearPendingCorrection();
 }
 
 STDMETHODIMP TextService::OnSetFocus(BOOL fForeground)
@@ -2171,7 +1701,7 @@ try
 
     if (wParam == VK_BACK)
     {
-        *pfEaten = _lastCorrection.active ? TRUE : FALSE;
+        *pfEaten = _session.LastCorrection().active ? TRUE : FALSE;
         return S_OK;
     }
 
@@ -2187,7 +1717,7 @@ try
     }
     if (IsKeyNow(keys.takeRight, wParam))
     {
-        *pfEaten = _caretOverlay.IsVisible() && !_rightSuggestion.empty() ? TRUE : FALSE;
+        *pfEaten = _caretOverlay.IsVisible() && !_session.CurrentBar().right.empty() ? TRUE : FALSE;
         return S_OK;
     }
 
@@ -2204,9 +1734,7 @@ catch (...)
 
 bool TextService::SpaceBeforePunctuation(WPARAM vk) const
 {
-    return _lastCorrection.active && !_lastCorrection.replacement.empty() &&
-        _lastCorrection.replacement.back() == L' ' &&
-        SuggestionEngine::ReplacesSpaceAfterCorrection(CorrectingPunctuationFor(vk));
+    return _session.SpaceBeforePunctuation(CorrectingPunctuationFor(vk));
 }
 
 STDMETHODIMP TextService::OnKeyDown(ITfContext *pic, WPARAM wParam, LPARAM lParam, BOOL *pfEaten)
@@ -2244,37 +1772,26 @@ try
     bool shift = GetKeyState(VK_SHIFT) < 0;
     bool alt = GetKeyState(VK_MENU) < 0;
 
-    // Ctrl+Z right after a key taught a word: the app undoes its edit, and
-    // the word is taken back too.
-    if (wParam == 'Z' && ctrl && !shift && !alt && !_justLearned.empty())
-        Unlearn(_justLearned);
-    _justLearned.clear();
-    // Ctrl+V (Ctrl+Shift+V: as plain text) or Shift+Insert: what comes in
-    // wasn't typed (see RefreshSuggestions).
-    _pasting = (wParam == 'V' && ctrl && !alt) || (wParam == VK_INSERT && shift && !ctrl && !alt);
-    // Keys that type part of a word, for ArrivedUntyped; a space, a mark,
-    // Enter or Backspace end the word they'd show up in.
-    int kind = CharacterKind(wParam, ctrl, alt);
+    // What the key is, for the typing logic: Ctrl+Z right after a key
+    // taught a word takes it back; Ctrl+V (Ctrl+Shift+V: as plain text) or
+    // Shift+Insert puts in text that wasn't typed; keys that type part of a
+    // word, and letters in a row (TypingSession::NoteKey).
+    TypingSession::Key key;
+    key.undo = wParam == 'Z' && ctrl && !shift && !alt;
+    key.paste = (wParam == 'V' && ctrl && !alt) || (wParam == VK_INSERT && shift && !ctrl && !alt);
+    key.kind = CharacterKind(wParam, ctrl, alt);
     // And whether a layout refresh may open the bar: a key that types says so,
     // one that doesn't (arrows, Home, shortcuts) ends it, like a click.
-    _typing = kind != 0;
-    if (kind != 0)
+    _typing = key.kind != 0;
+    if (key.kind != 0)
         _clickedSinceKey = false;
-    if (kind > 0)
-        ++_wordKeysPending;
-    else if (kind < 0)
-        _wordKeysPending = 0;
-    // Letters in a row, as typed before this key (for Space and the marks).
     // Only what a word at the caret is made of (FindWordStart: letters and
-    // digits); anything else starts again from 0, and so does a key whose
-    // character isn't certain (Shift on a digit, AltGr) - too few only
-    // means no check. A dead key types nothing yet (^ then e is one
-    // letter): it changes nothing.
-    int lettersBefore = _lettersInARow;
+    // digits) is a letter here; a key whose character isn't certain (Shift
+    // on a digit, AltGr) isn't - too few only means no check.
     UINT mapped = wParam == VK_PACKET ? 0 : MapVirtualKeyExW(static_cast<UINT>(wParam), MAPVK_VK_TO_CHAR, GetKeyboardLayout(0));
-    bool deadKey = (mapped & 0x80000000) != 0;
+    key.deadKey = (mapped & 0x80000000) != 0;
     wchar_t typedChar = static_cast<wchar_t>(mapped & 0xFFFF);
-    bool letter = !ctrl && !alt && IsCharAlphaNumericW(typedChar) && !(shift && std::iswdigit(typedChar));
+    key.letter = !ctrl && !alt && IsCharAlphaNumericW(typedChar) && !(shift && std::iswdigit(typedChar));
     // A character sent as text (VK_PACKET: remote tools like RustDesk,
     // on-screen keyboards) has no key to look at, but its scan code byte is
     // the character's low byte - exact for everything up to U+00FF, letters
@@ -2283,16 +1800,14 @@ try
     if (wParam == VK_PACKET)
     {
         wchar_t lowByte = static_cast<wchar_t>((lParam >> 16) & 0xFF);
-        letter = !ctrl && !alt && IsCharAlphaNumericW(lowByte);
+        key.letter = !ctrl && !alt && IsCharAlphaNumericW(lowByte);
     }
-    if (letter)
-        ++_lettersInARow;
-    else if (!deadKey)
-        _lettersInARow = 0;
+    int lettersBefore = _session.NoteKey(key);
+    const TypingSession::Bar &bar = _session.CurrentBar();
 
     // The keep key (Esc): the popup goes, and the word stays as typed.
     LanguageState::BarKeys keys = LanguageState::ReadBarKeys();
-    if (IsKeyNow(keys.keep, wParam) && (!_currentWord.empty() || _caretOverlay.IsVisible()))
+    if (IsKeyNow(keys.keep, wParam) && (bar.Shown() || _caretOverlay.IsVisible()))
     {
         if (KeepTypedWord())
         {
@@ -2304,7 +1819,7 @@ try
 
     // The right-word key, when it isn't a tap (Tab, F2, Ctrl+Enter): the
     // right word, while the bar shows one.
-    if (IsKeyNow(keys.takeRight, wParam) && _caretOverlay.IsVisible() && !_rightSuggestion.empty())
+    if (IsKeyNow(keys.takeRight, wParam) && _caretOverlay.IsVisible() && !bar.right.empty())
     {
         if (ApplyKeyAtCaret(KeyAction::TakeRight, L' ', lettersBefore))
         {
@@ -2317,7 +1832,7 @@ try
     // Only eat a key whose edit actually ran (or is queued to run right
     // after this keystroke) - if the host refuses the edit, the key passes
     // through as normal typing instead of silently vanishing.
-    if (wParam == VK_BACK && _lastCorrection.active)
+    if (wParam == VK_BACK && _session.LastCorrection().active)
     {
         bool reverted = RevertLastCorrection();
         ClearPendingCorrection();
@@ -2364,7 +1879,7 @@ try
     // text as it is then (ApplyKeyAtCaret) - the state from the last
     // refresh only says whether there's anything to do.
     bool eatKey = false;
-    if (wParam == VK_SPACE && !_currentWord.empty() && _middleIsAutocorrect)
+    if (wParam == VK_SPACE && bar.Shown() && bar.middleActive)
         // live autocorrect/capitalization only - plain completions are click-only
         eatKey = ApplyKeyAtCaret(KeyAction::Space, L' ', lettersBefore);
     else if (PunctuationApplies(wParam))
@@ -2419,9 +1934,10 @@ void TextService::TapReleased(ITfContext *pic, WPARAM vk)
     // would stick.
     LanguageState::BarKeys keys = LanguageState::ReadBarKeys();
     Shortcuts::Key tap{ tapKey, 0 };
-    if (keys.takeRight == tap && _caretOverlay.IsVisible() && !_rightSuggestion.empty())
-        ApplyKeyAtCaret(KeyAction::TakeRight, L' ', _lettersInARow);
-    else if (keys.keep == tap && (!_currentWord.empty() || _caretOverlay.IsVisible()))
+    const TypingSession::Bar &bar = _session.CurrentBar();
+    if (keys.takeRight == tap && _caretOverlay.IsVisible() && !bar.right.empty())
+        ApplyKeyAtCaret(KeyAction::TakeRight, L' ', _session.LettersInARow());
+    else if (keys.keep == tap && (bar.Shown() || _caretOverlay.IsVisible()))
         KeepTypedWord();
 }
 
@@ -2433,9 +1949,14 @@ bool TextService::KeysAreOurs() const
 bool TextService::KeepTypedWord()
 {
     bool shown = _caretOverlay.IsVisible();
-    if (!_currentWord.empty())
-        Note(L"esc", _middleIsAutocorrect ? L"active" : L"passive", { _currentWord, _middleSuggestion });
-    DismissCurrentWord();
+    _session.KeepTypedWord();
+    _typing = false;
+    if (_currentWordRange != nullptr)
+    {
+        _currentWordRange->Release();
+        _currentWordRange = nullptr;
+    }
+    _caretOverlay.Hide();
     return shown;
 }
 
@@ -2571,7 +2092,7 @@ try
             {
                 it->second->_typing = false;
                 it->second->_clickedSinceKey = true;
-                it->second->_lettersInARow = 0;
+                it->second->_session.ClickedAway();
                 it->second->_caretOverlay.HideFromAnyThread();
             }
             break;

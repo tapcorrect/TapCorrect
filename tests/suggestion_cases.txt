@@ -326,6 +326,19 @@ de | aus versehen | aus Versehen
 de | beim essen | beim Essen
 de | zum lachen | zum Lachen
 de | 1 versehen | 1 versehen
+# A verb form typed small right after its subject is the verb, not the
+# noun the list has capitalized, nor a longer word, and its typo stays a
+# verb; after an article the noun still gets its capital.
+de | ich buche | ich buche
+de | 1 ich reise | 1 ich reise
+de | 1 ich male | 1 ich male
+de | 1 er bucht | 1 er bucht
+de | 1 du buchst | 1 du buchst
+de | 1 ihr bucht | 1 ihr bucht
+de | 1 ich bche | 1 ich buche
+de | 1 die reise | 1 die Reise
+de | 1 die buche | 1 die Buche
+de | 1 ich Buche | 1 ich Buche
 de | 1 essen | 1 essen
 de | die lachen | die lachen
 de | im nächsten | im nächsten
@@ -788,3 +801,8 @@ es/es | 1 pequelo | 1 pequeño
 # Abbreviations stay.
 es | 1 xq | 1 xq
 es | 1 etc | 1 etc
+# A short word is a word in Spanish, not the start of a longer one:
+# "is" for "ist" is a German rule ("dí" is "say!", not "día").
+es/es | 1 dí | 1 dí
+es/es | 1 ton | 1 ton
+es/es | 1 pa | 1 pa

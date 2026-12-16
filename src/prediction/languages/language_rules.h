@@ -1,0 +1,113 @@
+#pragma once
+
+#include "../dictionary.h"
+#include "../languages.h"
+#include "../word_counts.h"
+
+#include <cstddef>
+#include <memory>
+#include <string>
+
+// What a language does differently from the rest, asked by SuggestionEngine
+// through this one interface; the engine itself never checks which language
+// it is. Each language with rules of its own has a module in this folder
+// (german.cpp, spanish.cpp); the defaults here mean "no such rule", which is
+// all English needs. Shared by every language and so not here: the
+// autocorrect cost model, keyboards, casing and accents, names,
+// abbreviations, contractions, learned words, shortcuts, borrowed words
+// (Languages::Info::borrowsFrom).
+//
+// Rules read the language's own word list and counts, given when they're
+// made, and may load data files of their own (<code>_<kind>.txt).
+
+// A regular form of a word the list has. stem: how much of the word is
+// shared with its other forms, 0 if it isn't one; noun: it's a noun, so it
+// gets a capital; certain: regular for sure, so not even a slip to another
+// word beats it.
+struct WordForm
+{
+    size_t stem = 0;
+    bool noun = false;
+    bool certain = false;
+};
+
+class LanguageRules
+{
+public:
+    virtual ~LanguageRules() = default;
+
+    // The rules' own data files, next to the word list.
+    virtual void Load(const std::wstring &directory, const std::wstring &code)
+    {
+        (void)directory;
+        (void)code;
+    }
+
+    // A word the list lacks that is a regular form of one it has: German
+    // "Lotion" from "Lotionen", "interagiere" from "interagieren".
+    virtual WordForm FormOf(const std::wstring &lowerWord) const
+    {
+        (void)lowerWord;
+        return {};
+    }
+    // A word built from words of the list: German "Gruppenchat".
+    virtual bool IsCompound(const std::wstring &lowerWord) const
+    {
+        (void)lowerWord;
+        return false;
+    }
+    // A rare word whose ending makes it a noun, so it gets a capital:
+    // German "-ung", "-heit".
+    virtual bool IsNounByEnding(const std::wstring &lowerWord) const
+    {
+        (void)lowerWord;
+        return false;
+    }
+    // Whether the language has a spoken 's at all (German "wenn's"; a
+    // name's genitive "Peters" then keeps its s too).
+    virtual bool HasSpokenS() const { return false; }
+    // Whether a spoken 's can hang on this word: "wenn's", "macht's",
+    // "trag's", "weil's" - not on a noun, not on a word before nouns.
+    virtual bool TakesSpokenS(const std::wstring &lowerStem) const
+    {
+        (void)lowerStem;
+        return false;
+    }
+    // A word that goes before nouns ("aus", "beim"): a word the list has
+    // both small and capitalized right after it is the noun.
+    virtual bool IsNounMarker(const std::wstring &lowerWord) const
+    {
+        (void)lowerWord;
+        return false;
+    }
+    // A word typed small right after a subject ("ich", "du", "er") that is
+    // the regular verb form for it: German "ich buche", "er bucht" are the
+    // verb, not the nouns "Buche", "Bucht" the list has.
+    virtual bool IsVerbAfterSubject(const std::wstring &lowerBefore, const std::wstring &lowerWord) const
+    {
+        (void)lowerBefore;
+        (void)lowerWord;
+        return false;
+    }
+    // Whether a short list entry far more often the start of a longer word
+    // than a word of its own is finished on Space as if it weren't a word:
+    // German "is" for "ist", "au" for "auf". Not where short fragments are
+    // words people mean ("ha", "ma", "yo" in English).
+    virtual bool FinishesShortWords() const { return false; }
+    // A borrowed word with this language's ending: the best count the
+    // borrowed language has for a stem of the word (German "switch-en",
+    // "ge-merged"), 0 if the language doesn't put its endings on borrowed
+    // stems.
+    virtual float BorrowedStemCount(const std::wstring &lowerWord, const Dictionary &other, const WordCounts &otherCounts) const
+    {
+        (void)lowerWord;
+        (void)other;
+        (void)otherCounts;
+        return 0.0f;
+    }
+};
+
+// The rules of a language, reading its own list and counts (both must
+// outlive them).
+std::unique_ptr<LanguageRules> MakeLanguageRules(Languages::Language language, const Dictionary &words,
+    std::shared_ptr<const WordCounts> counts);

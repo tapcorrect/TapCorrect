@@ -1,6 +1,7 @@
 #pragma once
 
 #include "shortcuts.h"
+#include "../prediction/languages.h"
 
 // Cross-process language selection, shared between PredictiveInputTray.exe
 // (the only writer - owns the shared-memory section for its whole
@@ -14,16 +15,10 @@
 // they're typing in.
 namespace LanguageState
 {
-    enum class Language : long
-    {
-        English = 0,
-        German = 1,
-        Spanish = 2,
-    };
-    constexpr int kLanguageCount = 3;
-    constexpr unsigned Bit(Language language) { return 1u << static_cast<int>(language); }
-    // What a user from before the choice existed writes in.
-    constexpr unsigned kEnglishAndGerman = (1u << 0) | (1u << 1);
+    // The languages and their numbers: prediction/languages.h.
+    using Language = Languages::Language;
+    constexpr int kLanguageCount = Languages::kCount;
+    constexpr unsigned Bit(Language language) { return Languages::Bit(language); }
 
     // The currently selected language. Cheap: a shared-memory read when
     // the tray app is running (the common case), a registry read as a
@@ -36,8 +31,8 @@ namespace LanguageState
     // registry fallback; English and German under a tray built before the
     // field. The selected language is always among them.
     unsigned ReadLanguages();
-    // Tray-app-only: the saved choice, by default English and German, and
-    // Spanish too on a Spanish Windows.
+    // Tray-app-only: the saved choice, by default the languages ticked for
+    // everyone and the Windows language (Languages::DefaultTicked).
     unsigned LanguagesSetting();
     void WriteLanguages(unsigned languages);
 

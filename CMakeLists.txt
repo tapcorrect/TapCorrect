@@ -24,6 +24,11 @@ add_compile_definitions(
 
 if(MSVC)
     add_compile_options(/W4 /permissive-)
+else()
+    # GCC and Clang (the engine and its tests on Linux). No fused
+    # multiply-add: MSVC never fuses on its own, and a fused one rounds
+    # differently, which can tip a score that sits on a threshold.
+    add_compile_options(-Wall -Wextra -ffp-contract=off)
 endif()
 
 # The diagnostics build (common/diagnostics.h): the tray's "Diagnostics"
@@ -46,9 +51,17 @@ if(PI_LOG_TEXT)
 endif()
 
 add_subdirectory(src/prediction)
-add_subdirectory(src/tip)
-add_subdirectory(src/tray)
-add_subdirectory(src/test_app)
+add_subdirectory(src/typing)
+add_subdirectory(src/ui)
+# The front ends: on Windows the text service, the tray and the TSF tools;
+# elsewhere the IBus engine (built when IBus' development files are there).
+if(WIN32)
+    add_subdirectory(src/tip)
+    add_subdirectory(src/tray)
+    add_subdirectory(src/test_app)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/linux/CMakeLists.txt")
+    add_subdirectory(src/linux)
+endif()
 
 # Resource files (dictionaries, ...) live next to the binaries that load
 # them at runtime, resolved relative to each module's own path rather than
@@ -65,4 +78,6 @@ add_subdirectory(tests)
 # predictor_bench reads the dictionaries from bin\dictionaries too: without
 # this, "build.ps1 -Target predictor_bench" silently checked the previous
 # copy of a just-edited word list.
-add_dependencies(predictor_bench CopyResources)
+if(WIN32)
+    add_dependencies(predictor_bench CopyResources)
+endif()

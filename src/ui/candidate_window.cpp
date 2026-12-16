@@ -1,5 +1,7 @@
 #include "candidate_window.h"
 
+#include "bar_geometry.h"
+
 #include <windowsx.h>
 #include <shellscalingapi.h>
 #include <algorithm>
@@ -7,22 +9,26 @@
 namespace
 {
     constexpr wchar_t kWindowClassName[] = L"PredictiveInputCandidateWindow";
-    constexpr int kBasePointSize = 11;     // at 96 DPI
-    constexpr int kBasePaddingX = 14;      // at 96 DPI
-    constexpr int kBasePaddingY = 10;
-    constexpr int kBaseMinSegmentWidth = 52;
-    constexpr int kBaseMargin = 10;        // gap between the bar and the caret
-    constexpr int kBaseCornerRadius = 10;
-    // Dark enough that the default highlight (plain white) stands out.
-    constexpr COLORREF kBackgroundColor = RGB(224, 224, 227);
-    constexpr COLORREF kBorderColor = RGB(210, 210, 214);
-    constexpr COLORREF kTextColor = RGB(28, 28, 30);
-    constexpr COLORREF kHoverColor = RGB(222, 233, 255);
-    constexpr COLORREF kDividerColor = RGB(205, 205, 209);
+    // The look and the geometry are shared with the other systems
+    // (bar_geometry.h); only the drawing is Windows'.
+    constexpr COLORREF ToColorRef(Bar::Color color)
+    {
+        return RGB(color.r, color.g, color.b);
+    }
+    constexpr COLORREF kBackgroundColor = ToColorRef(Bar::kBackground);
+    constexpr COLORREF kBorderColor = ToColorRef(Bar::kBorder);
+    constexpr COLORREF kTextColor = ToColorRef(Bar::kText);
+    constexpr COLORREF kHoverColor = ToColorRef(Bar::kHover);
+    constexpr COLORREF kDividerColor = ToColorRef(Bar::kDivider);
 
     int Scale(int valueAt96Dpi, UINT dpi)
     {
-        return MulDiv(valueAt96Dpi, static_cast<int>(dpi), 96);
+        return Bar::Scale(valueAt96Dpi, static_cast<int>(dpi));
+    }
+
+    RECT ToRect(const Bar::Rect &rect)
+    {
+        return RECT{ rect.left, rect.top, rect.right, rect.bottom };
     }
 
     // The bar is per-monitor DPI aware whatever the app it runs in is
@@ -136,7 +142,7 @@ void CandidateWindow::UpdateFontForDpi(UINT dpi)
         DeleteObject(_font);
 
     LOGFONTW lf{};
-    lf.lfHeight = -MulDiv(kBasePointSize, static_cast<int>(dpi), 72);
+    lf.lfHeight = -Bar::FontPixels(static_cast<int>(dpi));
     lf.lfWeight = FW_NORMAL;
     lf.lfCharSet = DEFAULT_CHARSET;
     lf.lfQuality = CLEARTYPE_QUALITY;
@@ -150,36 +156,23 @@ void CandidateWindow::Layout(UINT dpi)
 {
     UpdateFontForDpi(dpi);
 
-    int paddingX = Scale(kBasePaddingX, dpi);
-    int paddingY = Scale(kBasePaddingY, dpi);
-    int minSegmentWidth = Scale(kBaseMinSegmentWidth, dpi);
-
     HDC dc = GetDC(nullptr);
     HFONT oldFont = static_cast<HFONT>(SelectObject(dc, _font));
-
-    int x = 0;
-    int maxHeight = 0;
+    std::array<Bar::Size, 3> textSizes{};
     for (int i = 0; i < 3; ++i)
     {
         SIZE textSize{};
         GetTextExtentPoint32W(dc, _candidates[i].c_str(),
             static_cast<int>(_candidates[i].size()), &textSize);
-
-        int segmentWidth = (std::max)(static_cast<int>(textSize.cx) + paddingX * 2, minSegmentWidth);
-        int segmentHeight = textSize.cy + paddingY * 2;
-        maxHeight = (std::max)(maxHeight, segmentHeight);
-
-        _segmentRects[i] = RECT{ x, 0, x + segmentWidth, 0 };
-        x += segmentWidth;
+        textSizes[i] = { static_cast<int>(textSize.cx), static_cast<int>(textSize.cy) };
     }
-
-    for (auto &rect : _segmentRects)
-        rect.bottom = maxHeight;
-
     SelectObject(dc, oldFont);
     ReleaseDC(nullptr, dc);
 
-    _barSize = { x, maxHeight };
+    Bar::Layout layout = Bar::LayOut(textSizes, static_cast<int>(dpi));
+    for (int i = 0; i < 3; ++i)
+        _segmentRects[i] = ToRect(layout.segments[i]);
+    _barSize = { layout.size.width, layout.size.height };
 }
 
 void CandidateWindow::ShowAt(const RECT &caretRect)
@@ -193,27 +186,23 @@ void CandidateWindow::ShowAt(const RECT &caretRect)
     UINT dpi = DpiForRect(caretRect);
     Layout(dpi);
 
-    int margin = Scale(kBaseMargin, dpi);
-
     HMONITOR monitor = MonitorFromRect(&caretRect, MONITOR_DEFAULTTONEAREST);
     MONITORINFO monitorInfo{ sizeof(MONITORINFO) };
     GetMonitorInfoW(monitor, &monitorInfo);
     const RECT &workArea = monitorInfo.rcWork;
 
-    int caretCenterX = (caretRect.left + caretRect.right) / 2;
-    int x = caretCenterX - _barSize.cx / 2;
-    int y = caretRect.top - _barSize.cy - margin;
-    if (y < workArea.top)
-        y = caretRect.bottom + margin; // no room above; drop below instead
-
-    // Keep the whole bar on-screen horizontally too.
-    x = (std::min)(x, static_cast<int>(workArea.right - _barSize.cx));
-    x = (std::max)(x, static_cast<int>(workArea.left));
+    Bar::Point place = Bar::Place(
+        Bar::Rect{ caretRect.left, caretRect.top, caretRect.right, caretRect.bottom },
+        Bar::Size{ _barSize.cx, _barSize.cy },
+        Bar::Rect{ workArea.left, workArea.top, workArea.right, workArea.bottom },
+        static_cast<int>(dpi));
+    int x = place.x;
+    int y = place.y;
 
     SetWindowPos(_hwnd, HWND_TOPMOST, x, y, _barSize.cx, _barSize.cy,
         SWP_NOACTIVATE | SWP_SHOWWINDOW);
 
-    int cornerDiameter = 2 * Scale(kBaseCornerRadius, dpi);
+    int cornerDiameter = 2 * Scale(Bar::kCornerRadius, dpi);
     HRGN rounded = CreateRoundRectRgn(0, 0, _barSize.cx + 1, _barSize.cy + 1, cornerDiameter, cornerDiameter);
     SetWindowRgn(_hwnd, rounded, TRUE); // ownership of rounded transfers here
 
@@ -304,7 +293,7 @@ void CandidateWindow::Paint(HDC hdc)
     // A subtle rounded border rather than a bold rectangle - the window's
     // own region (set in ShowAt) already clips it to the same rounded
     // shape, so this just needs to trace that same outline.
-    int cornerDiameter = 2 * Scale(kBaseCornerRadius, _fontDpi);
+    int cornerDiameter = 2 * Scale(Bar::kCornerRadius, _fontDpi);
     HPEN borderPen = CreatePen(PS_SOLID, 1, kBorderColor);
     HPEN oldPen = static_cast<HPEN>(SelectObject(hdc, borderPen));
     HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(hdc, GetStockObject(NULL_BRUSH)));

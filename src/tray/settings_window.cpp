@@ -15,6 +15,7 @@
 #include <commctrl.h>
 #include <windowsx.h>
 #include <algorithm>
+#include <cwctype>
 #include <objidl.h>
 #include <gdiplus.h>
 #include <imm.h>
@@ -135,7 +136,7 @@ namespace
     {
         std::wstring typed;
         std::wstring expansion;
-        int kind; // 0 own, 1 shipped German, 2 shipped English, 3 shipped Spanish
+        int kind; // 0 own, else shipped: 1 + Languages::Language
     };
     std::vector<ListedShortcut> g_listedShortcuts;
     std::vector<size_t> g_checkedShortcuts; // indices into g_listedShortcuts
@@ -774,9 +775,13 @@ namespace
 
     void FillShortcuts()
     {
-        static const std::vector<TextShortcut> german = LoadShortcutList(DictionaryFolder() + L"de_DE_shortcuts.txt");
-        static const std::vector<TextShortcut> english = LoadShortcutList(DictionaryFolder() + L"en_US_shortcuts.txt");
-        static const std::vector<TextShortcut> spanish = LoadShortcutList(DictionaryFolder() + L"es_ES_shortcuts.txt");
+        static const std::array<std::vector<TextShortcut>, Languages::kCount> shipped = []
+        {
+            std::array<std::vector<TextShortcut>, Languages::kCount> lists;
+            for (const Languages::Info &info : Languages::kTable)
+                lists[static_cast<int>(info.language)] = LoadShortcutList(DictionaryFolder() + info.code + L"_shortcuts.txt");
+            return lists;
+        }();
         unsigned written = LanguageState::LanguagesSetting();
         UserShortcuts user = ReadUserShortcuts();
         g_listedShortcuts.clear();
@@ -787,18 +792,16 @@ namespace
         };
         for (const TextShortcut &own : user.own)
             g_listedShortcuts.push_back({ own.typed, own.expansion, 0 });
-        // The shipped ones of the languages the user writes in.
-        const std::pair<LanguageState::Language, const std::vector<TextShortcut> *> shippedLists[] = {
-            { LanguageState::Language::German, &german }, { LanguageState::Language::English, &english },
-            { LanguageState::Language::Spanish, &spanish } };
-        for (int kind = 1; kind <= 3; ++kind)
+        // The shipped ones of the languages the user writes in, in the
+        // order the language page lists them.
+        for (LanguageState::Language language : TrayLanguages::InOrder())
         {
-            if ((written & LanguageState::Bit(shippedLists[kind - 1].first)) == 0)
+            if ((written & LanguageState::Bit(language)) == 0)
                 continue;
-            for (const TextShortcut &shipped : *shippedLists[kind - 1].second)
+            for (const TextShortcut &one : shipped[static_cast<int>(language)])
             {
-                if (!user.IsRemoved(shipped.typed) && !isOwn(shipped.typed))
-                    g_listedShortcuts.push_back({ shipped.typed, shipped.expansion, kind });
+                if (!user.IsRemoved(one.typed) && !isOwn(one.typed))
+                    g_listedShortcuts.push_back({ one.typed, one.expansion, 1 + static_cast<int>(language) });
             }
         }
         g_filling = true;
@@ -813,10 +816,16 @@ namespace
             item.pszText = const_cast<wchar_t *>(shortcut.typed.c_str());
             int index = ListView_InsertItem(g_shortcutList, &item);
             ListView_SetItemText(g_shortcutList, index, 1, const_cast<wchar_t *>(shortcut.expansion.c_str()));
-            const wchar_t *kind = shortcut.kind == 0 ? Pick(L"your own", L"eigenes")
-                : shortcut.kind == 1 ? Pick(L"shipped, German", L"mitgeliefert, DE")
-                : shortcut.kind == 2 ? Pick(L"shipped, English", L"mitgeliefert, EN") : Pick(L"shipped, Spanish", L"mitgeliefert, ES");
-            ListView_SetItemText(g_shortcutList, index, 2, const_cast<wchar_t *>(kind));
+            std::wstring kind = Pick(L"your own", L"eigenes");
+            if (shortcut.kind != 0)
+            {
+                const Languages::Info &info = Languages::InfoOf(Languages::FromValue(shortcut.kind - 1));
+                std::wstring upper = info.shortCode;
+                for (wchar_t &c : upper)
+                    c = static_cast<wchar_t>(std::towupper(c));
+                kind = TrayText::German() ? L"mitgeliefert, " + upper : std::wstring(L"shipped, ") + info.englishName;
+            }
+            ListView_SetItemText(g_shortcutList, index, 2, const_cast<wchar_t *>(kind.c_str()));
         }
         SendMessageW(g_shortcutList, WM_SETREDRAW, TRUE, 0);
         InvalidateRect(g_shortcutList, nullptr, TRUE);
@@ -1377,6 +1386,12 @@ namespace
 
     void OnCommand(int id, int code)
     {
+        if (id >= kIdWrittenBase && id < kIdWrittenBase + LanguageState::kLanguageCount)
+        {
+            Send(kMenuIdWrittenBase + static_cast<UINT>(g_writtenOrder[id - kIdWrittenBase]));
+            FillShortcuts();
+            return;
+        }
         switch (id)
         {
         case kIdNav:
@@ -1398,17 +1413,9 @@ namespace
                 LRESULT index = SendMessageW(g_rowLanguage.control, CB_GETCURSEL, 0, 0);
                 if (index >= 0 && static_cast<size_t>(index) < g_languageChoices.size())
                 {
-                    LanguageState::Language language = g_languageChoices[index];
-                    Send(language == LanguageState::Language::German ? kMenuIdGerman
-                        : language == LanguageState::Language::Spanish ? kMenuIdSpanish : kMenuIdEnglish);
+                    Send(kMenuIdSelectBase + static_cast<UINT>(g_languageChoices[index]));
                 }
             }
-            break;
-        case kIdWrittenBase:
-        case kIdWrittenBase + 1:
-        case kIdWrittenBase + 2:
-            Send(kMenuIdWrittenBase + static_cast<UINT>(g_writtenOrder[id - kIdWrittenBase]));
-            FillShortcuts();
             break;
         case kIdStrong: Send(kMenuIdHighlightStrong); break;
         case kIdAppsSort:

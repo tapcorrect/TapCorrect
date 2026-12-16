@@ -1,14 +1,14 @@
 #include "casing.h"
 #include "contraction_map.h"
+#include "file_path.h"
 #include "utf8.h"
 
-#include <cwctype>
 #include <fstream>
 #include <sstream>
 
 bool ContractionMap::LoadFromFile(const std::wstring &path)
 {
-    std::ifstream file(path);
+    std::ifstream file(FilePath(path));
     if (!file.is_open())
         return false;
 

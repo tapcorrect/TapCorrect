@@ -1,5 +1,7 @@
 #include "word_counts.h"
 
+#include "file_path.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -15,7 +17,7 @@ namespace
 bool WordCounts::LoadFromFile(const std::wstring &path)
 {
     // "PIWC", the number of words, their hashes in order, their counts.
-    std::ifstream file(path, std::ios::binary);
+    std::ifstream file(FilePath(path), std::ios::binary);
     char magic[4] = {};
     uint32_t count = 0;
     file.read(magic, sizeof(magic));

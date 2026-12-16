@@ -6,8 +6,6 @@
 // settings window, which sends the same ones so both act alike.
 namespace TrayCommands
 {
-    constexpr UINT kMenuIdEnglish = 1001;
-    constexpr UINT kMenuIdGerman = 1002;
     constexpr UINT kMenuIdAutoStart = 1003;
     constexpr UINT kMenuIdExit = 1004;
     constexpr UINT kMenuIdEnabled = 1005;
@@ -25,10 +23,11 @@ namespace TrayCommands
     constexpr UINT kMenuIdSettings = 1017;
     // The app last in the foreground: excluded, or included again.
     constexpr UINT kMenuIdLastApp = 1018;
-    constexpr UINT kMenuIdSpanish = 1019;
     // A language the user writes in, ticked or not: kMenuIdWrittenBase +
-    // LanguageState::Language.
+    // Languages::Language; selecting one: kMenuIdSelectBase + the same.
+    // Room for twenty languages each.
     constexpr UINT kMenuIdWrittenBase = 1020;
+    constexpr UINT kMenuIdSelectBase = 1040;
     // Highlight color: kMenuIdHighlightBase + preset index, and soft/strong.
     constexpr UINT kMenuIdHighlightStrong = 1099;
     constexpr UINT kMenuIdHighlightBase = 1100;

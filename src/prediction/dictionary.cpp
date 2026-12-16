@@ -1,10 +1,10 @@
 #include "casing.h"
 #include "dictionary.h"
+#include "file_path.h"
 #include "letter_mask.h"
 #include "utf8.h"
 
 #include <algorithm>
-#include <cwctype>
 #include <fstream>
 #include <iterator>
 
@@ -38,7 +38,7 @@ namespace
 
 bool Dictionary::LoadFromFile(const std::wstring &path)
 {
-    std::ifstream file(path, std::ios::binary);
+    std::ifstream file(FilePath(path), std::ios::binary);
     if (!file.is_open())
         return false;
     std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());

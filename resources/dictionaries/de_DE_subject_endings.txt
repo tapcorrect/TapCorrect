@@ -1,0 +1,17 @@
+# A subject and the regular verb ending that goes with it, one pair per
+# line: right after the subject, a word with that ending on the stem of a
+# verb the list knows small is the verb, not a noun the list has
+# capitalized ("ich buche", not "ich Buche"; "er bucht", not "er Bucht").
+ich e
+du st
+du est
+er t
+er et
+sie t
+sie et
+es t
+es et
+man t
+man et
+ihr t
+ihr et

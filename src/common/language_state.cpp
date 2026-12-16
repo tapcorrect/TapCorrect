@@ -57,15 +57,14 @@ namespace
     HANDLE g_mappingHandle = nullptr;
     volatile SharedState *g_mappedState = nullptr;
 
-    bool SpanishWindows()
+    unsigned short WindowsLanguage()
     {
-        return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_SPANISH;
+        return static_cast<unsigned short>(PRIMARYLANGID(GetUserDefaultUILanguage()));
     }
 
     LanguageState::Language FromValue(long value)
     {
-        return value == 1 ? LanguageState::Language::German
-            : value == 2 ? LanguageState::Language::Spanish : LanguageState::Language::English;
+        return Languages::FromValue(value);
     }
 
     LanguageState::Language ReadFromRegistry()
@@ -74,10 +73,9 @@ namespace
         DWORD size = sizeof(value);
         LSTATUS status = RegGetValueW(HKEY_CURRENT_USER, kRegistryKeyPath, kRegistryValueName,
             RRF_RT_REG_DWORD, nullptr, &value, &size);
-        // Nothing chosen yet: Spanish on a Spanish Windows (where it's
-        // ticked by default), English otherwise, as always.
+        // Nothing chosen yet (Languages::DefaultSelected).
         if (status != ERROR_SUCCESS)
-            return SpanishWindows() ? LanguageState::Language::Spanish : LanguageState::Language::English;
+            return Languages::DefaultSelected(WindowsLanguage());
         return FromValue(static_cast<long>(value));
     }
 
@@ -85,7 +83,7 @@ namespace
     unsigned ValidLanguages(unsigned languages)
     {
         languages &= (1u << LanguageState::kLanguageCount) - 1;
-        return languages != 0 ? languages : LanguageState::kEnglishAndGerman;
+        return languages != 0 ? languages : Languages::TickedForEveryone();
     }
 
     void WriteToRegistry(LanguageState::Language language)
@@ -391,7 +389,7 @@ namespace LanguageState
         HANDLE mapping = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
         if (mapping == nullptr)
             return LanguagesSetting();
-        unsigned result = kEnglishAndGerman;
+        unsigned result = Languages::TickedForEveryone();
         LPVOID view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedState));
         if (view != nullptr)
         {
@@ -404,7 +402,7 @@ namespace LanguageState
 
     unsigned LanguagesSetting()
     {
-        unsigned fallback = kEnglishAndGerman | (SpanishWindows() ? Bit(Language::Spanish) : 0u);
+        unsigned fallback = Languages::DefaultTicked(WindowsLanguage());
         return ValidLanguages(ReadDwordFromRegistry(L"Languages", fallback));
     }
 

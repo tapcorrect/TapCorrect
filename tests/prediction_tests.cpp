@@ -8,116 +8,51 @@
 // 2. Checks on the word lists themselves that don't fit that shape (data
 //    that was removed must stay gone, frequency relationships).
 //
+// Everything here builds and runs on Linux too; the checks of the Windows
+// helpers the text service and the tray use are in windows_checks.cpp.
+//
 // Exit code: the number of failures, 0 if everything passed.
+#include "test_support.h"
+#include "bar_checks.h"
+#include "typing_checks.h"
+
 #include "../src/prediction/casing.h"
+#include "../src/prediction/char_classes.h"
+#include "../src/prediction/file_path.h"
 #include "../src/prediction/language_detector.h"
 #include "../src/prediction/suggestion_engine.h"
 #include "../src/prediction/utf8.h"
 #include "../src/prediction/word_counts.h"
-#include "../src/common/update_manifest.h"
-#include "../src/common/update_key.h"
-#include "../src/common/diagnostics.h"
-#include "../src/common/background_writer.h"
-#include "../src/tip/brake.h"
-#include "../src/tray/installer_file.h"
-#include "../src/common/process_security.h"
-#include "../src/common/logging.h"
-#include "../src/common/shortcuts.h"
+#ifdef _WIN32
+#include "windows_checks.h"
+#endif
 
-#include <windows.h>
-#include <psapi.h>
-#include <sddl.h>
-#include <shellapi.h>
+#include <array>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <cwchar>
 #include <cwctype>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace
 {
-    int g_failures = 0;
-    int g_passes = 0;
-
-    // An environment variable (the measuring aids PI_VERBOSE,
-    // PI_OTHER_LANGUAGE_MIN), or nullopt if it isn't set.
-    std::optional<std::wstring> Env(const wchar_t *name)
+    // A number from the command line or the environment, 0 if it isn't one.
+    int ToInt(const std::wstring &text)
     {
-        wchar_t value[256];
-        DWORD length = GetEnvironmentVariableW(name, value, 256);
-        if (length == 0 || length >= 256)
-            return std::nullopt;
-        return std::wstring(value, length);
+        return static_cast<int>(std::wcstol(text.c_str(), nullptr, 10));
     }
 
-    // Console-safe: non-ASCII as \u{XXXX}, line breaks as \n.
-    std::wstring Show(const std::wstring &text)
+    double ToFloat(const std::wstring &text)
     {
-        std::wstring out;
-        for (wchar_t c : text)
-        {
-            if (c == L'\n')
-                out += L"\\n";
-            else if (c >= 0x20 && c < 0x7F)
-                out += c;
-            else
-            {
-                wchar_t buf[16];
-                swprintf_s(buf, L"\\u{%04X}", static_cast<unsigned>(c));
-                out += buf;
-            }
-        }
-        return out;
-    }
-
-    void Check(const std::wstring &what, bool ok)
-    {
-        if (ok)
-        {
-            ++g_passes;
-            return;
-        }
-        ++g_failures;
-        wprintf(L"  FAIL  %s\n", Show(what).c_str());
-    }
-
-    std::vector<std::wstring> Split(const std::wstring &line, const std::wstring &separator)
-    {
-        std::vector<std::wstring> fields;
-        size_t start = 0;
-        for (;;)
-        {
-            size_t at = line.find(separator, start);
-            if (at == std::wstring::npos)
-            {
-                fields.push_back(line.substr(start));
-                return fields;
-            }
-            fields.push_back(line.substr(start, at - start));
-            start = at + separator.size();
-        }
-    }
-
-    std::wstring Unescape(const std::wstring &field)
-    {
-        std::wstring out;
-        for (size_t i = 0; i < field.size(); ++i)
-        {
-            if (field[i] == L'\\' && i + 1 < field.size() && field[i + 1] == L'n')
-            {
-                out += L'\n';
-                ++i;
-            }
-            else
-            {
-                out += field[i];
-            }
-        }
-        return out;
+        return std::wcstod(text.c_str(), nullptr);
     }
 
     // What the text is after pressing Space: the word replaced by the
@@ -132,22 +67,10 @@ namespace
     // The Spanish engine, for the audits' keyboard (AuditKeyboard).
     const SuggestionEngine *g_spanishEngine = nullptr;
 
-    // A Spanish keyboard: QWERTY with n-tilde right of l.
-    KeyboardLayout SpanishKeyboard()
-    {
-        const wchar_t middle[] = { L'a', L's', L'd', L'f', L'g', L'h', L'j', L'k', L'l', 0x00F1, 0 };
-        return KeyboardLayout(L"qwertyuiop", middle, L"zxcvbnm");
-    }
-
-    KeyboardLayout KeyboardNamed(const std::wstring &name)
-    {
-        return name == L"qwertz" ? KeyboardLayout::Qwertz() : name == L"es" ? SpanishKeyboard() : KeyboardLayout::Qwerty();
-    }
-
     // The keyboard the audits type on: German QWERTZ, Spanish for Spanish.
     KeyboardLayout AuditKeyboard(const SuggestionEngine &engine);
 
-    void RunCaseFile(const std::string &path, SuggestionEngine &english, SuggestionEngine &german, SuggestionEngine &spanish)
+    void RunCaseFile(const std::string &path, std::array<SuggestionEngine, Languages::kCount> &engines)
     {
         std::ifstream file(path, std::ios::binary);
         if (!file.is_open())
@@ -171,19 +94,20 @@ namespace
 
             std::wstring where = L"suggestion_cases.txt:" + std::to_wstring(lineNumber) + L": ";
             auto fields = Split(line, L" | ");
-            // "en", "de", "es", or with the keyboard: "de/qwertz", "es/es"
-            // (default: US QWERTY).
-            std::wstring language = fields.empty() ? L"" : fields[0].substr(0, fields[0].find(L'/'));
+            // A short code from languages.h ("en", "de", "es"), or with the
+            // keyboard: "de/qwertz", "es/es" (default: US QWERTY).
+            std::optional<Languages::Language> language = fields.empty() ? std::nullopt
+                : Languages::FromShortCode(fields[0].substr(0, fields[0].find(L'/')));
             std::wstring keyboard = fields.empty() || fields[0].find(L'/') == std::wstring::npos
                 ? L"qwerty" : fields[0].substr(fields[0].find(L'/') + 1);
-            if (fields.size() < 3 || fields.size() > 4 || (language != L"en" && language != L"de" && language != L"es") ||
+            if (fields.size() < 3 || fields.size() > 4 || !language ||
                 (keyboard != L"qwerty" && keyboard != L"qwertz" && keyboard != L"es"))
             {
                 Check(where + L"malformed line", false);
                 continue;
             }
 
-            SuggestionEngine &engine = language == L"de" ? german : language == L"es" ? spanish : english;
+            SuggestionEngine &engine = engines[static_cast<int>(*language)];
             engine.SetKeyboardLayout(KeyboardNamed(keyboard));
             std::wstring typed = Unescape(fields[1]);
             std::wstring expected = Unescape(fields[2]) + L" ";
@@ -208,9 +132,8 @@ namespace
                     L"\", expected \"" + middle + L" / " + right + L"\"", s.middle == middle && s.right == right);
             }
         }
-        english.SetKeyboardLayout(KeyboardLayout::Qwerty());
-        german.SetKeyboardLayout(KeyboardLayout::Qwerty());
-        spanish.SetKeyboardLayout(KeyboardLayout::Qwerty());
+        for (SuggestionEngine &engine : engines)
+            engine.SetKeyboardLayout(KeyboardLayout::Qwerty());
     }
 
     bool CompletionsContain(const Predictor &p, const wchar_t *prefix, const wchar_t *expected)
@@ -310,9 +233,13 @@ namespace
         for (auto [engine, language] : { std::pair{ &german, L"de_DE" }, std::pair{ &english, L"en_US" } })
         {
             std::unordered_set<std::wstring> abbreviations;
-            std::wifstream file(dictionaryDir + language + L"_abbreviations.txt");
-            for (std::wstring line; std::getline(file, line);)
-                abbreviations.insert(line);
+            std::ifstream file(FilePath(dictionaryDir + language + L"_abbreviations.txt"), std::ios::binary);
+            for (std::string line; std::getline(file, line);)
+            {
+                if (!line.empty() && line.back() == '\r')
+                    line.pop_back();
+                abbreviations.insert(Utf8ToWide(line));
+            }
             const Dictionary &words = engine->GetPredictor().GetDictionary();
             for (const TextShortcut &shortcut : engine->ShippedShortcuts())
             {
@@ -725,10 +652,10 @@ namespace
     int Audit(SuggestionEngine &engine, const std::wstring &path)
     {
         engine.SetKeyboardLayout(AuditKeyboard(engine));
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(FilePath(path), std::ios::binary);
         if (!file.is_open())
         {
-            wprintf(L"can't open %s\n", path.c_str());
+            wprintf(L"can't open %ls\n", path.c_str());
             return 1;
         }
         std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
@@ -741,15 +668,15 @@ namespace
         {
             // Trim punctuation the way typing would leave it outside the
             // word (FindWordStart only takes letters, digits, apostrophes).
-            while (!word.empty() && !std::iswalnum(word.back()))
+            while (!word.empty() && !CharClasses::IsLetterOrDigit(word.back()))
                 word.pop_back();
             size_t start = 0;
-            while (start < word.size() && !std::iswalnum(word[start]))
+            while (start < word.size() && !CharClasses::IsLetterOrDigit(word[start]))
                 ++start;
             word.erase(0, start);
             bool hasDigit = false;
             for (wchar_t c : word)
-                hasDigit = hasDigit || std::iswdigit(c);
+                hasDigit = hasDigit || CharClasses::IsDigit(c);
             if (word.empty() || hasDigit)
             {
                 word.clear();
@@ -763,13 +690,13 @@ namespace
             if (s.middleIsActive && s.middle != word)
             {
                 ++changed;
-                wprintf(L"  %s -> %s\n", Show(word).c_str(), Show(s.middle).c_str());
+                wprintf(L"  %ls -> %ls\n", Show(word).c_str(), Show(s.middle).c_str());
             }
             word.clear();
         };
         for (wchar_t c : text)
         {
-            if (std::iswspace(c) || c == L'-' || c == L'/')
+            if (CharClasses::IsSpace(c) || c == L'-' || c == L'/')
                 check();
             else
                 word += c;
@@ -796,27 +723,32 @@ namespace
         const std::wstring &path, LanguageDetector::Language selected, int argc, wchar_t **argv)
     {
         using Language = LanguageDetector::Language;
-        LanguageDetector detector(engines[0]->GetPredictor().GetDictionary(), engines[1]->GetPredictor().GetDictionary());
-        detector.SetDictionary(Language::Spanish, &engines[2]->GetPredictor().GetDictionary());
+        LanguageDetector detector;
         for (int i = 0; i < LanguageDetector::kLanguageCount; ++i)
+        {
+            detector.SetDictionary(static_cast<Language>(i), &engines[i]->GetPredictor().GetDictionary());
             engines[i]->SetKeyboardLayout(AuditKeyboard(*engines[i]));
+        }
         if (argc >= 8)
         {
-            detector.settings.contextWords = _wtoi(argv[5]);
-            detector.settings.maxWordEvidence = static_cast<float>(_wtof(argv[6]));
-            detector.settings.selectedBias = static_cast<float>(_wtof(argv[7]));
+            detector.settings.contextWords = ToInt(argv[5]);
+            detector.settings.maxWordEvidence = static_cast<float>(ToFloat(argv[6]));
+            detector.settings.selectedBias = static_cast<float>(ToFloat(argv[7]));
             if (argc > 8)
-                detector.settings.wordsToSwitch = _wtoi(argv[8]);
+                detector.settings.wordsToSwitch = ToInt(argv[8]);
         }
         std::wstring taking = Env(L"PI_DETECT_LANGUAGES").value_or(L"en,de");
-        unsigned allowed = (taking.find(L"en") != std::wstring::npos ? LanguageDetector::Bit(Language::English) : 0) |
-            (taking.find(L"de") != std::wstring::npos ? LanguageDetector::Bit(Language::German) : 0) |
-            (taking.find(L"es") != std::wstring::npos ? LanguageDetector::Bit(Language::Spanish) : 0);
+        unsigned allowed = 0;
+        for (const Languages::Info &info : Languages::kTable)
+        {
+            if (taking.find(info.shortCode) != std::wstring::npos)
+                allowed |= Languages::Bit(info.language);
+        }
 
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(FilePath(path), std::ios::binary);
         if (!file.is_open())
         {
-            wprintf(L"can't open %s\n", path.c_str());
+            wprintf(L"can't open %ls\n", path.c_str());
             return 1;
         }
         int right[3] = {}, total[3] = {};
@@ -831,17 +763,17 @@ namespace
             int position = 0;
             for (size_t i = 0; i < line.size();)
             {
-                if (!std::iswalnum(line[i]))
+                if (!CharClasses::IsLetterOrDigit(line[i]))
                 {
                     ++i;
                     continue;
                 }
                 size_t end = i;
                 bool hasDigit = false;
-                while (end < line.size() && (std::iswalnum(line[end]) ||
-                    (line[end] == L'\'' && end + 1 < line.size() && std::iswalnum(line[end + 1]))))
+                while (end < line.size() && (CharClasses::IsLetterOrDigit(line[end]) ||
+                    (line[end] == L'\'' && end + 1 < line.size() && CharClasses::IsLetterOrDigit(line[end + 1]))))
                 {
-                    hasDigit = hasDigit || std::iswdigit(line[end]);
+                    hasDigit = hasDigit || CharClasses::IsDigit(line[end]);
                     ++end;
                 }
                 i = end;
@@ -891,10 +823,10 @@ namespace
         bool haveReference = !referencePath.empty() && reference.LoadFromFile(referencePath);
         const KeyboardLayout keyboard = AuditKeyboard(engine);
         engine.SetKeyboardLayout(keyboard);
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(FilePath(path), std::ios::binary);
         if (!file.is_open())
         {
-            wprintf(L"can't open %s\n", path.c_str());
+            wprintf(L"can't open %ls\n", path.c_str());
             return 1;
         }
         std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
@@ -911,7 +843,7 @@ namespace
         {
             bool allLetters = word.size() >= 4;
             for (wchar_t c : word)
-                allLetters = allLetters && std::iswalpha(c);
+                allLetters = allLetters && CharClasses::IsLetter(c);
             if (allLetters)
             {
                 std::wstring lowerWord = word;
@@ -963,7 +895,7 @@ namespace
                         if (result == lowerWord)
                             ++fixed;
                         else if (Env(L"PI_VERBOSE"))
-                            wprintf(L"  %s -> %s (meant %s)\n", Show(typo).c_str(), Show(result).c_str(), Show(lowerWord).c_str());
+                            wprintf(L"  %ls -> %ls (meant %ls)\n", Show(typo).c_str(), Show(result).c_str(), Show(lowerWord).c_str());
                     }
                 }
             }
@@ -971,7 +903,7 @@ namespace
         };
         for (wchar_t c : text)
         {
-            if (std::iswalpha(c))
+            if (CharClasses::IsLetter(c))
                 word += c;
             else
                 check();
@@ -997,22 +929,22 @@ namespace
             engine.Suggest(text, true);
             fastest = (std::min)(fastest, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - started).count());
         }
-        wprintf(L"word:        \"%s\"\n", Show(s.word).c_str());
-        wprintf(L"middle:      \"%s\"%s\n", Show(s.middle).c_str(),
+        wprintf(L"word:        \"%ls\"\n", Show(s.word).c_str());
+        wprintf(L"middle:      \"%ls\"%ls\n", Show(s.middle).c_str(),
             s.middle.empty() ? L"" : s.middleIsActive ? L" (Space applies it)" : L" (click only)");
         if (*s.why != 0)
         {
             std::wstring numbers = s.whyNeeded > 0
                 ? L" (" + std::to_wstring(s.whyFrequency) + L", needs " + std::to_wstring(s.whyNeeded) + L")" : L"";
-            wprintf(L"why:         %s%s\n", s.why, numbers.c_str());
+            wprintf(L"why:         %ls%ls\n", s.why, numbers.c_str());
         }
-        wprintf(L"right:       \"%s\"\n", Show(s.right).c_str());
-        wprintf(L"after Space: \"%s\"\n", Show(AfterSpace(text, s)).c_str());
+        wprintf(L"right:       \"%ls\"\n", Show(s.right).c_str());
+        wprintf(L"after Space: \"%ls\"\n", Show(AfterSpace(text, s)).c_str());
         // What autocorrect alone would say, before the engine's own rules
         // (rare words, forms, compounds, completions) have their say.
         auto raw = engine.GetAutocorrector().Suggest(s.word);
         if (raw)
-            wprintf(L"autocorrect: \"%s\" (confidence %.2f, distance %.2f, %d edit%s)\n", Show(raw->text).c_str(), raw->confidence,
+            wprintf(L"autocorrect: \"%ls\" (confidence %.2f, distance %.2f, %d edit%ls)\n", Show(raw->text).c_str(), raw->confidence,
                 (1.0f - raw->confidence) * static_cast<float>((std::max)(s.word.size(), raw->text.size())), raw->edits,
                 raw->edits == 1 ? L"" : L"s");
         else
@@ -1026,7 +958,7 @@ namespace
             return text;
         };
         if (engine.GetCounts().IsLoaded())
-            wprintf(L"counts:      \"%s\" %.0f, \"%s\" %.0f\n", Show(s.word).c_str(), engine.GetCounts().CountOf(lower(s.word)),
+            wprintf(L"counts:      \"%ls\" %.0f, \"%ls\" %.0f\n", Show(s.word).c_str(), engine.GetCounts().CountOf(lower(s.word)),
                 raw ? Show(raw->text).c_str() : L"-", raw ? engine.GetCounts().CountOf(lower(raw->text)) : 0.0f);
         const Autocorrector::Stats &stats = engine.GetAutocorrector().LastStats();
         wprintf(L"%.0f us (autocorrect looked at %u words, ruled out %u cheaply, measured %u)\n", fastest,
@@ -1038,10 +970,10 @@ namespace
     // one block each, separated by a blank line.
     int ShowSuggestions(SuggestionEngine &engine, const std::wstring &keyboard, const std::wstring &path)
     {
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(FilePath(path), std::ios::binary);
         if (!file.is_open())
         {
-            wprintf(L"can't open %s\n", path.c_str());
+            wprintf(L"can't open %ls\n", path.c_str());
             return 1;
         }
         std::string rawLine;
@@ -1073,10 +1005,10 @@ namespace
         engine.SetKeyboardLayout(AuditKeyboard(engine));
         Dictionary reference;
         bool haveReference = !referencePath.empty() && reference.LoadFromFile(referencePath);
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(FilePath(path), std::ios::binary);
         if (!file.is_open())
         {
-            wprintf(L"can't open %s\n", path.c_str());
+            wprintf(L"can't open %ls\n", path.c_str());
             return 1;
         }
         std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
@@ -1107,14 +1039,14 @@ namespace
                     if (result == lowerWord)
                         ++exact;
                     else if (Env(L"PI_VERBOSE"))
-                        wprintf(L"  %s -> %s (cut from %s)\n", Show(prefix).c_str(), Show(result).c_str(), Show(lowerWord).c_str());
+                        wprintf(L"  %ls -> %ls (cut from %ls)\n", Show(prefix).c_str(), Show(result).c_str(), Show(lowerWord).c_str());
                 }
             }
             word.clear();
         };
         for (wchar_t c : text)
         {
-            if (std::iswalpha(c))
+            if (CharClasses::IsLetter(c))
                 word += c;
             else
                 check();
@@ -1126,372 +1058,6 @@ namespace
     }
 }
 
-static void TestUpdateManifest()
-{
-    using namespace UpdateManifest;
-    Check(L"update: a later day", IsNewer("2026.11.3", "2026.11.2.1830"));
-    Check(L"update: numbers, not text", IsNewer("2026.11.10", "2026.11.9"));
-    Check(L"update: later the same day", IsNewer("2026.11.2.1830", "2026.11.2.905"));
-    Check(L"update: an extra part", IsNewer("2026.11.2.1", "2026.11.2"));
-    Check(L"update: not the same", !IsNewer("2026.11.2", "2026.11.2"));
-    Check(L"update: not an older one", !IsNewer("2026.11.1", "2026.11.2"));
-
-    // A throwaway key, used to sign the way the update manifest is signed.
-    static const unsigned char key[] = { 0x45, 0x43, 0x53, 0x31, 0x20, 0x00, 0x00, 0x00, 0x1E, 0x74, 0x39, 0x65, 0x46, 0x81, 0x45, 0xC1, 0x7F, 0x34, 0xED, 0x86, 0xCB, 0xD5, 0x46, 0xAE, 0xE4, 0x35, 0xEB, 0xAA, 0x76, 0x40, 0x7A, 0xFF, 0xEA, 0xEA, 0x74, 0x3E, 0x1D, 0x62, 0x6A, 0x44, 0x29, 0xC1, 0x0E, 0x45, 0xF2, 0xCA, 0xF1, 0x88, 0xE8, 0xB1, 0x27, 0x86, 0x4B, 0xEF, 0x4B, 0x2C, 0xBD, 0x1C, 0x8A, 0xBC, 0x90, 0xDB, 0xAF, 0xF9, 0x44, 0x75, 0xDB, 0xF0, 0xE5, 0x43, 0xA6, 0x57 };
-    std::string hash(64, '0');
-    std::string signature = "b51d8914a6f14a67d4227695e8395691d4a077c4cdd773732761d545dd7057a94400445be5f70bbcb9473854ad406725ba19ea86e6e373cff4791154d764a4d1";
-    auto parsed = Parse("2026.11.3.1200\nhttps://example.com/a.exe\n" + hash + "\n" + signature + "\n");
-    Check(L"update: parsed", parsed.has_value() && parsed->signature.size() == 64);
-    Check(L"update: http refused", !Parse("1\nhttp://example.com/a.exe\n" + hash + "\n" + signature + "\n"));
-    Check(L"update: no signature refused", !Parse("1\nhttps://example.com/a.exe\n" + hash + "\n"));
-    if (parsed)
-    {
-        Info signedInfo = *parsed;
-        signedInfo.sha256 = "abcd";
-        Check(L"update: signature accepted", VerifySignature(signedInfo, key, sizeof(key)));
-        Info changed = signedInfo;
-        changed.url = "https://example.com/b.exe";
-        Check(L"update: changed URL refused", !VerifySignature(changed, key, sizeof(key)));
-        changed = signedInfo;
-        changed.version = "2026.11.4";
-        Check(L"update: changed version refused", !VerifySignature(changed, key, sizeof(key)));
-        Check(L"update: changed hash refused", !VerifySignature(*parsed, key, sizeof(key)));
-        // Main and reserve key: signed by either one is enough, by neither
-        // is not. The real keys stand in as "a key that didn't sign it".
-        Check(L"update: signed by the second of two keys",
-            VerifyWithAnyKey(signedInfo, { { kUpdatePublicKey, sizeof(kUpdatePublicKey) }, { key, sizeof(key) } }));
-        Check(L"update: signed by the first of two keys",
-            VerifyWithAnyKey(signedInfo, { { key, sizeof(key) }, { kUpdateReservePublicKey, sizeof(kUpdateReservePublicKey) } }));
-        Check(L"update: signed by neither key refused",
-            !VerifyWithAnyKey(signedInfo, { { kUpdatePublicKey, sizeof(kUpdatePublicKey) },
-                { kUpdateReservePublicKey, sizeof(kUpdateReservePublicKey) } }));
-        Check(L"update: the two real keys differ",
-            std::memcmp(kUpdatePublicKey, kUpdateReservePublicKey, sizeof(kUpdatePublicKey)) != 0);
-    }
-    // Each build only takes its own channel's installers.
-    auto named = [](const char *url) { Info info; info.url = url; return info; };
-    const char *regular = "https://raw.githubusercontent.com/o/r/main/TapCorrect-Setup-2026.11.27.1423.exe";
-    const char *diagnostics = "https://raw.githubusercontent.com/o/r/main/TapCorrect-Setup-2026.11.27.1423-diagnostics.exe";
-    Check(L"update channel: regular build, regular installer", IsForChannel(named(regular), false));
-    Check(L"update channel: regular build, diagnostics installer refused", !IsForChannel(named(diagnostics), false));
-    Check(L"update channel: diagnostics build, diagnostics installer", IsForChannel(named(diagnostics), true));
-    Check(L"update channel: diagnostics build, regular installer refused", !IsForChannel(named(regular), true));
-    Check(L"update channel: the old file names", IsForChannel(named("https://x/PredictiveInput-Setup-2026.11.9.1933.exe"), false) &&
-        IsForChannel(named("https://x/PredictiveInput-Setup-2026.11.9.1933-diagnostics.exe"), true));
-    Check(L"update channel: case", !IsForChannel(named("https://x/TapCorrect-Setup-1-Diagnostics.EXE"), false) &&
-        IsForChannel(named("https://x/TapCorrect-Setup-1-Diagnostics.EXE"), true));
-    Check(L"update channel: diagnostics in a folder name only", !IsForChannel(named("https://x/diagnostics-x/TapCorrect-Setup-1.exe"), true));
-    Check(L"update channel: a query doesn't count", !IsForChannel(named("https://x/TapCorrect-Setup-1.exe?-diagnostics.exe"), true));
-    Check(L"update channel: not an exe", !IsForChannel(named("https://x/TapCorrect-Setup-1.zip"), false));
-    Check(L"update: SHA-256", Sha256Hex("abc", 3) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-}
-
-// A Debug build's log carries the length of typed text, not the text,
-// unless built with PI_LOG_TEXT.
-static void TestLogText()
-{
-#ifdef PI_LOG_TEXT
-    Check(L"log: the text (PI_LOG_TEXT)", Logging::Text(L"secret") == L"secret");
-#else
-    Check(L"log: only the length of typed text", Logging::Text(L"secret") == L"<6 chars>");
-#endif
-}
-
-// A damaged counts file is refused, not loaded at whatever size it claims.
-static void TestDamagedWordCounts()
-{
-    wchar_t temp[MAX_PATH]{};
-    GetTempPathW(MAX_PATH, temp);
-    std::wstring path = std::wstring(temp) + L"pi-counts-test-" + std::to_wstring(GetCurrentProcessId()) + L".bin";
-    {
-        std::ofstream out(path, std::ios::binary);
-        const char header[8] = { 'P', 'I', 'W', 'C', '\xFF', '\xFF', '\xFF', '\x7F' };
-        out.write(header, sizeof(header));
-        out.write("0123456789", 10);
-    }
-    WordCounts counts;
-    bool loaded = true;
-    try
-    {
-        loaded = counts.LoadFromFile(path);
-    }
-    catch (...)
-    {
-    }
-    Check(L"word counts: a damaged file is refused", !loaded);
-    DeleteFileW(path.c_str());
-}
-
-// The changeable keys: stored shape, names, and which keys an action may take.
-static void TestShortcuts()
-{
-    using namespace Shortcuts;
-    Key ctrlTap{ VK_CONTROL, 0 };
-    Key shiftTap{ VK_SHIFT, 0 };
-    Key ctrlShiftQ{ 'Q', MOD_CONTROL | MOD_SHIFT };
-    Key f8{ VK_F8, 0 };
-    Key ctrlAltK{ 'K', MOD_CONTROL | MOD_ALT };
-
-    Check(L"shortcuts: pack and unpack keep a key",
-        Unpack(Pack(ctrlShiftQ), Action::SwitchLanguage) == ctrlShiftQ && Unpack(Pack(f8), Action::Keep) == f8);
-    Check(L"shortcuts: 0 unpacks to the default", Unpack(0, Action::TakeRight) == Default(Action::TakeRight) &&
-        Unpack(0, Action::ToggleEnabled) == Default(Action::ToggleEnabled));
-    Check(L"shortcuts: a lone Alt unpacks to the default",
-        Unpack(Pack(Key{ VK_MENU, 0 }), Action::TakeRight) == Default(Action::TakeRight));
-    Check(L"shortcuts: Ctrl with a modifier unpacks to the default",
-        Unpack(Pack(Key{ VK_CONTROL, MOD_SHIFT }), Action::TakeRight) == Default(Action::TakeRight));
-    Check(L"shortcuts: a Shift tap unpacks as a tap", Unpack(Pack(shiftTap), Action::TakeRight) == shiftTap);
-    Check(L"shortcuts: taps are Ctrl or Shift alone", ctrlTap.IsTap() && shiftTap.IsTap() && !ctrlShiftQ.IsTap() &&
-        !Key{ VK_MENU, 0 }.IsTap());
-
-    Check(L"shortcuts: German names", Name(ctrlShiftQ, true) == L"Strg+Umschalt+Q" && Name(ctrlTap, true) == L"Strg" &&
-        Name(Key{ VK_ESCAPE, 0 }, true) == L"Esc" && Name(ctrlAltK, true) == L"Strg+Alt+K");
-    Check(L"shortcuts: English names", Name(ctrlShiftQ, false) == L"Ctrl+Shift+Q" && Name(f8, false) == L"F8" &&
-        Name(Key{ VK_DELETE, MOD_CONTROL }, false) == L"Ctrl+Delete");
-
-    Check(L"shortcuts: the defaults are allowed", Check(Action::TakeRight, Default(Action::TakeRight)) != Problem::Reserved &&
-        Check(Action::TakeRight, Default(Action::TakeRight)) != Problem::TypesText);
-    Check(L"shortcuts: a tap for the bar", Check(Action::TakeRight, shiftTap) == Problem::None);
-    Check(L"shortcuts: a tap isn't a global shortcut", Check(Action::SwitchLanguage, shiftTap) == Problem::NeedsModifier);
-    Check(L"shortcuts: a lone Alt or Win is no key", Check(Action::Keep, Key{ VK_MENU, 0 }) == Problem::NotATap &&
-        Check(Action::Keep, Key{ VK_LWIN, 0 }) == Problem::NotATap);
-    Check(L"shortcuts: a letter types text", Check(Action::Keep, Key{ 'K', 0 }) == Problem::TypesText &&
-        Check(Action::Keep, Key{ 'K', MOD_SHIFT }) == Problem::TypesText);
-    Check(L"shortcuts: Space, Enter, Backspace and arrows stay the app's",
-        Check(Action::Keep, Key{ VK_SPACE, 0 }) == Problem::Reserved && Check(Action::Keep, Key{ VK_RETURN, 0 }) == Problem::Reserved &&
-        Check(Action::Keep, Key{ VK_BACK, 0 }) == Problem::Reserved && Check(Action::TakeRight, Key{ VK_LEFT, 0 }) == Problem::Reserved);
-    Check(L"shortcuts: Ctrl+Space is fine for the bar", Check(Action::TakeRight, Key{ VK_SPACE, MOD_CONTROL }) == Problem::None);
-    Check(L"shortcuts: an F key alone for the bar and as global", Check(Action::Keep, f8) == Problem::None &&
-        Check(Action::ToggleEnabled, f8) == Problem::None);
-    Check(L"shortcuts: a global shortcut needs Ctrl or Alt", Check(Action::ToggleEnabled, Key{ 'Q', MOD_SHIFT }) != Problem::None &&
-        Check(Action::ToggleEnabled, Key{ VK_HOME, 0 }) == Problem::NeedsModifier);
-    Check(L"shortcuts: Ctrl+Alt (AltGr) with a letter is refused only if it types",
-        Check(Action::ToggleEnabled, ctrlAltK) == Problem::None);
-    Check(L"shortcuts: another action's key is taken",
-        Check(Action::ToggleEnabled, Default(Action::SwitchLanguage)) == Problem::TakenByOther &&
-        Check(Action::Keep, Default(Action::TakeRight)) == Problem::TakenByOther);
-    Check(L"shortcuts: an action's own key isn't taken", Check(Action::ToggleEnabled, Default(Action::ToggleEnabled)) == Problem::None);
-    Check(L"shortcuts: an input method's stand-in (VK_PROCESSKEY) is no key",
-        Check(Action::TakeRight, Key{ VK_PROCESSKEY, MOD_CONTROL }) == Problem::Reserved &&
-        Unpack(Pack(Key{ VK_PROCESSKEY, MOD_CONTROL }), Action::TakeRight) == Default(Action::TakeRight));
-    Check(L"shortcuts: Alt with a letter for a global shortcut", Check(Action::ToggleEnabled, Key{ 'Q', MOD_ALT }) == Problem::None);
-}
-
-// Named objects: ours are trusted, one created first at low integrity isn't.
-static void TestProcessSecurity()
-{
-    using namespace ProcessSecurity;
-    std::wstring base = L"Local\\PredictiveInputTest" + std::to_wstring(GetCurrentProcessId()) + L"-";
-    std::wstring sectionName = base + L"section";
-    bool created = false;
-    HANDLE section = CreateMapping(sectionName.c_str(), 64, &created);
-    Check(L"process security: section created", section != nullptr && created);
-    HANDLE reader = OpenMappingForRead(sectionName.c_str());
-    Check(L"process security: our section is trusted", reader != nullptr);
-    bool again = true;
-    HANDLE second = CreateMapping(sectionName.c_str(), 64, &again);
-    Check(L"process security: ours opened again, not created", second != nullptr && !again);
-    for (HANDLE h : { section, reader, second })
-    {
-        if (h != nullptr)
-            CloseHandle(h);
-    }
-    // An older version's objects: default security, no label.
-    std::wstring olderName = base + L"older";
-    HANDLE older = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 64, olderName.c_str());
-    HANDLE olderReader = OpenMappingForRead(olderName.c_str());
-    Check(L"process security: an older version's section is trusted", olderReader != nullptr);
-    for (HANDLE h : { older, olderReader })
-    {
-        if (h != nullptr)
-            CloseHandle(h);
-    }
-
-    // Created first by something at low integrity (anyone may write it).
-    PSECURITY_DESCRIPTOR lowSd = nullptr;
-    ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:(A;;GA;;;WD)S:(ML;;NW;;;LW)", SDDL_REVISION_1, &lowSd, nullptr);
-    SECURITY_ATTRIBUTES low{ sizeof(low), lowSd, FALSE };
-    std::wstring squattedName = base + L"squatted";
-    HANDLE squatter = CreateFileMappingW(INVALID_HANDLE_VALUE, &low, PAGE_READWRITE, 0, 64, squattedName.c_str());
-    Check(L"process security: test object at low integrity", squatter != nullptr);
-    Check(L"process security: not squatted yet", !Squatted());
-    HANDLE squattedReader = OpenMappingForRead(squattedName.c_str());
-    Check(L"process security: a low-integrity section isn't read", squattedReader == nullptr);
-    HANDLE squattedWriter = CreateMapping(squattedName.c_str(), 64, nullptr);
-    Check(L"process security: nor written", squattedWriter == nullptr && Squatted());
-    std::wstring lockName = base + L"lock";
-    HANDLE lowMutex = CreateMutexW(&low, FALSE, lockName.c_str());
-    HANDLE lock = OpenLockMutex(lockName.c_str());
-    Check(L"process security: a low-integrity mutex isn't used", lowMutex != nullptr && lock == nullptr);
-    HANDLE instance = nullptr;
-    Check(L"process security: a taken tray name is blocked", ClaimSingleInstance(lockName.c_str(), instance) == Instance::Blocked);
-    std::wstring trayName = base + L"tray";
-    HANDLE first = nullptr;
-    HANDLE secondTray = nullptr;
-    Check(L"process security: the first tray", ClaimSingleInstance(trayName.c_str(), first) == Instance::First && first != nullptr);
-    Check(L"process security: a second tray", ClaimSingleInstance(trayName.c_str(), secondTray) == Instance::AnotherRunning);
-    for (HANDLE h : { squatter, squattedReader, squattedWriter, lowMutex, lock, instance, first, secondTray })
-    {
-        if (h != nullptr)
-            CloseHandle(h);
-    }
-    if (lowSd != nullptr)
-        LocalFree(lowSd);
-    std::wstring ownLock = base + L"own";
-    HANDLE ownMutex = OpenLockMutex(ownLock.c_str());
-    Check(L"process security: our own lock mutex", ownMutex != nullptr);
-    if (ownMutex != nullptr)
-        CloseHandle(ownMutex);
-    wprintf(L"process security: this process may write user files: %ls\n", MayWriteUserFiles() ? L"yes" : L"no (above medium integrity)");
-}
-
-// The downloaded installer stays as checked until it runs, and still runs.
-static void TestInstallerFile()
-{
-    wchar_t temp[MAX_PATH]{};
-    GetTempPathW(MAX_PATH, temp);
-    std::wstring parent = std::wstring(temp) + L"pi-installer-test-" + std::to_wstring(GetCurrentProcessId());
-    // Any small program stands in for the installer: a copy of cmd.exe.
-    std::string bytes;
-    {
-        wchar_t system[MAX_PATH]{};
-        GetSystemDirectoryW(system, MAX_PATH);
-        std::ifstream in(std::wstring(system) + L"\\cmd.exe", std::ios::binary);
-        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    }
-    constexpr size_t kMax = 64 * 1024 * 1024;
-    std::string sha256 = UpdateManifest::Sha256Hex(bytes.data(), bytes.size());
-    Check(L"installer file: a wrong hash is refused",
-        !InstallerFile::SaveAndLock(parent, bytes, std::string(64, '0'), kMax).has_value());
-    auto locked = InstallerFile::SaveAndLock(parent, bytes, sha256, kMax);
-    Check(L"installer file: saved and locked", locked.has_value());
-    if (!locked)
-        return;
-    std::wstring folder = locked->path.substr(0, locked->path.rfind(L'\\'));
-    Check(L"installer file: in a folder of its own", folder.find(L"\\update-") != std::wstring::npos);
-    HANDLE writer = CreateFileW(locked->path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING, 0, nullptr);
-    Check(L"installer file: can't be written", writer == INVALID_HANDLE_VALUE);
-    if (writer != INVALID_HANDLE_VALUE)
-        CloseHandle(writer);
-    Check(L"installer file: can't be deleted", !DeleteFileW(locked->path.c_str()));
-    Check(L"installer file: can't be renamed", !MoveFileW(locked->path.c_str(), (locked->path + L".x").c_str()));
-    Check(L"installer file: its folder can't be renamed", !MoveFileW(folder.c_str(), (folder + L"x").c_str()));
-    Check(L"installer file: the folder above can't be renamed", !MoveFileW(parent.c_str(), (parent + L"x").c_str()));
-    Check(L"installer file: still matches", InstallerFile::StillMatches(*locked, kMax));
-    // Windows runs it while it's locked (the update would never start otherwise).
-    SHELLEXECUTEINFOW run{};
-    run.cbSize = sizeof(run);
-    run.fMask = SEE_MASK_NOASYNC | SEE_MASK_NOCLOSEPROCESS;
-    run.lpFile = locked->path.c_str();
-    run.lpParameters = L"/c exit 7";
-    run.nShow = SW_HIDE;
-    DWORD exitCode = 0;
-    if (ShellExecuteExW(&run) && run.hProcess != nullptr)
-    {
-        WaitForSingleObject(run.hProcess, 10000);
-        GetExitCodeProcess(run.hProcess, &exitCode);
-        CloseHandle(run.hProcess);
-    }
-    Check(L"installer file: runs while locked", exitCode == 7);
-    InstallerFile::Close(*locked);
-    InstallerFile::DeleteOld(parent);
-    Check(L"installer file: old downloads deleted", GetFileAttributesW(folder.c_str()) == INVALID_FILE_ATTRIBUTES);
-    RemoveDirectoryW(parent.c_str());
-}
-
-static void TestDiagnostics()
-{
-    using namespace Diagnostics;
-    Check(L"diagnostics: a line", FormatLine(L"2026-11-06 00:12:34", L"2026.11.6.1", L"discord.exe", L"de", L"correct",
-        { L"space", L"trags", L"trage" }) == "2026-11-06 00:12:34\t2026.11.6.1\tdiscord.exe\tde\tcorrect\tspace\ttrags\ttrage\n");
-    Check(L"diagnostics: no fields", FormatLine(L"t", L"v", L"a", L"-", L"on", {}) == "t\tv\ta\t-\ton\n");
-    const std::vector<std::wstring_view> four{ L"edited", L"Tiert", L"Ziert", L"Tiers" };
-    Check(L"diagnostics: four fields", FormatLine(L"t", L"v", L"a", L"de", L"undone", std::span<const std::wstring_view>(four)) ==
-        "t\tv\ta\tde\tundone\tedited\tTiert\tZiert\tTiers\n");
-    Check(L"diagnostics: UTF-8", FormatLine(L"t", L"v", L"a", L"de", L"undo", { L"gro\x00DF", L"Gr\x00FC\x00DF" }) ==
-        "t\tv\ta\tde\tundo\tgro\xC3\x9F\tGr\xC3\xBC\xC3\x9F\n");
-    Check(L"diagnostics: a line stays one line", FormatLine(L"t", L"v", L"a", L"en", L"keep", { L"a\tb\r\nc" }) ==
-        "t\tv\ta\ten\tkeep\ta b  c\n");
-    Check(L"diagnostics: off without the tray", true); // Record returns at once (LanguageState::IsDiagnosticsOn)
-    Record(L"en", L"test"); // must not crash or write without the tray's mapping
-    // Never a password: only plain words are written, the rest as "*".
-    Check(L"diagnostics: a word", Masked(L"trags") == L"trags");
-    Check(L"diagnostics: umlauts", Masked(L"Gr\x00FC\x00DF") == L"Gr\x00FC\x00DF");
-    Check(L"diagnostics: an apostrophe", Masked(L"trag's") == L"trag's");
-    Check(L"diagnostics: a hyphen", Masked(L"E-Mail") == L"E-Mail");
-    Check(L"diagnostics: a digit is masked", Masked(L"hunter2") == L"*");
-    Check(L"diagnostics: a symbol is masked", Masked(L"P@ssword") == L"*");
-    Check(L"diagnostics: a space is masked", Masked(L"the ") == L"*");
-    Check(L"diagnostics: one letter is masked", Masked(L"a") == L"*");
-    Check(L"diagnostics: a long string is masked", !IsPlainWord(std::wstring(33, L'a')));
-}
-
-static void TestBackgroundWriter()
-{
-    // Writes leave the caller at once and run in the order queued (a
-    // learned word before its take-back), also when queued from several
-    // threads at once.
-    SRWLOCK lock = SRWLOCK_INIT;
-    std::vector<int> done;
-    HANDLE finished = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    constexpr int kWrites = 200;
-    DWORD caller = GetCurrentThreadId();
-    bool otherThread = true;
-    for (int i = 0; i < kWrites; ++i)
-    {
-        BackgroundWriter::Queue([&, i]()
-        {
-            AcquireSRWLockExclusive(&lock);
-            done.push_back(i);
-            if (GetCurrentThreadId() == caller)
-                otherThread = false;
-            bool last = static_cast<int>(done.size()) == kWrites;
-            ReleaseSRWLockExclusive(&lock);
-            if (last)
-                SetEvent(finished);
-        });
-    }
-    bool allRan = WaitForSingleObject(finished, 5000) == WAIT_OBJECT_0;
-    bool inOrder = allRan;
-    for (int i = 0; allRan && i < kWrites; ++i)
-        inOrder = inOrder && done[i] == i;
-    CloseHandle(finished);
-    Check(L"background writer: every write ran", allRan);
-    Check(L"background writer: in the order queued", inOrder);
-    Check(L"background writer: not on the caller's thread", otherThread);
-}
-
-// Last of all: once engaged, the brake stays engaged for the process.
-static void TestBrake()
-{
-#ifdef _DEBUG
-    constexpr DWORD kSlow = 1600; // the thresholds are ten times higher in Debug
-#else
-    constexpr DWORD kSlow = 160;
-#endif
-    auto slowCall = [&](bool excused)
-    {
-        Brake::Timer timer(L"test");
-        if (excused)
-            Brake::ExcuseCurrent();
-        Sleep(kSlow);
-    };
-    { Brake::Timer fast(L"test"); }
-    Check(L"brake: a fast call changes nothing", !Brake::Engaged());
-    slowCall(false);
-    slowCall(false);
-    Check(L"brake: two slow calls aren't enough", !Brake::Engaged());
-    slowCall(true);
-    Check(L"brake: an excused slow call doesn't count", !Brake::Engaged());
-    {
-        // Nested: only the outer call counts, once.
-        Brake::Timer outer(L"test");
-        Brake::Timer inner(L"test");
-        Sleep(kSlow);
-    }
-    Check(L"brake: the third slow call engages it", Brake::Engaged());
-}
 
 namespace
 {
@@ -1541,32 +1107,54 @@ namespace
     }
 }
 
-int wmain(int argc, wchar_t **argv)
+// A damaged counts file is refused, not loaded at whatever size it claims.
+static void TestDamagedWordCounts()
 {
-    // Never into a real diagnostics file (a running tray may have
-    // recording on).
-    Diagnostics::OffInThisProcess();
-    wchar_t exePath[MAX_PATH];
-    GetModuleFileNameW(nullptr, exePath, MAX_PATH);
-    std::wstring dir(exePath);
-    dir.resize(dir.find_last_of(L"\\/") + 1);
-    std::wstring dictionaryDir = dir + L"dictionaries\\";
+    std::wstring path = TempFolder() + L"pi-counts-test-" + std::to_wstring(ProcessId()) + L".bin";
+    {
+        std::ofstream out(FilePath(path), std::ios::binary);
+        const char header[8] = { 'P', 'I', 'W', 'C', '\xFF', '\xFF', '\xFF', '\x7F' };
+        out.write(header, sizeof(header));
+        out.write("0123456789", 10);
+    }
+    WordCounts counts;
+    bool loaded = true;
+    try
+    {
+        loaded = counts.LoadFromFile(path);
+    }
+    catch (...)
+    {
+    }
+    Check(L"word counts: a damaged file is refused", !loaded);
+    std::error_code ignored;
+    std::filesystem::remove(FilePath(path), ignored);
+}
 
-    SuggestionEngine english;
-    SuggestionEngine german;
-    SuggestionEngine spanish;
+static int Run(int argc, wchar_t **argv)
+{
+    std::wstring dictionaryDir = ExecutableFolder() + L"dictionaries" + PathSeparator();
+
+    // One engine per language of languages.h, by its number.
+    std::array<SuggestionEngine, Languages::kCount> engines;
+    SuggestionEngine &english = engines[static_cast<int>(Languages::Language::English)];
+    SuggestionEngine &german = engines[static_cast<int>(Languages::Language::German)];
+    SuggestionEngine &spanish = engines[static_cast<int>(Languages::Language::Spanish)];
     g_spanishEngine = &spanish;
     auto loadStarted = std::chrono::steady_clock::now();
-    // Spanish only where it's used, as in the text service for someone who
-    // doesn't write it: the --audit line below is what German and English
-    // cost alone.
-    bool needsSpanish = argc < 3 || std::wstring(argv[2]).starts_with(L"es") ||
-        (argc >= 5 && std::wstring(argv[1]) == L"--detect");
-    if (!english.Load(dictionaryDir, L"en_US") || !german.Load(dictionaryDir, L"de_DE") ||
-        (needsSpanish && !spanish.Load(dictionaryDir, L"es_ES")))
+    // A language not loaded at start only where it's used, as in the text
+    // service for someone who doesn't write it: the --audit line below is
+    // what the others cost alone.
+    std::array<bool, Languages::kCount> loaded = {};
+    for (const Languages::Info &info : Languages::kTable)
     {
-        wprintf(L"Failed to load the word lists from %s\n", dictionaryDir.c_str());
-        return 1;
+        loaded[static_cast<int>(info.language)] = info.loadedAtStart || argc < 3 ||
+            std::wstring(argv[2]).starts_with(info.shortCode) || (argc >= 5 && std::wstring(argv[1]) == L"--detect");
+        if (loaded[static_cast<int>(info.language)] && !engines[static_cast<int>(info.language)].Load(dictionaryDir, info.code))
+        {
+            wprintf(L"Failed to load the word lists from %ls\n", dictionaryDir.c_str());
+            return 1;
+        }
     }
     double loadMillis = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - loadStarted).count();
 
@@ -1576,18 +1164,31 @@ int wmain(int argc, wchar_t **argv)
     // aid; 0 turns it off).
     int otherMin = SuggestionEngine::kOtherLanguageMinFrequency;
     if (auto value = Env(L"PI_OTHER_LANGUAGE_MIN"))
-        otherMin = _wtoi(value->c_str());
-    german.SetOtherLanguage(otherMin > 0 ? &english.GetPredictor().GetDictionary() : nullptr, otherMin);
-    if (needsSpanish && !Env(L"PI_SPANISH_NO_ENGLISH"))
-        spanish.SetOtherLanguage(otherMin > 0 ? &english.GetPredictor().GetDictionary() : nullptr, otherMin);
-    auto engineFor = [&](const std::wstring &language) -> SuggestionEngine &
+        otherMin = ToInt(value->c_str());
+    // PI_SPANISH_NO_ENGLISH: Spanish without its borrowed English words.
+    for (const Languages::Info &info : Languages::kTable)
     {
-        return language.starts_with(L"de") ? german : language.starts_with(L"es") ? spanish : english;
-    };
+        if (!info.borrowsFrom || !loaded[static_cast<int>(info.language)] ||
+            (info.language == Languages::Language::Spanish && Env(L"PI_SPANISH_NO_ENGLISH")))
+        {
+            continue;
+        }
+        engines[static_cast<int>(info.language)].SetOtherLanguage(
+            otherMin > 0 ? &engines[static_cast<int>(*info.borrowsFrom)].GetPredictor().GetDictionary() : nullptr, otherMin);
+    }
+    // "de", "de/qwertz", "es": the language of a short code, else English.
     auto languageFor = [](const std::wstring &language)
     {
-        return language == L"de" ? LanguageDetector::Language::German
-            : language == L"es" ? LanguageDetector::Language::Spanish : LanguageDetector::Language::English;
+        for (const Languages::Info &info : Languages::kTable)
+        {
+            if (language.starts_with(info.shortCode))
+                return info.language;
+        }
+        return Languages::Language::English;
+    };
+    auto engineFor = [&](const std::wstring &language) -> SuggestionEngine &
+    {
+        return engines[static_cast<int>(languageFor(language))];
     };
 
     if (argc == 4 && std::wstring(argv[1]) == L"--suggest")
@@ -1601,13 +1202,18 @@ int wmain(int argc, wchar_t **argv)
         return ShowSuggestion(engine, keyboard, text);
     }
 
+#ifdef _WIN32
+    if (argc == 2 && std::wstring(argv[1]) == L"--char-classes")
+        return CompareCharClasses();
+#endif
+
     if ((argc == 4 || argc == 5) && std::wstring(argv[1]) == L"--prefixes")
         return PrefixAudit(engineFor(argv[2]), argv[3], argc == 5 ? argv[4] : L"");
 
     if (argc >= 5 && std::wstring(argv[1]) == L"--detect")
     {
-        SuggestionEngine *engines[] = { &english, &german, &spanish };
-        return DetectAudit(engines, languageFor(argv[2]), argv[3], languageFor(argv[4]), argc, argv);
+        SuggestionEngine *all[] = { &english, &german, &spanish };
+        return DetectAudit(all, languageFor(argv[2]), argv[3], languageFor(argv[4]), argc, argv);
     }
 
     if ((argc == 4 || argc == 5) && std::wstring(argv[1]) == L"--typos")
@@ -1618,28 +1224,44 @@ int wmain(int argc, wchar_t **argv)
         int result = Audit(engineFor(argv[2]), argv[3]);
         // What every app the text service types in pays for both word
         // lists (it loads them on first use).
-        PROCESS_MEMORY_COUNTERS memory{};
-        GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof(memory));
+        MemoryUse memory = ProcessMemory();
         wprintf(L"word lists: loaded in %.0f ms, working set %.0f MB (peak while loading %.0f MB)\n", loadMillis,
-            memory.WorkingSetSize / (1024.0 * 1024.0), memory.PeakWorkingSetSize / (1024.0 * 1024.0));
+            memory.now, memory.peak);
         return result;
     }
 
-    RunCaseFile(PI_TESTS_DIR "suggestion_cases.txt", english, german, spanish);
-    TestUpdateManifest();
-    TestInstallerFile();
-    TestProcessSecurity();
-    TestShortcuts();
+    RunCaseFile(PI_TESTS_DIR "suggestion_cases.txt", engines);
+    RunTypingChecks(dictionaryDir, PI_TESTS_DIR "suggestion_cases.txt");
+    RunBarChecks();
+#ifdef _WIN32
+    RunWindowsChecks();
+#endif
     TestDamagedWordCounts();
-    TestLogText();
-    TestDiagnostics();
-    TestBackgroundWriter();
-    TestBrake();
     RunWordListChecks(english, german);
     RunLearningChecks(english, german);
     RunShortcutChecks(english, german, dictionaryDir);
     RunSpanishChecks(english, german, spanish);
 
-    wprintf(L"%d passed, %d failed\n", g_passes, g_failures);
-    return g_failures;
+    wprintf(L"%d passed, %d failed\n", PassedChecks(), FailedChecks());
+    return FailedChecks();
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t **argv)
+{
+    return Run(argc, argv);
+}
+#else
+// The arguments as UTF-8, as everywhere outside Windows.
+int main(int argc, char **argv)
+{
+    std::vector<std::wstring> arguments;
+    for (int i = 0; i < argc; ++i)
+        arguments.push_back(Utf8ToWide(argv[i]));
+    std::vector<wchar_t *> pointers;
+    for (std::wstring &argument : arguments)
+        pointers.push_back(argument.data());
+    pointers.push_back(nullptr);
+    return Run(argc, pointers.data());
+}
+#endif

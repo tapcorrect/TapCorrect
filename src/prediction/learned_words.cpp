@@ -1,9 +1,9 @@
 #include "casing.h"
+#include "char_classes.h"
 #include "learned_words.h"
 #include "utf8.h"
 
 #include <algorithm>
-#include <cwctype>
 
 namespace
 {
@@ -127,9 +127,9 @@ bool LearnedWords::IsLearnable(std::wstring_view word)
     bool haveLetter = false;
     for (wchar_t c : word)
     {
-        if (std::iswalpha(c))
+        if (CharClasses::IsLetter(c))
             haveLetter = true;
-        else if (!std::iswdigit(c) && c != L'\'' && c != L'-' && c != 0x2018 && c != 0x2019)
+        else if (!CharClasses::IsDigit(c) && c != L'\'' && c != L'-' && c != 0x2018 && c != 0x2019)
             return false;
     }
     return haveLetter;

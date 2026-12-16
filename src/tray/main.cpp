@@ -565,8 +565,7 @@ namespace
         LanguageState::Language current = LanguageState::Read();
         for (LanguageState::Language language : TrayLanguages::Written())
         {
-            UINT id = language == LanguageState::Language::German ? kMenuIdGerman
-                : language == LanguageState::Language::Spanish ? kMenuIdSpanish : kMenuIdEnglish;
+            UINT id = kMenuIdSelectBase + static_cast<UINT>(language);
             std::wstring label = WithShortcut(LanguageName(language), Shortcuts::Action::SwitchLanguage, g_switchLanguageHotkeyRegistered);
             AppendMenuW(menu, MF_STRING | (current == language ? MF_CHECKED : 0), id, label.c_str());
         }
@@ -696,20 +695,6 @@ namespace
         case WM_COMMAND:
             switch (LOWORD(wParam))
             {
-            case kMenuIdEnglish:
-                SetLanguage(LanguageState::Language::English);
-                break;
-            case kMenuIdGerman:
-                SetLanguage(LanguageState::Language::German);
-                break;
-            case kMenuIdSpanish:
-                SetLanguage(LanguageState::Language::Spanish);
-                break;
-            case kMenuIdWrittenBase + static_cast<UINT>(LanguageState::Language::English):
-            case kMenuIdWrittenBase + static_cast<UINT>(LanguageState::Language::German):
-            case kMenuIdWrittenBase + static_cast<UINT>(LanguageState::Language::Spanish):
-                ToggleWritten(static_cast<LanguageState::Language>(LOWORD(wParam) - kMenuIdWrittenBase));
-                break;
             case kMenuIdAutoStart:
                 LanguageState::SetAutoStartEnabled(!LanguageState::IsAutoStartEnabled());
                 break;
@@ -770,7 +755,11 @@ namespace
                 break;
             }
             default:
-                if (LOWORD(wParam) >= kMenuIdHighlightBase &&
+                if (LOWORD(wParam) >= kMenuIdSelectBase && LOWORD(wParam) < kMenuIdSelectBase + LanguageState::kLanguageCount)
+                    SetLanguage(Languages::FromValue(LOWORD(wParam) - kMenuIdSelectBase));
+                else if (LOWORD(wParam) >= kMenuIdWrittenBase && LOWORD(wParam) < kMenuIdWrittenBase + LanguageState::kLanguageCount)
+                    ToggleWritten(Languages::FromValue(LOWORD(wParam) - kMenuIdWrittenBase));
+                else if (LOWORD(wParam) >= kMenuIdHighlightBase &&
                          LOWORD(wParam) < kMenuIdHighlightBase + HighlightColors::kCount)
                 {
                     LanguageState::Highlight highlight = LanguageState::HighlightSetting();

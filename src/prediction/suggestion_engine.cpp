@@ -1,11 +1,12 @@
 #include "casing.h"
+#include "char_classes.h"
 #include "suggestion_engine.h"
 #include "utf8.h"
+#include "word_set.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
-#include <cwctype>
 #include <fstream>
 #include <vector>
 
@@ -48,17 +49,6 @@ namespace
     // any completion - one adjacent-key substitution (0.35) or one swap
     // (0.2), see autocorrect.cpp and Suggest.
     constexpr float kSameLengthSlipCost = 0.35f;
-
-    // German noun endings with one plural.
-    struct Plural { const wchar_t *singular; const wchar_t *plural; };
-    constexpr Plural kPlurals[] = { { L"ion", L"ionen" }, { L"t\x00E4t", L"t\x00E4ten" }, { L"ung", L"ungen" },
-        { L"heit", L"heiten" }, { L"keit", L"keiten" }, { L"schaft", L"schaften" } };
-
-    bool HasNounEnding(const std::wstring &lowerWord)
-    {
-        return std::any_of(std::begin(kPlurals), std::end(kPlurals), [&](const Plural &plural)
-            { return lowerWord.ends_with(plural.singular) || lowerWord.ends_with(plural.plural); });
-    }
 
     // How common a learned word counts as, for ranking it among completions
     // and corrections: like a fairly common word (the word lists' counts
@@ -111,7 +101,7 @@ namespace
     {
         for (size_t i = 1; i < word.size(); ++i)
         {
-            if (std::iswupper(word[i]) && std::iswlower(word[i - 1]))
+            if (CharClasses::IsUpper(word[i]) && CharClasses::IsLower(word[i - 1]))
                 return true;
         }
         return false;
@@ -120,7 +110,7 @@ namespace
     std::wstring MatchLeadingCase(const std::wstring &typed, std::wstring suggestion)
     {
         if (!typed.empty() && !suggestion.empty() &&
-            std::iswupper(typed[0]) && std::iswlower(suggestion[0]))
+            CharClasses::IsUpper(typed[0]) && CharClasses::IsLower(suggestion[0]))
         {
             suggestion[0] = static_cast<wchar_t>(Casing::Upper(suggestion[0]));
         }
@@ -198,7 +188,7 @@ namespace
             return false;
         size_t tokenEnd = i - 1;
         size_t tokenStart = tokenEnd;
-        while (tokenStart > 0 && (std::iswalnum(text[tokenStart - 1]) || text[tokenStart - 1] == L'.'))
+        while (tokenStart > 0 && (CharClasses::IsLetterOrDigit(text[tokenStart - 1]) || text[tokenStart - 1] == L'.'))
             --tokenStart;
         std::wstring token(text.substr(tokenStart, tokenEnd - tokenStart));
         if (token.empty())
@@ -206,10 +196,10 @@ namespace
 
         bool allDigits = true;
         for (wchar_t c : token)
-            allDigits = allDigits && std::iswdigit(c);
+            allDigits = allDigits && CharClasses::IsDigit(c);
         if (allDigits)
             return false;
-        if (token.size() == 1 && std::iswalpha(token[0]))
+        if (token.size() == 1 && CharClasses::IsLetter(token[0]))
             return false;
 
         token = ToLower(std::move(token));
@@ -228,8 +218,8 @@ size_t FindWordStart(std::wstring_view text)
     while (start > 0)
     {
         wchar_t c = text[start - 1];
-        bool inWord = std::iswalnum(c) ||
-            (IsApostrophe(c) && start >= 2 && std::iswalnum(text[start - 2]));
+        bool inWord = CharClasses::IsLetterOrDigit(c) ||
+            (IsApostrophe(c) && start >= 2 && CharClasses::IsLetterOrDigit(text[start - 2]));
         if (!inWord)
             break;
         --start;
@@ -297,11 +287,11 @@ bool SuggestionEngine::IsUnknownWord(const std::wstring &word) const
 {
     // Letters (and apostrophes inside: "y'know"), no digits - a code or a
     // number typed three times isn't a word to complete.
-    if (word.size() < 3 || !std::iswalpha(word.front()) || !std::iswalpha(word.back()))
+    if (word.size() < 3 || !CharClasses::IsLetter(word.front()) || !CharClasses::IsLetter(word.back()))
         return false;
     for (wchar_t c : word)
     {
-        if (!std::iswalpha(c) && !IsApostrophe(c))
+        if (!CharClasses::IsLetter(c) && !IsApostrophe(c))
             return false;
     }
     std::wstring lower = ToLower(word);
@@ -444,21 +434,20 @@ bool SuggestionEngine::Load(const std::wstring &directory, const std::wstring &l
     ok = _names.LoadFromFile(directory + language + L"_names.txt") && ok;
     ok = _contractions.LoadFromFile(directory + language + L"_contractions.txt") && ok;
     ok = LoadAbbreviations(directory + language + L"_abbreviations.txt") && ok;
-    // Optional: only German has one.
-    LoadWordSet(directory + language + L"_noun_markers.txt", _nounMarkers);
-    LoadWordSet(directory + language + L"_s_stems.txt", _spokenSStems);
     // Optional too; used only once the user turns shortcuts on.
     _shippedShortcuts = LoadShortcutList(directory + language + L"_shortcuts.txt");
     SetShortcuts(_shortcutsOn, UserShortcuts());
     _counts = WordCounts::Shared(directory + language + L"_counts.bin");
-    _buildsCompounds = language == L"de_DE";
-    // German text borrows English words, and English ones with German
-    // endings ("switchen"): the English counts tell those from typos
-    // (IsOtherLanguageWord). Shared with the English engine's own copy.
-    // Spanish text borrows English words too ("online", "email"), without
-    // German's endings.
-    if (language == L"de_DE" || language == L"es_ES")
-        _otherCounts = WordCounts::Shared(directory + L"en_US_counts.bin");
+    // The language's own rules (languages/), with their data files.
+    std::optional<Languages::Language> known = Languages::FromCode(language);
+    _rules = known ? MakeLanguageRules(*known, _predictor.GetDictionary(), _counts) : std::make_unique<LanguageRules>();
+    _rules->Load(directory, language);
+    // Text that borrows another language's words ("nice", "online", and in
+    // German English stems with German endings, "switchen"): that
+    // language's counts tell those from typos (IsOtherLanguageWord). Shared
+    // with its own engine's copy.
+    if (known && Languages::InfoOf(*known).borrowsFrom)
+        _otherCounts = WordCounts::Shared(directory + Languages::InfoOf(*Languages::InfoOf(*known).borrowsFrom).code + L"_counts.bin");
     return ok;
 }
 
@@ -476,65 +465,10 @@ bool SuggestionEngine::IsSlipFromCommonWord(const Autocorrector::Suggestion &cor
         _predictor.GetDictionary().FrequencyOf(ToLower(correction.text)) >= kCommonWordFrequencyThreshold;
 }
 
-float SuggestionEngine::OtherLanguageEvidence(const std::wstring &lowerWord) const
-{
-    // The word itself ("Footer", "nested", "Bots"), else a stem of it with a
-    // German ending: "switch-en", "scan-st", "cache-n", "slide-n",
-    // "ge-merged", "un-ge-list-et" (not a doubled last letter: "suchh-en"
-    // is a typo of "suchen", not English "such"). A stem has to be
-    // a word of the other language's own list too, not just something its
-    // counts have seen (German words and names are all over English
-    // Wikipedia: "geburt"), and 4 letters at least ("more-n" is "morgen").
-    const Dictionary &other = *_otherLanguage;
-    auto count = [&](const std::wstring &word) { return _otherCounts->CountOf(word); };
-    auto stemCount = [&](const std::wstring &stem)
-    {
-        return stem.size() >= kOtherStemMinLength && other.IsValidCasing(stem) ? count(stem) : 0.0f;
-    };
-    float best = 0.0f;
-    std::wstring word = lowerWord;
-    if (word.starts_with(L"un") && word.size() > 6)
-        word.erase(0, 2);
-    bool participle = word.starts_with(L"ge") && word.size() > 6;
-    for (const std::wstring &form : participle ? std::vector<std::wstring>{ word, word.substr(2) } : std::vector<std::wstring>{ word })
-    {
-        // "ge-merged" as it is; "ge-trunk" isn't a participle.
-        if (form != lowerWord && (form.ends_with(L"ed") || form.ends_with(L"t")))
-            best = (std::max)(best, stemCount(form));
-        for (const wchar_t *ending : { L"en", L"n", L"est", L"st", L"et", L"t", L"ed" })
-        {
-            std::wstring_view tail = ending;
-            if (!form.ends_with(tail))
-                continue;
-            // After ge- only a participle's ending: "ge-bias-en" is no form.
-            bool participleEnding = tail == L"t" || tail == L"et" || tail == L"ed";
-            if (form != word && !participleEnding)
-                continue;
-            std::wstring stem = form.substr(0, form.size() - tail.size());
-            if (tail == L"n")
-            {
-                // Only after an e that is the stem's own: "cache-n", "slide-n".
-                if (stem.size() > kOtherStemMinLength && stem.back() == L'e')
-                    best = (std::max)(best, stemCount(stem));
-                continue;
-            }
-            // "gig-s-t" isn't "gigs": an s before the t is the -st ending.
-            if (tail == L"t" && stem.back() == L's')
-                continue;
-            best = (std::max)(best, stemCount(stem));
-            // "ge-merg-t" is "merge"; "mor-en" isn't "more" (the -n above),
-            // "wid-st" isn't "wide".
-            if (participle && form != word && tail != L"en" && stem.size() >= kOtherStemMinLength)
-                best = (std::max)(best, stemCount(stem + L"e"));
-        }
-    }
-    return best;
-}
-
 bool SuggestionEngine::IsOtherLanguageWord(const std::wstring &lowerWord, const Autocorrector::Suggestion &correction) const
 {
     if (_otherLanguage == nullptr || !_otherCounts->IsLoaded() || lowerWord.size() < 3 ||
-        !std::all_of(lowerWord.begin(), lowerWord.end(), [](wchar_t c) { return std::iswalpha(c) != 0; }))
+        !std::all_of(lowerWord.begin(), lowerWord.end(), [](wchar_t c) { return CharClasses::IsLetter(c); }))
     {
         return false;
     }
@@ -565,10 +499,12 @@ bool SuggestionEngine::IsOtherLanguageWord(const std::wstring &lowerWord, const 
     if (completion > 0 && ownCount < static_cast<float>(completion) * kOtherRatioForCompletion)
         return false;
     // Nor when the correction is shorter: a letter too many is a typo, not
-    // an ending ("less-en" is "lesen", "pack-ken" is "packen").
-    // The stems take German endings: only German text does that.
-    bool stemsCount = _buildsCompounds && completion == 0 && lowerCorrection.size() >= lowerWord.size();
-    float evidence = stemsCount ? (std::max)(ownCount, OtherLanguageEvidence(lowerWord) / kOtherStemFactor) : ownCount;
+    // an ending ("less-en" is "lesen", "pack-ken" is "packen"). Only a
+    // language that puts its endings on borrowed stems has a stem count.
+    bool stemsCount = completion == 0 && lowerCorrection.size() >= lowerWord.size();
+    float evidence = stemsCount
+        ? (std::max)(ownCount, _rules->BorrowedStemCount(lowerWord, *_otherLanguage, *_otherCounts) / kOtherStemFactor)
+        : ownCount;
     if (evidence <= 0.0f)
         return false;
     // How common the word it would become is here: Wikipedia's count, or the
@@ -644,163 +580,6 @@ bool SuggestionEngine::IsRareWord(const std::wstring &lowerWord, const Autocorre
     return OccursAsOften(lowerWord, lowerCorrection, ratio);
 }
 
-SuggestionEngine::WordForm SuggestionEngine::FormOf(const std::wstring &lowerWord) const
-{
-    const Dictionary &dictionary = _predictor.GetDictionary();
-    auto isNoun = [&](const std::wstring &word, int minFrequency)
-    {
-        return word.size() >= 4 && dictionary.FrequencyOf(word) >= minFrequency && dictionary.IsValidCasing(Capitalize(word));
-    };
-
-    // Noun endings with one plural, in either direction: "Lotionen" in the
-    // list gives "Lotion", "Mitgliedschaft" gives "Mitgliedschaften".
-    // These endings make it a noun whatever casing the list has: rare words
-    // it guessed ("lotionen").
-    auto hasEnding = [&](const std::wstring &word) { return dictionary.FrequencyOf(word) >= kFormMinFrequency; };
-    for (const Plural &plural : kPlurals)
-    {
-        std::wstring_view one = plural.singular, many = plural.plural;
-        if (lowerWord.ends_with(many) && hasEnding(lowerWord.substr(0, lowerWord.size() - many.size()) + plural.singular))
-            return { lowerWord.size() - many.size(), true, true };
-        if (lowerWord.ends_with(one) && hasEnding(lowerWord.substr(0, lowerWord.size() - one.size()) + plural.plural))
-            return { lowerWord.size() - one.size(), true, true };
-    }
-
-    // Verbs: the endings of a regular verb on its stem, the infinitive being
-    // in the list. Every verb on -ieren is regular; others may not be
-    // ("gehte"), so those need a longer word. A slip to another word doesn't
-    // beat these: "verlinke" is one from "versinke", both real.
-    for (const wchar_t *ending : { L"enden", L"endem", L"ender", L"endes", L"ende", L"end", L"test", L"ten", L"tet", L"te", L"st", L"t", L"e" })
-    {
-        std::wstring_view tail = ending;
-        if (!lowerWord.ends_with(tail) || lowerWord.size() < tail.size() + 3)
-            continue;
-        std::wstring stem = lowerWord.substr(0, lowerWord.size() - tail.size());
-        // The infinitive, or for rare verbs the form the list happens to have.
-        std::wstring infinitive = stem + L"en";
-        // A verb stem on t or d puts an e before the t endings ("bearbeit-et",
-        // "red-ete"), so "bearbeit-tet", "bearbeit-te", "bearbeit-st" are a
-        // doubled letter, not a form. Irregular forms ("hältst") are in the
-        // list themselves. A participle the list has instead ("gewandt")
-        // still takes its endings: "gewandt-en".
-        bool eBeforeT = (tail.front() == L't' || tail == L"st") && (stem.back() == L't' || stem.back() == L'd');
-        if (eBeforeT && dictionary.IsValidCasing(infinitive))
-            continue;
-        if (!dictionary.IsValidCasing(infinitive))
-            infinitive = stem + L"t";
-        if (!dictionary.IsValidCasing(infinitive))
-            continue;
-        int frequency = dictionary.FrequencyOf(infinitive);
-        if (stem.ends_with(L"ier") && frequency >= kFormMinFrequency)
-            return { stem.size(), false, true };
-        // Stem plus -e is a word for every verb (first person, or the
-        // subjunctive: "ich zocke", "er gehe"), however short: "Zocke" isn't
-        // "Zicke". Only for a verb the list knows small and fairly often, and
-        // as a regular one (a participle "ge-...-t", or a past "-te"): "kamen"
-        // and "gegen" end in -en too, but "Kame" and "Gege" are no words.
-        if (tail == L"e" && infinitive == stem + L"en" && frequency >= kShortVerbMinFrequency &&
-            (dictionary.Contains(L"ge" + stem + L"t") || dictionary.Contains(L"ge" + stem + L"et") || dictionary.Contains(stem + L"te")))
-        {
-            return { stem.size(), false, true };
-        }
-        if (lowerWord.size() >= 8 && frequency >= kRegularVerbMinFrequency)
-            return { stem.size(), false, true };
-    }
-
-    // A genitive: "Kantons", "Stadtzentrums".
-    if (lowerWord.size() >= 5 && lowerWord.back() == L's' && lowerWord[lowerWord.size() - 2] != L's' &&
-        isNoun(lowerWord.substr(0, lowerWord.size() - 1), kGenitiveMinFrequency))
-    {
-        // An adjective used as a noun ("das Gelernte") is in the list both
-        // ways; with its small forms on -e and -er next to it, -es is the
-        // adjective's ending ("gelerntes Wissen"), so it stays small.
-        std::wstring stem = lowerWord.substr(0, lowerWord.size() - 1);
-        if (stem.back() == L'e' && dictionary.IsValidCasing(stem) && dictionary.IsValidCasing(stem + L"r"))
-            return { stem.size(), false, true };
-        return { lowerWord.size() - 1, true, false };
-    }
-    return {};
-}
-
-bool SuggestionEngine::IsCompound(const std::wstring &lowerWord) const
-{
-    const Dictionary &dictionary = _predictor.GetDictionary();
-    auto isNoun = [&](const std::wstring &word)
-    {
-        return word.size() >= 4 && dictionary.FrequencyOf(word) >= kCompoundMinFrequency && dictionary.IsValidCasing(Capitalize(word));
-    };
-    if (lowerWord.size() < 8)
-        return false;
-    for (size_t split = 4; split + 4 <= lowerWord.size(); ++split)
-    {
-        if (!isNoun(lowerWord.substr(split)))
-            continue;
-        // The first part, as it is or with its linking letters:
-        // "Gruppe-n-chat", "Zahlung-s-art", "Kind-er-garten", "Hund-e-leine".
-        std::wstring head = lowerWord.substr(0, split);
-        if (isNoun(head) || isNoun(head + L"e"))
-            return true;
-        // A verb's stem in front: "Lade-kreis", "Schreib-tisch", "Wohn-zimmer".
-        // The list may have the infinitive only as a noun ("Laden"), so a
-        // stem on -e counts if the list has it small ("lade") as a form.
-        auto isSmallWord = [&](const std::wstring &w)
-        {
-            return dictionary.IsValidCasing(w) && dictionary.FrequencyOf(w) >= kCompoundMinFrequency;
-        };
-        // Not a participle ("gebor-en" in "geborgenen" isn't a stem).
-        if (!head.starts_with(L"ge") && (isSmallWord(head + L"en") ||
-            (head.back() == L'e' && isSmallWord(head) && dictionary.FrequencyOf(head + L"n") >= kCompoundMinFrequency)))
-        {
-            return true;
-        }
-        for (const wchar_t *link : { L"s", L"n", L"en", L"er", L"e" })
-        {
-            std::wstring_view ending = link;
-            if (head.size() > ending.size() && head.ends_with(ending) &&
-                isNoun(head.substr(0, head.size() - ending.size())))
-            {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-bool SuggestionEngine::TakesSpokenS(const std::wstring &lowerStem) const
-{
-    // No list, no rule: English doesn't have it ("emails").
-    if (_spokenSStems.empty() || lowerStem.size() < 2)
-        return false;
-    if (_spokenSStems.contains(lowerStem))
-        return true;
-    if (_spokenSStems.contains(L"-" + lowerStem))
-        return false;
-    // A common word written small in the list - so not a noun ("Konzepts"
-    // is a genitive) and not a name. First only verb forms on -t and the
-    // listed words; now it covers far more ("trags" becomes
-    // "trage"): any such word of three letters or more - a verb form
-    // ("trag's", "sind's", "hab's"), a conjunction ("weil's"), a pronoun
-    // ("man's") - except one that stands before nouns, whose s-form is a
-    // word of its own without apostrophe ("ums", "hinters"; those are in
-    // the list and never get here, the markers list catches the rest). Two
-    // letters only from the list above: "ers" is a typo, not "er's".
-    const Dictionary &dictionary = _predictor.GetDictionary();
-    if (!dictionary.IsValidCasing(lowerStem) || dictionary.FrequencyOf(lowerStem) < kSpokenSMinFrequency)
-        return false;
-    // "selbe" + s is "selbes", a form of its own with "selber" next to it:
-    // a stem on -e that also takes -r is a declined word, not "selbe's".
-    if (lowerStem.back() == L'e' && dictionary.IsValidCasing(lowerStem + L"r"))
-        return false;
-    // A stem on -e whose s-form Wikipedia knows is an adjective's -es
-    // ("grosses", "bewegtes"), not "grosse's"; "hättes", "wäres" it hardly has.
-    if (lowerStem.back() == L'e' && _counts->CountOf(lowerStem + L"s") >= kSpokenSAdjectiveCount)
-        return false;
-    if (lowerStem.back() == L't')
-        return true;
-    return lowerStem.size() >= kSpokenSMinStemLength && !dictionary.IsValidCasing(Capitalize(lowerStem)) &&
-        !_nounMarkers.contains(lowerStem);
-}
-
 int SuggestionEngine::BestCompletionFrequency(const std::wstring &lowerWord) const
 {
     for (const auto &[word, frequency] : _predictor.GetDictionary().FindCompletions(lowerWord, 2))
@@ -813,8 +592,8 @@ int SuggestionEngine::BestCompletionFrequency(const std::wstring &lowerWord) con
 
 std::pair<std::wstring, int> SuggestionEngine::CommonestWithInnerLetter(const std::wstring &lowerWord) const
 {
-    // a-z and the German letters (0x00E4 0x00F6 0x00FC 0x00DF); a letter
-    // the list doesn't have just finds nothing.
+    // a-z and the umlauts and sharp s (0x00E4 0x00F6 0x00FC 0x00DF), for
+    // every language; a letter the list doesn't have just finds nothing.
     static const std::wstring kLetters = std::wstring(L"abcdefghijklmnopqrstuvwxyz") + wchar_t(0x00E4) + wchar_t(0x00F6) +
         wchar_t(0x00FC) + wchar_t(0x00DF);
     const Dictionary &dictionary = _predictor.GetDictionary();
@@ -836,7 +615,7 @@ bool SuggestionEngine::IsUnfinishedWord(const std::wstring &lowerWord, const std
 {
     // Letters only, 2 to 4 of them.
     if (lowerWord.size() < 2 || lowerWord.size() > 4 ||
-        !std::all_of(lowerWord.begin(), lowerWord.end(), [](wchar_t c) { return std::iswalpha(c) != 0; }))
+        !std::all_of(lowerWord.begin(), lowerWord.end(), [](wchar_t c) { return CharClasses::IsLetter(c); }))
     {
         return false;
     }
@@ -870,7 +649,7 @@ bool SuggestionEngine::IsUnfinishedWord(const std::wstring &lowerWord, const std
 bool SuggestionEngine::IsStartOfFarCommonerWord(const std::wstring &lowerWord, int otherFrequency) const
 {
     if (lowerWord.size() < 2 || otherFrequency <= 0 ||
-        !std::all_of(lowerWord.begin(), lowerWord.end(), [](wchar_t c) { return std::iswalpha(c) != 0; }))
+        !std::all_of(lowerWord.begin(), lowerWord.end(), [](wchar_t c) { return CharClasses::IsLetter(c); }))
     {
         return false;
     }
@@ -880,30 +659,7 @@ bool SuggestionEngine::IsStartOfFarCommonerWord(const std::wstring &lowerWord, i
 
 bool SuggestionEngine::LoadAbbreviations(const std::wstring &path)
 {
-    return LoadWordSet(path, _abbreviations);
-}
-
-bool SuggestionEngine::LoadWordSet(const std::wstring &path, std::unordered_set<std::wstring> &words)
-{
-    // One per line, lowercase, without the period; "#" starts a comment.
-    std::ifstream file(path, std::ios::binary);
-    if (!file.is_open())
-        return false;
-    std::string line;
-    while (std::getline(file, line))
-    {
-        std::wstring word = Utf8ToWide(line);
-        size_t comment = word.find(L'#');
-        if (comment != std::wstring::npos)
-            word.erase(comment);
-        while (!word.empty() && std::iswspace(word.back()))
-            word.pop_back();
-        while (!word.empty() && std::iswspace(word.front()))
-            word.erase(0, 1);
-        if (!word.empty())
-            words.insert(ToLower(std::move(word)));
-    }
-    return true;
+    return ::LoadWordSet(path, _abbreviations);
 }
 
 std::optional<std::wstring> SuggestionEngine::SuggestCapitalization(const std::wstring &word) const
@@ -939,8 +695,8 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // A digit anywhere: nothing to correct or complete, so no popup and Space
     // leaves it alone, as after Esc. The same with "3D" or
     // "iPhone15" and with anything else that has no letters.
-    if (std::any_of(result.word.begin(), result.word.end(), [](wchar_t c) { return std::iswdigit(c) != 0; }) ||
-        std::none_of(result.word.begin(), result.word.end(), [](wchar_t c) { return std::iswalpha(c) != 0; }))
+    if (std::any_of(result.word.begin(), result.word.end(), [](wchar_t c) { return CharClasses::IsDigit(c); }) ||
+        std::none_of(result.word.begin(), result.word.end(), [](wchar_t c) { return CharClasses::IsLetter(c); }))
     {
         result.word.clear();
         return result;
@@ -967,8 +723,8 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     bool isCommonEnough = dictionary.FrequencyOf(lowerWord) >= kCommonWordFrequencyThreshold;
     // All capitals ("JETZT", at least two letters): the typist is shouting on
     // purpose, so everything on offer is too (see the end).
-    bool allCapitals = std::count_if(word.begin(), word.end(), [](wchar_t c) { return std::iswupper(c) != 0; }) >= 2 &&
-        std::none_of(word.begin(), word.end(), [](wchar_t c) { return std::iswlower(c) != 0; });
+    bool allCapitals = std::count_if(word.begin(), word.end(), [](wchar_t c) { return CharClasses::IsUpper(c); }) >= 2 &&
+        std::none_of(word.begin(), word.end(), [](wchar_t c) { return CharClasses::IsLower(c); });
     // Part of an address or a path, not a word: right after "." "/" "@" ":"
     // with no space in between ("example.de", "src/tip", "name@host").
     // Left as typed, like an abbreviation: "example.sho" must not become "who".
@@ -989,8 +745,8 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
             std::wstring middle = *expansion;
             std::wstring_view firstWord = std::wstring_view(middle).substr(0, middle.find(L' '));
             bool addressLike = std::any_of(firstWord.begin(), firstWord.end(),
-                [](wchar_t c) { return c == L'@' || c == L'/' || c == L':' || c == L'.' || std::iswdigit(c) != 0; });
-            if (atSentenceStart && !addressLike && std::iswlower(middle[0]))
+                [](wchar_t c) { return c == L'@' || c == L'/' || c == L':' || c == L'.' || CharClasses::IsDigit(c); });
+            if (atSentenceStart && !addressLike && CharClasses::IsLower(middle[0]))
                 middle = Capitalize(std::move(middle));
             result.middle = std::move(middle);
             result.middleIsActive = true;
@@ -1017,14 +773,14 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // closest ("bzw" -> "bse", "evtl" -> "egal", "Tue" -> "The").
     // An acronym's plural ("PCs", "TTLs") is as typed; it became "Pcs".
     bool acronymPlural = word.size() >= 3 && word.back() == L's' &&
-        std::all_of(word.begin(), word.end() - 1, [](wchar_t c) { return std::iswupper(c) != 0; });
+        std::all_of(word.begin(), word.end() - 1, [](wchar_t c) { return CharClasses::IsUpper(c); });
     bool isAbbreviation = _abbreviations.contains(lowerWord) || attachedToken || acronymPlural;
-    bool lettersOnly = std::all_of(lowerWord.begin(), lowerWord.end(), [](wchar_t c) { return std::iswalpha(c) != 0; });
+    bool lettersOnly = std::all_of(lowerWord.begin(), lowerWord.end(), [](wchar_t c) { return CharClasses::IsLetter(c); });
     // "wenn's" typed as it should be isn't a typo either, nor is "Peter's".
     if (lowerWord.size() > 2 && lowerWord.ends_with(L"'s"))
     {
         std::wstring stem = lowerWord.substr(0, lowerWord.size() - 2);
-        if (TakesSpokenS(stem) || (!_spokenSStems.empty() && IsName(stem)))
+        if (_rules->TakesSpokenS(stem) || (_rules->HasSpokenS() && IsName(stem)))
             isAbbreviation = true;
     }
     // The spoken 's only where it fits the word: a
@@ -1034,10 +790,10 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // ("Peters", "Annas") keeps its s, both spellings being German:
     // "Peter's" is offered on the right (nameGenitive).
     std::wstring sStem = lowerWord.size() > 2 && lowerWord.back() == L's' ? lowerWord.substr(0, lowerWord.size() - 1) : std::wstring();
-    bool capitalMidSentence = std::iswupper(word[0]) && !allCapitals && !atSentenceStart;
+    bool capitalMidSentence = CharClasses::IsUpper(word[0]) && !allCapitals && !atSentenceStart;
     // The list may have the genitive ("Peters" 778), but only capitalized,
     // and it mustn't be a name of its own ("Andreas", "Jens", "Lukas").
-    bool nameGenitive = !_spokenSStems.empty() && !sStem.empty() && lettersOnly && !allCapitals &&
+    bool nameGenitive = _rules->HasSpokenS() && !sStem.empty() && lettersOnly && !allCapitals &&
         !dictionary.IsValidCasing(lowerWord) && !isLearned && IsName(sStem) && !IsName(lowerWord);
     // A common word of the other language that this list has only
     // capitalized, and far more rarely - "no", "go", "like" typed small
@@ -1063,9 +819,24 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     {
         isAbbreviation = true;
     }
+    // The word before this one, lowercase ("" at the start).
+    std::wstring previousWord;
+    {
+        size_t end = result.wordStart;
+        while (end > 0 && textBeforeCaret[end - 1] == L' ')
+            --end;
+        std::wstring_view before = textBeforeCaret.substr(0, end);
+        if (end < result.wordStart)
+            previousWord = ToLower(std::wstring(before.substr(FindWordStart(before))));
+    }
+    // A verb form typed small right after its subject ("ich buche", "du
+    // buchst") is the verb: not the noun the list has ("Buche"), not a
+    // longer word ("Buchstaben"), not a typo (LanguageRules).
+    bool verbAfterSubject = word == lowerWord && !dictionary.IsValidCasing(lowerWord) &&
+        _rules->IsVerbAfterSubject(previousWord, lowerWord);
     // Below, both mean: a word the list doesn't have that's left alone.
-    bool isExtraWord = isLearned || isAbbreviation || nameGenitive;
-    bool isExtraAsTyped = isLearnedAsTyped || isAbbreviation || nameGenitive;
+    bool isExtraWord = isLearned || isAbbreviation || nameGenitive || verbAfterSubject;
+    bool isExtraAsTyped = isLearnedAsTyped || isAbbreviation || nameGenitive || verbAfterSubject;
 
     // A hand-curated exact-match override (see contraction_map.h) for
     // an apostrophe-less spelling that's itself a valid dictionary
@@ -1075,12 +846,13 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // curated fix, stronger than any of the general-purpose checks
     // that follow.
     auto contraction = isExtraAsTyped ? std::nullopt : _contractions.Lookup(lowerWord);
-    // The same as a rule (German): "wenns" -> "wenn's", "siehts" -> "sieht's".
+    // The same as a rule (German, see LanguageRules::TakesSpokenS): "wenns"
+    // -> "wenn's", "siehts" -> "sieht's".
     // Not on a stem ending in e when a t is all that's missing: "solltes" is
     // "solltest" (the du form), not "sollte's". ("kanns", "gabs", "obs"
     // stay "kann's", "gab's", "ob's".)
     if (!contraction && !isExtraAsTyped && !dictionary.Contains(lowerWord) && !sStem.empty() && !capitalMidSentence &&
-        !(sStem.back() == L'e' && dictionary.Contains(lowerWord + L"t")) && TakesSpokenS(sStem))
+        !(sStem.back() == L'e' && dictionary.Contains(lowerWord + L"t")) && _rules->TakesSpokenS(sStem))
     {
         contraction = sStem + L"'s";
     }
@@ -1121,11 +893,11 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // 458 times as often: typed, it's an unfinished "ist", and Space
     // finishes it as for a word the list lacks. Not for a capital typed on
     // purpose, an abbreviation, a learned word - and never all capitals.
-    // Only where the other language's list is set (German): without that
-    // guard the rule would take "ha", "ma", "yo" for the starts of "have",
-    // "make", "you" - English keeps its fragments passive for now.
+    // Only for a language whose rules say so (LanguageRules::
+    // FinishesShortWords): English would take "ha", "ma", "yo" for the
+    // starts of "have", "make", "you".
     bool unfinished = isDictionaryEntry && !isExtraAsTyped && !allCapitals && !contraction &&
-        _otherLanguage != nullptr && IsUnfinishedWord(lowerWord, word);
+        _rules->FinishesShortWords() && IsUnfinishedWord(lowerWord, word);
     auto capitalized = (!contraction && !isCommonEnough && !isDictionaryEntry && !isExtraWord)
         ? SuggestCapitalization(word)
         : std::nullopt;
@@ -1155,14 +927,10 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // A word the list has both small and capitalized ("versehen", "essen")
     // right after a word that goes before nouns ("aus", "beim") is the
     // noun - only then: alone, "versehen" stays the verb it may well be.
-    if (!contraction && !capitalized && isDictionaryEntry && !isExtraAsTyped && !_nounMarkers.empty() &&
+    if (!contraction && !capitalized && isDictionaryEntry && !isExtraAsTyped &&
         word == lowerWord && dictionary.IsValidCasing(Capitalize(word)))
     {
-        size_t end = result.wordStart;
-        while (end > 0 && textBeforeCaret[end - 1] == L' ')
-            --end;
-        std::wstring_view before = textBeforeCaret.substr(0, end);
-        if (end < result.wordStart && _nounMarkers.contains(ToLower(std::wstring(before.substr(FindWordStart(before))))))
+        if (_rules->IsNounMarker(previousWord))
             capitalized = Capitalize(word);
     }
     // The same for a learned word typed in another casing: "iphone" ->
@@ -1172,8 +940,8 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // Caps Lock left on, Shift held for the first letter: "vLT" is "Vlt",
     // "hALLO" "Hallo". Only for a
     // word the lists know, and not one they know in that very casing ("iOS").
-    bool capsLockSlip = word.size() >= kCapsLockSlipMinLength && std::iswlower(word[0]) &&
-        std::all_of(word.begin() + 1, word.end(), [](wchar_t c) { return std::iswupper(c) != 0; });
+    bool capsLockSlip = word.size() >= kCapsLockSlipMinLength && CharClasses::IsLower(word[0]) &&
+        std::all_of(word.begin() + 1, word.end(), [](wchar_t c) { return CharClasses::IsUpper(c); });
     if (!contraction && !capitalized && capsLockSlip && (isDictionaryEntry || isExtraWord || isLearned) &&
         !dictionary.IsValidCasing(word))
     {
@@ -1181,6 +949,14 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     }
 
     auto wordCorrection = (contraction || capitalized || isExtraWord) ? std::nullopt : SuggestCorrection(word);
+    // A typo of such a verb form gets the verb, small: "ich bche" is "ich
+    // buche", not "ich Buche".
+    if (wordCorrection && word == lowerWord && CharClasses::IsUpper(wordCorrection->text[0]))
+    {
+        std::wstring lowerCorrection = ToLower(wordCorrection->text);
+        if (!dictionary.IsValidCasing(lowerCorrection) && _rules->IsVerbAfterSubject(previousWord, lowerCorrection))
+            wordCorrection->text = lowerCorrection;
+    }
     // isDictionaryEntry guards this the same way Autocorrector::Suggest
     // already refuses to "correct" a word against its OWN dictionary -
     // but _nameCorrector only ever looks at the names dictionary, so a
@@ -1203,10 +979,10 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // "Tals"). Capitals the counts know well are an abbreviation of any
     // length, even one slip from a common word ("AGB" was "GAB").
     size_t leadingCapitals = 0;
-    while (leadingCapitals < word.size() && std::iswupper(word[leadingCapitals]))
+    while (leadingCapitals < word.size() && CharClasses::IsUpper(word[leadingCapitals]))
         ++leadingCapitals;
     bool restSmall = leadingCapitals < word.size() &&
-        std::all_of(word.begin() + leadingCapitals, word.end(), [](wchar_t c) { return std::iswlower(c) != 0; });
+        std::all_of(word.begin() + leadingCapitals, word.end(), [](wchar_t c) { return CharClasses::IsLower(c); });
     bool capsPlural = leadingCapitals >= 2 && restSmall && word.size() == leadingCapitals + 1 && word.back() == L's';
     std::wstring capsStem = capsPlural ? sStem : lowerWord;
     // ... and not a rarity next to the word it is one slip from ("TEH" is in
@@ -1278,27 +1054,28 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
         isOtherLanguageWord = true;
     }
 
-    // German builds words from words, far more than any list holds:
-    // "Gruppenchat", "Bildschirmfoto". One made of two nouns stays, and gets
-    // its capital - unless a word is one slip away: then it's most likely
-    // that word's typo ("kopfscherzen"). Real compounds rarely have one.
-    // The same for a regular form of a word the list has: "interagiere",
-    // "Lotion". Here a correction to another form of the same word doesn't
-    // count: "interagieren" is one slip from "interagiere" too.
-    bool mayDerive = _buildsCompounds && notInLists;
+    // A language that builds words from words (German, LanguageRules) has
+    // far more than any list holds: "Gruppenchat", "Bildschirmfoto". One
+    // made of two nouns stays, and gets its capital - unless a word is one
+    // slip away: then it's most likely that word's typo ("kopfscherzen").
+    // Real compounds rarely have one. The same for a regular form of a word
+    // the list has: "interagiere", "Lotion". Here a correction to another
+    // form of the same word doesn't count: "interagieren" is one slip from
+    // "interagiere" too.
+    bool mayDerive = notInLists;
     bool slipAway = wordCorrection && (1.0f - wordCorrection->confidence) * static_cast<float>(lowerWord.size()) <= kCompoundMaxSlip;
-    WordForm form = mayDerive ? FormOf(lowerWord) : WordForm{};
+    WordForm form = mayDerive ? _rules->FormOf(lowerWord) : WordForm{};
     bool isForm = form.stem > 0 && (form.certain || !slipAway ||
         ToLower(wordCorrection->text).starts_with(lowerWord.substr(0, form.stem)));
-    bool isCompound = mayDerive && !isForm && !slipAway && IsCompound(lowerWord);
+    bool isCompound = mayDerive && !isForm && !slipAway && _rules->IsCompound(lowerWord);
     if (isForm || isCompound)
     {
         wordCorrection.reset();
         nameCorrection.reset();
-        if ((isCompound || form.noun) && std::iswlower(word[0]))
+        if ((isCompound || form.noun) && CharClasses::IsLower(word[0]))
             capitalized = Capitalize(word);
     }
-    else if (isRareWord && _buildsCompounds && std::iswlower(word[0]) && HasNounEnding(lowerWord))
+    else if (isRareWord && CharClasses::IsLower(word[0]) && _rules->IsNounByEnding(lowerWord))
     {
         capitalized = Capitalize(word);
     }
@@ -1312,7 +1089,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // of its own (a word the counts know about as well, a compound, a form,
     // a word of the other language, an abbreviation).
     bool innerLetterWins = false;
-    bool firstCapitalOnly = std::iswupper(word[0]) && word.substr(1) == lowerWord.substr(1);
+    bool firstCapitalOnly = CharClasses::IsUpper(word[0]) && word.substr(1) == lowerWord.substr(1);
     if (notInLists && lettersOnly && (word == lowerWord || firstCapitalOnly) && lowerWord.size() >= 2 &&
         lowerWord.size() <= kInnerLetterMaxTyped && !isCapsAbbreviation && !isRareWord && !isOtherLanguageWord &&
         !isForm && !isCompound)
@@ -1552,7 +1329,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // small), "Peter's" is on offer on the right.
     if (nameGenitive)
     {
-        middle = std::iswlower(word[0]) ? Capitalize(word) : word;
+        middle = CharClasses::IsLower(word[0]) ? Capitalize(word) : word;
         middleIsActive = middle != word;
         why = L"name genitive";
         right = Capitalize(sStem) + L"'s";
@@ -1594,7 +1371,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // offer, or only a passive completion of an already-complete word
     // - the capitalized word itself becomes the live correction, and
     // that completion moves to the right slot.
-    if (atSentenceStart && std::iswlower(word[0]) && !HasInnerCapital(middleIsActive ? middle : word))
+    if (atSentenceStart && CharClasses::IsLower(word[0]) && !HasInnerCapital(middleIsActive ? middle : word))
     {
         if (middleIsActive)
         {

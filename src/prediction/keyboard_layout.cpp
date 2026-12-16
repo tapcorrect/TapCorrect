@@ -2,7 +2,6 @@
 #include "keyboard_layout.h"
 #include "letter_mask.h"
 
-#include <cwctype>
 
 namespace
 {

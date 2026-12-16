@@ -6,30 +6,22 @@
 #include <array>
 #include <vector>
 
-// The languages as the tray shows them: named in the tray's own language,
-// the one of this Windows first (German, else Spanish, else English), and
-// only those the user writes in where a choice is offered.
+// The languages (prediction/languages.h) as the tray shows them: named in
+// the tray's own language, the one of this Windows first, and only those the
+// user writes in where a choice is offered.
 namespace TrayLanguages
 {
     using Language = LanguageState::Language;
 
     inline const wchar_t *Name(Language language)
     {
-        switch (language)
-        {
-        case Language::German: return TrayText::Pick(L"German", L"Deutsch");
-        case Language::Spanish: return TrayText::Pick(L"Spanish", L"Spanisch");
-        default: return TrayText::Pick(L"English", L"Englisch");
-        }
+        const Languages::Info &info = Languages::InfoOf(language);
+        return TrayText::Pick(info.englishName, info.germanName);
     }
 
     inline std::array<Language, LanguageState::kLanguageCount> InOrder()
     {
-        if (TrayText::German())
-            return { Language::German, Language::English, Language::Spanish };
-        if (PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_SPANISH)
-            return { Language::Spanish, Language::English, Language::German };
-        return { Language::English, Language::German, Language::Spanish };
+        return Languages::InDisplayOrder(static_cast<unsigned short>(PRIMARYLANGID(GetUserDefaultUILanguage())));
     }
 
     // The languages the user writes in, in that order.

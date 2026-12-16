@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dictionary.h"
+#include "languages.h"
 
 #include <deque>
 #include <string>
@@ -44,15 +45,11 @@ private:
 class LanguageDetector
 {
 public:
-    enum class Language
-    {
-        English = 0,
-        German = 1,
-        Spanish = 2,
-    };
-    static constexpr int kLanguageCount = 3;
-    static constexpr unsigned Bit(Language language) { return 1u << static_cast<int>(language); }
-    static constexpr unsigned kAllLanguages = (1u << kLanguageCount) - 1;
+    // languages.h
+    using Language = Languages::Language;
+    static constexpr int kLanguageCount = Languages::kCount;
+    static constexpr unsigned Bit(Language language) { return Languages::Bit(language); }
+    static constexpr unsigned kAllLanguages = Languages::kAll;
 
     // Measured with prediction_tests.exe --detect on held-out Tatoeba
     // sentences: the results hardly depend on them, as long
@@ -84,8 +81,9 @@ public:
         float clearWordEvidence = 1.0f;
     };
 
-    // Both lists must outlive the detector. Spanish has none until
-    // SetDictionary gives it one.
+    // No language takes part until SetDictionary gives it a list.
+    LanguageDetector() = default;
+    // English and German (the measurements and older tests).
     LanguageDetector(const Dictionary &english, const Dictionary &german);
 
     // A language's list (outliving the detector), or nullptr: then it

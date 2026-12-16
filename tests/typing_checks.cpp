@@ -1,0 +1,321 @@
+// The typing logic every front end shares (src/typing): TypingSession and
+// KeyHandler, driven key by key through a text field kept in memory - what
+// an input method on Linux or the Mac does, and the same decisions the
+// Windows text service makes through TSF. Portable, like the rest of
+// prediction_tests.
+#include "typing_checks.h"
+
+#include "test_support.h"
+
+#include "../src/prediction/utf8.h"
+#include "../src/typing/key_handler.h"
+#include "../src/typing/typing_session.h"
+
+#include <fstream>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace
+{
+    // The settings and files, all in memory. Learned words start empty;
+    // bumping the version forgets them again.
+    class FakeHost : public TypingHost
+    {
+    public:
+        explicit FakeHost(std::wstring folder) : _folder(std::move(folder)) {}
+
+        LanguageChoice ReadLanguageChoice() override { return choice; }
+        long LearnedWordsVersion() override { return version; }
+        bool ShortcutsOn() override { return shortcutsOn; }
+        std::wstring DictionaryFolder() override { return _folder; }
+        std::string ReadLearnedWords() override { return learned; }
+        std::string ReadShortcuts() override { return {}; }
+        void SaveLearnedLines(std::string lines) override { learned += lines; }
+        void SaveTakeBack(std::wstring word) override { learned += LearnedWords::TakeBackLine(word); }
+
+        LanguageChoice choice;
+        long version = 0;
+        bool shortcutsOn = false;
+        std::string learned;
+
+    private:
+        std::wstring _folder;
+    };
+
+    // A text field with the caret at its end.
+    class FakeField : public TextField
+    {
+    public:
+        bool Active() override { return active; }
+        bool TextBeforeCaret(size_t chars, std::wstring &before, bool &reachesStart) override
+        {
+            reachesStart = text.size() <= chars;
+            before = reachesStart ? text : text.substr(text.size() - chars);
+            return true;
+        }
+        bool ReplaceBeforeCaret(size_t count, const std::wstring &with) override
+        {
+            if (count > text.size())
+                return false;
+            text.resize(text.size() - count);
+            text += with;
+            return true;
+        }
+        void ShowBar(const TypingSession::Bar &shown) override { bar = shown; barShown = true; }
+        void HideBar() override { bar = TypingSession::Bar{}; barShown = false; }
+
+        bool active = true;
+        std::wstring text;
+        TypingSession::Bar bar;
+        bool barShown = false;
+    };
+
+    // Someone typing: a key goes to the handler first, and what it doesn't
+    // eat the app types, as an app would.
+    struct Typist
+    {
+        explicit Typist(const std::wstring &folder) : host(folder), session(host), keys(session, field) {}
+
+        bool Press(KeyEvent key)
+        {
+            bool eaten = keys.OnKey(key);
+            if (eaten)
+                return true;
+            switch (key.kind)
+            {
+            case KeyEvent::Kind::Text:
+                if (key.ch != 0)
+                    field.text += key.ch;
+                break;
+            case KeyEvent::Kind::Space:
+                field.text += L' ';
+                break;
+            case KeyEvent::Kind::Enter:
+                field.text += L'\n';
+                break;
+            case KeyEvent::Kind::Backspace:
+                if (!field.text.empty())
+                    field.text.pop_back();
+                break;
+            default:
+                break;
+            }
+            return false;
+        }
+
+        // Characters as keys: ' ' Space, '\b' Backspace, '\n' Enter, 0x1B
+        // the keep key (Esc), 0x01 the right-word key.
+        void Type(std::wstring_view text)
+        {
+            for (wchar_t c : text)
+            {
+                KeyEvent key;
+                switch (c)
+                {
+                case L' ': key.kind = KeyEvent::Kind::Space; break;
+                case L'\b': key.kind = KeyEvent::Kind::Backspace; break;
+                case L'\n': key.kind = KeyEvent::Kind::Enter; break;
+                case 0x1B: key.kind = KeyEvent::Kind::Keep; break;
+                case 0x01: key.kind = KeyEvent::Kind::TakeRight; break;
+                default: key.kind = KeyEvent::Kind::Text; key.ch = c; break;
+                }
+                Press(key);
+            }
+        }
+
+        // Text already in the field, not typed; the caret put after it.
+        void Start(std::wstring text)
+        {
+            keys.OnFocusChanged();
+            field.text = std::move(text);
+            keys.OnCaretMoved();
+        }
+
+        void Language(Languages::Language language, const std::wstring &keyboard = L"qwerty")
+        {
+            host.choice.chosen = language;
+            host.choice.languages = Languages::Bit(language);
+            host.choice.autoDetect = false;
+            session.SetKeyboardLayout(KeyboardNamed(keyboard));
+        }
+
+        FakeHost host;
+        TypingSession session;
+        FakeField field;
+        KeyHandler keys;
+    };
+
+    std::wstring Visible(const std::wstring &text)
+    {
+        std::wstring out;
+        for (wchar_t c : text)
+            out += c == L'\n' ? std::wstring(L"\\n") : std::wstring(1, c);
+        return out;
+    }
+
+    void CheckText(const wchar_t *what, const Typist &t, const std::wstring &expected)
+    {
+        Check(std::wstring(L"keys: ") + what + L" -> \"" + Visible(t.field.text) + L"\", expected \"" + Visible(expected) + L"\"",
+            t.field.text == expected);
+    }
+
+    // Every "type this, press Space" case, typed key by key: the text before
+    // the last word is put in as it is, the word typed letter by letter,
+    // then Space. The same result as the engine's answer for the whole text
+    // (prediction_tests' case run), now through the keys.
+    void RunCasesThroughKeys(Typist &t, const std::string &path)
+    {
+        std::ifstream file(path, std::ios::binary);
+        if (!file.is_open())
+        {
+            Check(L"keys: can't open " + Utf8ToWide(path), false);
+            return;
+        }
+        std::string rawLine;
+        int lineNumber = 0;
+        int cases = 0;
+        int differ = 0;
+        while (std::getline(file, rawLine))
+        {
+            ++lineNumber;
+            if (!rawLine.empty() && rawLine.back() == '\r')
+                rawLine.pop_back();
+            if (lineNumber == 1 && rawLine.rfind("\xEF\xBB\xBF", 0) == 0)
+                rawLine.erase(0, 3);
+            std::wstring line = Utf8ToWide(rawLine);
+            if (line.empty() || line[0] == L'#')
+                continue;
+            auto fields = Split(line, L" | ");
+            std::optional<Languages::Language> language = fields.empty() ? std::nullopt
+                : Languages::FromShortCode(fields[0].substr(0, fields[0].find(L'/')));
+            if (fields.size() < 3 || !language)
+                continue;
+            std::wstring keyboard = fields[0].find(L'/') == std::wstring::npos ? L"qwerty" : fields[0].substr(fields[0].find(L'/') + 1);
+            std::wstring typed = Unescape(fields[1]);
+            std::wstring expected = Unescape(fields[2]) + L" ";
+
+            t.Language(*language, keyboard);
+            // Nothing learned from the cases before.
+            ++t.host.version;
+            t.host.learned.clear();
+            t.session.EnsureDictionariesLoaded();
+            Suggestions whole = t.session.Read(typed, true).suggestions;
+            size_t wordStart = whole.word.empty() ? typed.size() : whole.wordStart;
+            t.Start(typed.substr(0, wordStart));
+            t.Type(typed.substr(wordStart));
+            TypingSession::Bar bar = t.field.bar;
+            t.Type(L" ");
+            ++cases;
+            std::wstring where = L"suggestion_cases.txt:" + std::to_wstring(lineNumber) + L": ";
+            bool same = t.field.text == expected;
+            if (fields.size() == 4)
+            {
+                auto slots = Split(fields[3], L" / ");
+                if (slots.size() == 2)
+                {
+                    std::wstring middle = slots[0] == L"-" ? L"" : slots[0];
+                    std::wstring right = slots[1] == L"-" ? L"" : slots[1];
+                    same = same && bar.middle == middle && bar.right == right;
+                }
+            }
+            if (!same)
+            {
+                ++differ;
+                Check(where + L"typed key by key: \"" + Visible(t.field.text) + L"\" (bar " + bar.middle + L" / " + bar.right +
+                    L"), expected \"" + Visible(expected) + L"\"", false);
+            }
+        }
+        Check(L"keys: all " + std::to_wstring(cases) + L" cases typed key by key give the engine's answer (" +
+            std::to_wstring(differ) + L" differ)", cases > 500 && differ == 0);
+    }
+}
+
+void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &casesPath)
+{
+    auto typist = std::make_unique<Typist>(dictionaryFolder);
+    Typist &t = *typist;
+    t.Language(Languages::Language::English);
+
+    // Space applies a correction; Backspace right after gives the word back,
+    // and Space then leaves it alone.
+    t.Start(L"1 ");
+    t.Type(L"teh ");
+    CheckText(L"\"teh\" + Space", t, L"1 the ");
+    t.Type(L"\b");
+    CheckText(L"Backspace right after a correction", t, L"1 teh");
+    t.Type(L" ");
+    CheckText(L"Space after the undo keeps the word", t, L"1 teh ");
+
+    // A mark applies the correction too, and a mark right after a
+    // correction's space takes its place.
+    t.Start(L"1 ");
+    t.Type(L"teh,");
+    CheckText(L"\"teh\" + comma", t, L"1 the,");
+    t.Start(L"1 ");
+    t.Type(L"teh ,");
+    CheckText(L"\"teh\" + Space + comma", t, L"1 the,");
+    t.Type(L"\b");
+    CheckText(L"Backspace after the comma gives back the typed word", t, L"1 teh");
+
+    // Esc: the bar goes, and Space leaves the word as typed.
+    t.Start(L"1 ");
+    t.Type(L"teh");
+    Check(L"keys: the bar shows \"the\" for \"teh\", active", t.field.barShown && t.field.bar.middle == L"the" && t.field.bar.middleActive);
+    t.Type(L"\x1b");
+    Check(L"keys: Esc hides the bar", !t.field.barShown);
+    t.Type(L" ");
+    CheckText(L"Space after Esc keeps the word", t, L"1 teh ");
+
+    // Any other key in between locks the correction in.
+    t.Start(L"1 ");
+    t.Type(L"teh a\b\b");
+    CheckText(L"Backspace after another key only deletes", t, L"1 the");
+
+    // A sentence start.
+    t.Start(L"");
+    t.Type(L"teh ");
+    CheckText(L"\"teh\" at the start", t, L"The ");
+
+    // A click on the bar: the typed word stays (and nothing is undone by a
+    // Backspace after it), the middle goes in.
+    t.Start(L"1 ");
+    t.Type(L"teh");
+    Check(L"keys: a click on the typed word", t.keys.OnBarClick(0) && t.field.text == L"1 teh ");
+    t.Start(L"1 ");
+    t.Type(L"teh");
+    Check(L"keys: a click on the middle", t.keys.OnBarClick(1) && t.field.text == L"1 the ");
+
+    // The right-word key takes the right word, when there is one.
+    t.Start(L"1 ");
+    t.Type(L"hou");
+    std::wstring right = t.field.bar.right;
+    t.Type(L"\x01");
+    Check(L"keys: the right-word key takes \"" + right + L"\"", !right.empty() && t.field.text == L"1 " + right + L" ");
+
+    // Off: every key is the app's.
+    t.Start(L"1 ");
+    t.field.active = false;
+    t.Type(L"teh ");
+    t.field.active = true;
+    CheckText(L"off, \"teh\" + Space", t, L"1 teh ");
+
+    // A word no list knows, typed and finished three times, is learned.
+    ++t.host.version;
+    t.host.learned.clear();
+    for (int i = 0; i < 3; ++i)
+    {
+        t.Start(L"1 ");
+        t.Type(L"Qwzxvy ");
+    }
+    Check(L"keys: an unknown word typed three times is learned", Utf8ToWide(t.host.learned).find(L"Qwzxvy") != std::wstring::npos);
+
+    // German, on the German keyboard.
+    t.Language(Languages::Language::German, L"qwertz");
+    t.Start(L"Das ist ein ");
+    t.Type(L"haus ");
+    CheckText(L"German \"haus\" + Space", t, L"Das ist ein Haus ");
+
+    RunCasesThroughKeys(t, casesPath);
+}

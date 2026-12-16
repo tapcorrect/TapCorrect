@@ -1,0 +1,326 @@
+#include "german.h"
+
+#include "../casing.h"
+#include "../word_set.h"
+
+#include <algorithm>
+#include <iterator>
+#include <unordered_set>
+#include <vector>
+
+// German: words built from words, regular forms of listed words, the
+// spoken 's ("wenn's"), nouns after "aus"/"beim", and English stems with
+// German endings ("switchen"). Data: <code>_noun_markers.txt and
+// <code>_s_stems.txt next to the word list.
+namespace
+{
+    // Noun endings with one plural.
+    struct Plural { const wchar_t *singular; const wchar_t *plural; };
+    constexpr Plural kPlurals[] = { { L"ion", L"ionen" }, { L"t\x00E4t", L"t\x00E4ten" }, { L"ung", L"ungen" },
+        { L"heit", L"heiten" }, { L"keit", L"keiten" }, { L"schaft", L"schaften" } };
+
+    bool HasNounEnding(const std::wstring &lowerWord)
+    {
+        return std::any_of(std::begin(kPlurals), std::end(kPlurals), [&](const Plural &plural)
+            { return lowerWord.ends_with(plural.singular) || lowerWord.ends_with(plural.plural); });
+    }
+
+    std::wstring Capitalize(std::wstring word)
+    {
+        if (!word.empty())
+            word[0] = static_cast<wchar_t>(Casing::Upper(word[0]));
+        return word;
+    }
+
+    class GermanRules final : public LanguageRules
+    {
+    public:
+        GermanRules(const Dictionary &words, std::shared_ptr<const WordCounts> counts)
+            : _words(words), _counts(std::move(counts))
+        {
+        }
+
+        void Load(const std::wstring &directory, const std::wstring &code) override
+        {
+            LoadWordSet(directory + code + L"_noun_markers.txt", _nounMarkers);
+            LoadWordSet(directory + code + L"_s_stems.txt", _spokenSStems);
+            LoadWordSet(directory + code + L"_subject_endings.txt", _subjectEndings);
+        }
+
+        WordForm FormOf(const std::wstring &lowerWord) const override;
+        bool IsCompound(const std::wstring &lowerWord) const override;
+        bool IsNounByEnding(const std::wstring &lowerWord) const override { return HasNounEnding(lowerWord); }
+        bool HasSpokenS() const override { return !_spokenSStems.empty(); }
+        bool TakesSpokenS(const std::wstring &lowerStem) const override;
+        bool IsNounMarker(const std::wstring &lowerWord) const override { return _nounMarkers.contains(lowerWord); }
+        bool IsVerbAfterSubject(const std::wstring &lowerBefore, const std::wstring &lowerWord) const override;
+        bool FinishesShortWords() const override { return true; }
+        float BorrowedStemCount(const std::wstring &lowerWord, const Dictionary &other, const WordCounts &otherCounts) const override;
+
+    private:
+        static constexpr int kSpokenSMinFrequency = 300;
+        static constexpr size_t kSpokenSMinStemLength = 3;
+        static constexpr float kSpokenSAdjectiveCount = 100.0f;
+        static constexpr int kCompoundMinFrequency = 50;
+        static constexpr int kFormMinFrequency = 10;
+        static constexpr int kRegularVerbMinFrequency = 10;
+        static constexpr int kShortVerbMinFrequency = 100;
+        static constexpr size_t kSubjectVerbMinStem = 3;
+        static constexpr int kGenitiveMinFrequency = 20;
+        static constexpr size_t kOtherStemMinLength = 4;
+
+        const Dictionary &_words;
+        std::shared_ptr<const WordCounts> _counts;
+        // Words that go before nouns ("aus", "beim"), see IsNounMarker.
+        std::unordered_set<std::wstring> _nounMarkers;
+        // See TakesSpokenS.
+        std::unordered_set<std::wstring> _spokenSStems;
+        // "subject ending" pairs ("ich e", "du st"), see IsVerbAfterSubject.
+        std::unordered_set<std::wstring> _subjectEndings;
+    };
+
+    bool GermanRules::IsVerbAfterSubject(const std::wstring &lowerBefore, const std::wstring &lowerWord) const
+    {
+        if (lowerBefore.empty() || _subjectEndings.empty())
+            return false;
+        // Longest ending first: "arbeit-et" before "arbeite-t".
+        for (const wchar_t *ending : { L"est", L"et", L"st", L"t", L"e" })
+        {
+            std::wstring_view tail = ending;
+            if (!lowerWord.ends_with(tail) || lowerWord.size() < tail.size() + kSubjectVerbMinStem)
+                continue;
+            if (!_subjectEndings.contains(lowerBefore + L" " + std::wstring(tail)))
+                continue;
+            std::wstring stem = lowerWord.substr(0, lowerWord.size() - tail.size());
+            // A stem on t or d takes the e before t ("arbeit-et", "red-est");
+            // without it the ending is a slip, the e-form is checked on its own.
+            bool tOrD = stem.back() == L't' || stem.back() == L'd';
+            bool eBeforeT = tail == L"et" || tail == L"est";
+            if ((tail == L"t" || tail == L"st") && tOrD)
+                continue;
+            if (eBeforeT && !tOrD)
+                continue;
+            // A verb the list knows small and fairly often.
+            std::wstring infinitive = stem + L"en";
+            if (_words.IsValidCasing(infinitive) && _words.FrequencyOf(infinitive) >= kShortVerbMinFrequency)
+                return true;
+        }
+        return false;
+    }
+
+    WordForm GermanRules::FormOf(const std::wstring &lowerWord) const
+    {
+        const Dictionary &dictionary = _words;
+        auto isNoun = [&](const std::wstring &word, int minFrequency)
+        {
+            return word.size() >= 4 && dictionary.FrequencyOf(word) >= minFrequency && dictionary.IsValidCasing(Capitalize(word));
+        };
+
+        // Noun endings with one plural, in either direction: "Lotionen" in the
+        // list gives "Lotion", "Mitgliedschaft" gives "Mitgliedschaften".
+        // These endings make it a noun whatever casing the list has: rare words
+        // it guessed ("lotionen").
+        auto hasEnding = [&](const std::wstring &word) { return dictionary.FrequencyOf(word) >= kFormMinFrequency; };
+        for (const Plural &plural : kPlurals)
+        {
+            std::wstring_view one = plural.singular, many = plural.plural;
+            if (lowerWord.ends_with(many) && hasEnding(lowerWord.substr(0, lowerWord.size() - many.size()) + plural.singular))
+                return { lowerWord.size() - many.size(), true, true };
+            if (lowerWord.ends_with(one) && hasEnding(lowerWord.substr(0, lowerWord.size() - one.size()) + plural.plural))
+                return { lowerWord.size() - one.size(), true, true };
+        }
+
+        // Verbs: the endings of a regular verb on its stem, the infinitive being
+        // in the list. Every verb on -ieren is regular; others may not be
+        // ("gehte"), so those need a longer word. A slip to another word doesn't
+        // beat these: "verlinke" is one from "versinke", both real.
+        for (const wchar_t *ending : { L"enden", L"endem", L"ender", L"endes", L"ende", L"end", L"test", L"ten", L"tet", L"te", L"st", L"t", L"e" })
+        {
+            std::wstring_view tail = ending;
+            if (!lowerWord.ends_with(tail) || lowerWord.size() < tail.size() + 3)
+                continue;
+            std::wstring stem = lowerWord.substr(0, lowerWord.size() - tail.size());
+            // The infinitive, or for rare verbs the form the list happens to have.
+            std::wstring infinitive = stem + L"en";
+            // A verb stem on t or d puts an e before the t endings ("bearbeit-et",
+            // "red-ete"), so "bearbeit-tet", "bearbeit-te", "bearbeit-st" are a
+            // doubled letter, not a form. Irregular forms ("hältst") are in the
+            // list themselves. A participle the list has instead ("gewandt")
+            // still takes its endings: "gewandt-en".
+            bool eBeforeT = (tail.front() == L't' || tail == L"st") && (stem.back() == L't' || stem.back() == L'd');
+            if (eBeforeT && dictionary.IsValidCasing(infinitive))
+                continue;
+            if (!dictionary.IsValidCasing(infinitive))
+                infinitive = stem + L"t";
+            if (!dictionary.IsValidCasing(infinitive))
+                continue;
+            int frequency = dictionary.FrequencyOf(infinitive);
+            if (stem.ends_with(L"ier") && frequency >= kFormMinFrequency)
+                return { stem.size(), false, true };
+            // Stem plus -e is a word for every verb (first person, or the
+            // subjunctive: "ich zocke", "er gehe"), however short: "Zocke" isn't
+            // "Zicke". Only for a verb the list knows small and fairly often, and
+            // as a regular one (a participle "ge-...-t", or a past "-te"): "kamen"
+            // and "gegen" end in -en too, but "Kame" and "Gege" are no words.
+            if (tail == L"e" && infinitive == stem + L"en" && frequency >= kShortVerbMinFrequency &&
+                (dictionary.Contains(L"ge" + stem + L"t") || dictionary.Contains(L"ge" + stem + L"et") || dictionary.Contains(stem + L"te")))
+            {
+                return { stem.size(), false, true };
+            }
+            if (lowerWord.size() >= 8 && frequency >= kRegularVerbMinFrequency)
+                return { stem.size(), false, true };
+        }
+
+        // A genitive: "Kantons", "Stadtzentrums".
+        if (lowerWord.size() >= 5 && lowerWord.back() == L's' && lowerWord[lowerWord.size() - 2] != L's' &&
+            isNoun(lowerWord.substr(0, lowerWord.size() - 1), kGenitiveMinFrequency))
+        {
+            // An adjective used as a noun ("das Gelernte") is in the list both
+            // ways; with its small forms on -e and -er next to it, -es is the
+            // adjective's ending ("gelerntes Wissen"), so it stays small.
+            std::wstring stem = lowerWord.substr(0, lowerWord.size() - 1);
+            if (stem.back() == L'e' && dictionary.IsValidCasing(stem) && dictionary.IsValidCasing(stem + L"r"))
+                return { stem.size(), false, true };
+            return { lowerWord.size() - 1, true, false };
+        }
+        return {};
+    }
+
+    bool GermanRules::IsCompound(const std::wstring &lowerWord) const
+    {
+        const Dictionary &dictionary = _words;
+        auto isNoun = [&](const std::wstring &word)
+        {
+            return word.size() >= 4 && dictionary.FrequencyOf(word) >= kCompoundMinFrequency && dictionary.IsValidCasing(Capitalize(word));
+        };
+        if (lowerWord.size() < 8)
+            return false;
+        for (size_t split = 4; split + 4 <= lowerWord.size(); ++split)
+        {
+            if (!isNoun(lowerWord.substr(split)))
+                continue;
+            // The first part, as it is or with its linking letters:
+            // "Gruppe-n-chat", "Zahlung-s-art", "Kind-er-garten", "Hund-e-leine".
+            std::wstring head = lowerWord.substr(0, split);
+            if (isNoun(head) || isNoun(head + L"e"))
+                return true;
+            // A verb's stem in front: "Lade-kreis", "Schreib-tisch", "Wohn-zimmer".
+            // The list may have the infinitive only as a noun ("Laden"), so a
+            // stem on -e counts if the list has it small ("lade") as a form.
+            auto isSmallWord = [&](const std::wstring &w)
+            {
+                return dictionary.IsValidCasing(w) && dictionary.FrequencyOf(w) >= kCompoundMinFrequency;
+            };
+            // Not a participle ("gebor-en" in "geborgenen" isn't a stem).
+            if (!head.starts_with(L"ge") && (isSmallWord(head + L"en") ||
+                (head.back() == L'e' && isSmallWord(head) && dictionary.FrequencyOf(head + L"n") >= kCompoundMinFrequency)))
+            {
+                return true;
+            }
+            for (const wchar_t *link : { L"s", L"n", L"en", L"er", L"e" })
+            {
+                std::wstring_view ending = link;
+                if (head.size() > ending.size() && head.ends_with(ending) &&
+                    isNoun(head.substr(0, head.size() - ending.size())))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    bool GermanRules::TakesSpokenS(const std::wstring &lowerStem) const
+    {
+        // No list, no rule.
+        if (_spokenSStems.empty() || lowerStem.size() < 2)
+            return false;
+        if (_spokenSStems.contains(lowerStem))
+            return true;
+        if (_spokenSStems.contains(L"-" + lowerStem))
+            return false;
+        // A common word written small in the list - so not a noun ("Konzepts"
+        // is a genitive) and not a name. First only verb forms on -t and the
+        // listed words; now it covers far more ("trags" becomes
+        // "trage"): any such word of three letters or more - a verb form
+        // ("trag's", "sind's", "hab's"), a conjunction ("weil's"), a pronoun
+        // ("man's") - except one that stands before nouns, whose s-form is a
+        // word of its own without apostrophe ("ums", "hinters"; those are in
+        // the list and never get here, the markers list catches the rest). Two
+        // letters only from the list above: "ers" is a typo, not "er's".
+        const Dictionary &dictionary = _words;
+        if (!dictionary.IsValidCasing(lowerStem) || dictionary.FrequencyOf(lowerStem) < kSpokenSMinFrequency)
+            return false;
+        // "selbe" + s is "selbes", a form of its own with "selber" next to it:
+        // a stem on -e that also takes -r is a declined word, not "selbe's".
+        if (lowerStem.back() == L'e' && dictionary.IsValidCasing(lowerStem + L"r"))
+            return false;
+        // A stem on -e whose s-form Wikipedia knows is an adjective's -es
+        // ("grosses", "bewegtes"), not "grosse's"; "hättes", "wäres" it hardly has.
+        if (lowerStem.back() == L'e' && _counts->CountOf(lowerStem + L"s") >= kSpokenSAdjectiveCount)
+            return false;
+        if (lowerStem.back() == L't')
+            return true;
+        return lowerStem.size() >= kSpokenSMinStemLength && !dictionary.IsValidCasing(Capitalize(lowerStem)) &&
+            !_nounMarkers.contains(lowerStem);
+    }
+
+    float GermanRules::BorrowedStemCount(const std::wstring &lowerWord, const Dictionary &other, const WordCounts &otherCounts) const
+    {
+        // The word itself ("Footer", "nested", "Bots"), else a stem of it with a
+        // German ending: "switch-en", "scan-st", "cache-n", "slide-n",
+        // "ge-merged", "un-ge-list-et" (not a doubled last letter: "suchh-en"
+        // is a typo of "suchen", not English "such"). A stem has to be
+        // a word of the other language's own list too, not just something its
+        // counts have seen (German words and names are all over English
+        // Wikipedia: "geburt"), and 4 letters at least ("more-n" is "morgen").
+        auto count = [&](const std::wstring &word) { return otherCounts.CountOf(word); };
+        auto stemCount = [&](const std::wstring &stem)
+        {
+            return stem.size() >= kOtherStemMinLength && other.IsValidCasing(stem) ? count(stem) : 0.0f;
+        };
+        float best = 0.0f;
+        std::wstring word = lowerWord;
+        if (word.starts_with(L"un") && word.size() > 6)
+            word.erase(0, 2);
+        bool participle = word.starts_with(L"ge") && word.size() > 6;
+        for (const std::wstring &form : participle ? std::vector<std::wstring>{ word, word.substr(2) } : std::vector<std::wstring>{ word })
+        {
+            // "ge-merged" as it is; "ge-trunk" isn't a participle.
+            if (form != lowerWord && (form.ends_with(L"ed") || form.ends_with(L"t")))
+                best = (std::max)(best, stemCount(form));
+            for (const wchar_t *ending : { L"en", L"n", L"est", L"st", L"et", L"t", L"ed" })
+            {
+                std::wstring_view tail = ending;
+                if (!form.ends_with(tail))
+                    continue;
+                // After ge- only a participle's ending: "ge-bias-en" is no form.
+                bool participleEnding = tail == L"t" || tail == L"et" || tail == L"ed";
+                if (form != word && !participleEnding)
+                    continue;
+                std::wstring stem = form.substr(0, form.size() - tail.size());
+                if (tail == L"n")
+                {
+                    // Only after an e that is the stem's own: "cache-n", "slide-n".
+                    if (stem.size() > kOtherStemMinLength && stem.back() == L'e')
+                        best = (std::max)(best, stemCount(stem));
+                    continue;
+                }
+                // "gig-s-t" isn't "gigs": an s before the t is the -st ending.
+                if (tail == L"t" && stem.back() == L's')
+                    continue;
+                best = (std::max)(best, stemCount(stem));
+                // "ge-merg-t" is "merge"; "mor-en" isn't "more" (the -n above),
+                // "wid-st" isn't "wide".
+                if (participle && form != word && tail != L"en" && stem.size() >= kOtherStemMinLength)
+                    best = (std::max)(best, stemCount(stem + L"e"));
+            }
+        }
+        return best;
+    }
+}
+
+std::unique_ptr<LanguageRules> MakeGermanRules(const Dictionary &words, std::shared_ptr<const WordCounts> counts)
+{
+    return std::make_unique<GermanRules>(words, std::move(counts));
+}

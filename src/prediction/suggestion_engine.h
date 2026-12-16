@@ -7,6 +7,7 @@
 #include "predictor.h"
 #include "text_shortcuts.h"
 #include "word_counts.h"
+#include "languages/language_rules.h"
 
 #include <memory>
 #include <optional>
@@ -110,7 +111,8 @@ public:
     // The other language's word list: a word it has at least minFrequency
     // times is left as typed here too - "nice" in a German sentence isn't
     // "corrected" to "Nico". nullptr turns it off. The list must outlive this engine.
-    // Set for German only: German text borrows English words all the time,
+    // Set for the languages that borrow (Languages::Info::borrowsFrom):
+    // German text borrows English words all the time, Spanish too,
     // English text hardly any German ones - and there German words are
     // mostly typos ("habe" for "have", "offen" for "often": English typos
     // fixed would drop 97.8% -> 95.8%). Measured: German typos fixed
@@ -183,15 +185,6 @@ private:
     void PreferShorterCompletion(std::vector<Candidate> &completions) const;
     int FrequencyOf(const std::wstring &lowerWord) const;
     bool LoadAbbreviations(const std::wstring &path);
-    bool LoadWordSet(const std::wstring &path, std::unordered_set<std::wstring> &words);
-    // Whether a spoken 's can hang on this word: "wenn's", "macht's",
-    // "trag's", "weil's" - a small common word written small (so not a
-    // noun), not one before nouns ("hinters" has no apostrophe), not an
-    // article ("-der" in the stems file: "ders" is a typo).
-    bool TakesSpokenS(const std::wstring &lowerStem) const;
-    static constexpr int kSpokenSMinFrequency = 300;
-    static constexpr size_t kSpokenSMinStemLength = 3;
-    static constexpr float kSpokenSAdjectiveCount = 100.0f;
     // The most frequent longer list entry starting with this word, 0 if
     // none - how much a word typed so far looks like the start of another.
     int BestCompletionFrequency(const std::wstring &lowerWord) const;
@@ -235,13 +228,11 @@ private:
     bool IsSlipFromCommonWord(const Autocorrector::Suggestion &correction) const;
 
     // A word of the other language, or one of its stems with this
-    // language's ending ("switchen", "gescannt", "gemerged"), that the other
-    // language's counts know well enough against the correction (German
-    // only: needs SetOtherLanguage and en_US_counts.bin).
+    // language's ending ("switchen", "gescannt", "gemerged";
+    // LanguageRules::BorrowedStemCount), that the other language's counts
+    // know well enough against the correction (needs SetOtherLanguage and
+    // the borrowed language's counts).
     bool IsOtherLanguageWord(const std::wstring &lowerWord, const Autocorrector::Suggestion &correction) const;
-    // The best count the other language has for a stem of the word.
-    float OtherLanguageEvidence(const std::wstring &lowerWord) const;
-    static constexpr size_t kOtherStemMinLength = 4;
     // Against the correction's count here: a likely slip needs this share
     // ("nested" 4,467 against "Nester" 4,096; "Footer" 395 against "Folter"
     // 6,317 isn't enough - neither is "sontag" against "Sonntag"), any other
@@ -321,24 +312,9 @@ private:
     static constexpr float kFinishedWordCompletionShare = 0.03f;
     // "vLT", "hALLO": Caps Lock on, Shift for the first letter (Suggest).
     static constexpr size_t kCapsLockSlipMinLength = 3;
-    // Two nouns: "Gruppenchat", "Benutzerkonto" (see Suggest).
-    bool IsCompound(const std::wstring &lowerWord) const;
-    static constexpr int kCompoundMinFrequency = 50;
+    // A word built from words or a regular form (LanguageRules) one slip
+    // from a list word is that word's typo instead, up to this distance.
     static constexpr float kCompoundMaxSlip = 1.01f;
-    // A regular form of a word the list has (German, see Suggest). stem: how
-    // much of the word is shared with its other forms, 0 if it isn't one;
-    // certain: regular for sure, so not even a slip to another word beats it.
-    struct WordForm
-    {
-        size_t stem = 0;
-        bool noun = false;
-        bool certain = false;
-    };
-    WordForm FormOf(const std::wstring &lowerWord) const;
-    static constexpr int kFormMinFrequency = 10;
-    static constexpr int kRegularVerbMinFrequency = 10;
-    static constexpr int kShortVerbMinFrequency = 100;
-    static constexpr int kGenitiveMinFrequency = 20;
 
     // See SetShortcuts. _shortcuts: the shipped list minus the removed
     // ones, plus the user's own (which win), by lowercase typed form.
@@ -357,15 +333,13 @@ private:
     Autocorrector _learnedCorrector; // wraps _learned; must be declared after it
     // Common abbreviations, lowercase, without the period - left as typed.
     std::unordered_set<std::wstring> _abbreviations;
-    // <language>_noun_markers.txt, see Suggest.
-    std::unordered_set<std::wstring> _nounMarkers;
-    // <language>_s_stems.txt, see TakesSpokenS.
-    std::unordered_set<std::wstring> _spokenSStems;
-    bool _buildsCompounds = false;
+    // What this language does differently (languages/language_rules.h);
+    // none until Load.
+    std::unique_ptr<LanguageRules> _rules = std::make_unique<LanguageRules>();
     // Optional, see WordCounts; shared with every engine of the process that
     // loads the same file (WordCounts::Shared).
     std::shared_ptr<const WordCounts> _counts;
-    // The other language's counts (German: English), see IsOtherLanguageWord.
+    // The borrowed language's counts, see IsOtherLanguageWord.
     std::shared_ptr<const WordCounts> _otherCounts;
     const Dictionary *_otherLanguage = nullptr;
     int _otherLanguageMinFrequency = kOtherLanguageMinFrequency;

@@ -1,10 +1,10 @@
 #include "casing.h"
+#include "char_classes.h"
 #include "language_detector.h"
 #include "suggestion_engine.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cwctype>
 #include <string>
 
 namespace
@@ -21,9 +21,9 @@ namespace
 void TypedWords::Add(std::wstring_view word)
 {
     // Without the space or mark after it, nor anything else around it.
-    while (!word.empty() && !std::iswalnum(word.back()))
+    while (!word.empty() && !CharClasses::IsLetterOrDigit(word.back()))
         word.remove_suffix(1);
-    while (!word.empty() && !std::iswalnum(word.front()))
+    while (!word.empty() && !CharClasses::IsLetterOrDigit(word.front()))
         word.remove_prefix(1);
     if (word.empty())
         return;
@@ -96,12 +96,12 @@ std::vector<LanguageDetector::CountedWord> LanguageDetector::CountedWords(std::w
     float weight = 1.0f;
     size_t end = text.size();
     // The word being typed, right at the caret, if there is one.
-    bool atCaret = end > 0 && std::iswalnum(text[end - 1]);
+    bool atCaret = end > 0 && CharClasses::IsLetterOrDigit(text[end - 1]);
     while (static_cast<int>(counted.size()) < settings.contextWords && end > 0)
     {
         // Skip to the end of the previous word, noting a sentence end on
         // the way.
-        while (end > 0 && !std::iswalnum(text[end - 1]))
+        while (end > 0 && !CharClasses::IsLetterOrDigit(text[end - 1]))
         {
             wchar_t c = text[end - 1];
             if (c == L'.' || c == L'!' || c == L'?' || c == L'\n' || c == L'\r')
@@ -117,7 +117,7 @@ std::vector<LanguageDetector::CountedWord> LanguageDetector::CountedWords(std::w
         bool hasDigit = false;
         for (wchar_t &c : word)
         {
-            hasDigit = hasDigit || std::iswdigit(c);
+            hasDigit = hasDigit || CharClasses::IsDigit(c);
             c = (c == 0x2018 || c == 0x2019) ? L'\'' : static_cast<wchar_t>(Casing::Lower(c));
         }
         bool current = atCaret;
