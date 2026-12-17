@@ -89,6 +89,16 @@ public:
         (void)lowerWord;
         return false;
     }
+    // Whether a word the list has only with a capital could as well be a
+    // verb form by its shape (an infinitive, a participle, either after a
+    // verb prefix): German "durchstreichen", "durchgestrichen", "rauchen".
+    // Without knowing whether a noun or a verb is meant, the casing typed
+    // decides for such a word.
+    virtual bool CouldBeVerbForm(const std::wstring &lowerWord) const
+    {
+        (void)lowerWord;
+        return false;
+    }
     // Whether a short list entry far more often the start of a longer word
     // than a word of its own is finished on Space as if it weren't a word:
     // German "is" for "ist", "au" for "auf". Not where short fragments are

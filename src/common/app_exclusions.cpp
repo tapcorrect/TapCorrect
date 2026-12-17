@@ -18,31 +18,49 @@ namespace
     // conhost.exe, which is where the text service is loaded, so that's
     // the one entry for all of them; PowerShell in Windows Terminal is
     // WindowsTerminal.exe.
-    const AppExclusions::App kDefaults[] = {
-        { L"windowsterminal.exe", L"Windows Terminal" },
-        { L"conhost.exe", L"Console windows (cmd, PowerShell)" },
-        { L"powershell_ise.exe", L"Windows PowerShell ISE" },
-        { L"code.exe", L"Visual Studio Code" },
-        { L"code - insiders.exe", L"Visual Studio Code - Insiders" },
-        { L"cursor.exe", L"Cursor" },
-        { L"devenv.exe", L"Visual Studio" },
-        { L"rider64.exe", L"JetBrains Rider" },
-        { L"idea64.exe", L"IntelliJ IDEA" },
-        { L"pycharm64.exe", L"PyCharm" },
-        { L"webstorm64.exe", L"WebStorm" },
-        { L"clion64.exe", L"CLion" },
-        { L"goland64.exe", L"GoLand" },
-        { L"phpstorm64.exe", L"PhpStorm" },
-        { L"rubymine64.exe", L"RubyMine" },
-        { L"datagrip64.exe", L"DataGrip" },
-        { L"rustrover64.exe", L"RustRover" },
-        { L"studio64.exe", L"Android Studio" },
-        { L"keepass.exe", L"KeePass" },
-        { L"keepassxc.exe", L"KeePassXC" },
-        { L"1password.exe", L"1Password" },
-        { L"bitwarden.exe", L"Bitwarden" },
-        { L"enpass.exe", L"Enpass" },
+    // `added`: the revision of this list that brought the entry. A list
+    // written by an older tray gets the entries added since, once
+    // (EnsureDefaults); one taken out by the user is never put back.
+    struct DefaultApp
+    {
+        const wchar_t *exe;
+        const wchar_t *displayName;
+        DWORD added;
     };
+    constexpr DWORD kDefaultsRevision = 1;
+    const DefaultApp kDefaults[] = {
+        { L"windowsterminal.exe", L"Windows Terminal", 0 },
+        { L"conhost.exe", L"Console windows (cmd, PowerShell)", 0 },
+        { L"powershell_ise.exe", L"Windows PowerShell ISE", 0 },
+        { L"code.exe", L"Visual Studio Code", 0 },
+        { L"code - insiders.exe", L"Visual Studio Code - Insiders", 0 },
+        { L"cursor.exe", L"Cursor", 0 },
+        { L"devenv.exe", L"Visual Studio", 0 },
+        { L"rider64.exe", L"JetBrains Rider", 0 },
+        { L"idea64.exe", L"IntelliJ IDEA", 0 },
+        { L"pycharm64.exe", L"PyCharm", 0 },
+        { L"webstorm64.exe", L"WebStorm", 0 },
+        { L"clion64.exe", L"CLion", 0 },
+        { L"goland64.exe", L"GoLand", 0 },
+        { L"phpstorm64.exe", L"PhpStorm", 0 },
+        { L"rubymine64.exe", L"RubyMine", 0 },
+        { L"datagrip64.exe", L"DataGrip", 0 },
+        { L"rustrover64.exe", L"RustRover", 0 },
+        { L"studio64.exe", L"Android Studio", 0 },
+        { L"keepass.exe", L"KeePass", 0 },
+        { L"keepassxc.exe", L"KeePassXC", 0 },
+        { L"1password.exe", L"1Password", 0 },
+        { L"bitwarden.exe", L"Bitwarden", 0 },
+        { L"enpass.exe", L"Enpass", 0 },
+        { L"keeperpasswordmanager.exe", L"Keeper", 1 },
+        { L"dashlane.exe", L"Dashlane", 1 },
+        { L"nordpass.exe", L"NordPass", 1 },
+        { L"proton pass.exe", L"Proton Pass", 1 },
+        { L"pwsafe.exe", L"Password Safe", 1 },
+        { L"keeweb.exe", L"KeeWeb", 1 },
+    };
+    constexpr wchar_t kSettingsKeyPath[] = L"Software\\PredictiveInput";
+    constexpr wchar_t kDefaultsRevisionValue[] = L"ExcludedAppsDefaults";
 
     // The list as published for the text service (Publish): each exe name
     // NUL-terminated, then an empty one - "code.exe\0conhost.exe\0\0".
@@ -89,20 +107,35 @@ namespace AppExclusions
         {
             return;
         }
-        // Only a key that didn't exist yet gets the defaults.
-        if (disposition == REG_CREATED_NEW_KEY)
+        // A key that didn't exist yet gets every default; one an older tray
+        // wrote gets those added since its revision.
+        DWORD revision = 0;
+        DWORD size = sizeof(revision);
+        if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKeyPath, kDefaultsRevisionValue, RRF_RT_REG_DWORD, nullptr,
+            &revision, &size) != ERROR_SUCCESS)
         {
-            for (const App &app : kDefaults)
-                WriteValue(key, app);
+            revision = 0;
+        }
+        bool created = disposition == REG_CREATED_NEW_KEY;
+        if (created || revision < kDefaultsRevision)
+        {
+            for (const DefaultApp &app : kDefaults)
+            {
+                if (created || app.added > revision)
+                    WriteValue(key, App{ app.exe, app.displayName });
+            }
+            DWORD current = kDefaultsRevision;
+            RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKeyPath, kDefaultsRevisionValue, REG_DWORD, &current,
+                sizeof(current));
         }
         RegCloseKey(key);
     }
 
     std::wstring DefaultDisplayName(const std::wstring &exe)
     {
-        for (const App &app : kDefaults)
+        for (const DefaultApp &app : kDefaults)
         {
-            if (app.exe == exe)
+            if (exe == app.exe)
                 return app.displayName;
         }
         return L"";

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <cwchar>
 #include <unordered_set>
 #include <vector>
 
@@ -45,6 +46,7 @@ namespace
             LoadWordSet(directory + code + L"_noun_markers.txt", _nounMarkers);
             LoadWordSet(directory + code + L"_s_stems.txt", _spokenSStems);
             LoadWordSet(directory + code + L"_subject_endings.txt", _subjectEndings);
+            LoadWordSet(directory + code + L"_verb_prefixes.txt", _verbPrefixes);
         }
 
         WordForm FormOf(const std::wstring &lowerWord) const override;
@@ -54,6 +56,7 @@ namespace
         bool TakesSpokenS(const std::wstring &lowerStem) const override;
         bool IsNounMarker(const std::wstring &lowerWord) const override { return _nounMarkers.contains(lowerWord); }
         bool IsVerbAfterSubject(const std::wstring &lowerBefore, const std::wstring &lowerWord) const override;
+        bool CouldBeVerbForm(const std::wstring &lowerWord) const override;
         bool FinishesShortWords() const override { return true; }
         float BorrowedStemCount(const std::wstring &lowerWord, const Dictionary &other, const WordCounts &otherCounts) const override;
 
@@ -77,6 +80,9 @@ namespace
         std::unordered_set<std::wstring> _spokenSStems;
         // "subject ending" pairs ("ich e", "du st"), see IsVerbAfterSubject.
         std::unordered_set<std::wstring> _subjectEndings;
+        // Verb prefixes ("durch", "auf"), see CouldBeVerbForm.
+        std::unordered_set<std::wstring> _verbPrefixes;
+        static constexpr size_t kPrefixedVerbMinTail = 4;
     };
 
     bool GermanRules::IsVerbAfterSubject(const std::wstring &lowerBefore, const std::wstring &lowerWord) const
@@ -103,6 +109,57 @@ namespace
             // A verb the list knows small and fairly often.
             std::wstring infinitive = stem + L"en";
             if (_words.IsValidCasing(infinitive) && _words.FrequencyOf(infinitive) >= kShortVerbMinFrequency)
+                return true;
+        }
+        return false;
+    }
+
+    bool GermanRules::CouldBeVerbForm(const std::wstring &lowerWord) const
+    {
+        // Only a word the list has, with a capital: one it lacks altogether
+        // may well be a typo ("wiederrufen"). The plural of a noun the list
+        // has is a noun ("Nachricht-en", "Aufgabe-n").
+        if (!_words.Contains(lowerWord))
+            return false;
+        for (const wchar_t *plural : { L"en", L"n" })
+        {
+            if (lowerWord.ends_with(plural) && _words.Contains(lowerWord.substr(0, lowerWord.size() - wcslen(plural))))
+                return false;
+        }
+        auto knownSmall = [&](const std::wstring &word)
+        {
+            return _words.IsValidCasing(word) && _words.FrequencyOf(word) >= kRegularVerbMinFrequency;
+        };
+        // An infinitive whose verb the list knows by another form typed
+        // small ("rauchen": "raucht", "rauchte").
+        auto infinitive = [&](const std::wstring &word)
+        {
+            size_t cut = word.ends_with(L"ern") || word.ends_with(L"eln") ? 1 : word.ends_with(L"en") ? 2 : 0;
+            if (cut == 0 || word.size() < cut + 3)
+                return false;
+            std::wstring stem = word.substr(0, word.size() - cut);
+            return knownSmall(word) || knownSmall(stem + L"t") || knownSmall(stem + L"te") || knownSmall(stem + L"et");
+        };
+        // A participle: a weak one from a verb the list knows small
+        // ("gemacht", "machen"; "gebot" in "Angebot" isn't one), or a strong
+        // one the list knows small ("gestrichen").
+        auto participle = [&](const std::wstring &word)
+        {
+            if (!word.starts_with(L"ge") || word.size() < 5)
+                return false;
+            if (word.ends_with(L"t"))
+                return knownSmall(word.substr(2, word.size() - 3) + L"en");
+            return word.ends_with(L"en") && knownSmall(word);
+        };
+        if (infinitive(lowerWord) || participle(lowerWord))
+            return true;
+        // The same after a verb prefix ("durch-streichen", "durch-gestrichen").
+        for (const std::wstring &prefix : _verbPrefixes)
+        {
+            if (!lowerWord.starts_with(prefix) || lowerWord.size() < prefix.size() + kPrefixedVerbMinTail)
+                continue;
+            std::wstring tail = lowerWord.substr(prefix.size());
+            if (infinitive(tail) || participle(tail))
                 return true;
         }
         return false;

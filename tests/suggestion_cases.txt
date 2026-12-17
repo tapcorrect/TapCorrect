@@ -339,6 +339,21 @@ de | 1 ich bche | 1 ich buche
 de | 1 die reise | 1 die Reise
 de | 1 die buche | 1 die Buche
 de | 1 ich Buche | 1 ich Buche
+# A word the list has only with a capital that could as well be a verb
+# form keeps the casing typed; after a word that goes before nouns it's
+# the noun.
+de | Ich will 1 rauchen | Ich will 1 rauchen
+de | Ich will es 1 durchstreichen | Ich will es 1 durchstreichen
+de | Das ist 1 durchgestrichen | Das ist 1 durchgestrichen
+de | Ich will es 1 durchstreicehn | Ich will es 1 durchstreichen
+de | 1 beim durchstreichen | 1 beim Durchstreichen
+# Nouns that look like one stay nouns: common ones, plurals, "gebot".
+de/qwertz | 1 angebto | 1 Angebot
+de/qwertz | 1 nahrichten | 1 Nachrichten
+de | 1 aufgaben | 1 Aufgaben
+# A correction to a list entry the counts never saw and the list has
+# rarely: noise of the list, not a word anyone means.
+de/qwertz | KI Projekte 1 kigf | KI Projekte 1 kigf
 de | 1 essen | 1 essen
 de | die lachen | die lachen
 de | im nächsten | im nächsten

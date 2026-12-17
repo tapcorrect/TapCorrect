@@ -257,6 +257,9 @@ private:
     // ("Profess" is still "Professor", "Bots" isn't "Botschaft").
     static constexpr size_t kRareWordMaxMissing = 2;
     static constexpr int kTwoChangesMinFrequency = 1000;
+    // A correction target the counts don't know at all needs at least this
+    // frequency in the list (entries below are mostly noise: "migf").
+    static constexpr int kUnseenTargetMaxFrequency = 50;
     // ... unless the typed word is this long and the correction this sure.
     static constexpr size_t kSureSlipMinLength = 9;
     static constexpr float kSureSlipMinConfidence = 0.84f;

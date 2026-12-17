@@ -832,8 +832,16 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // A verb form typed small right after its subject ("ich buche", "du
     // buchst") is the verb: not the noun the list has ("Buche"), not a
     // longer word ("Buchstaben"), not a typo (LanguageRules).
-    bool verbAfterSubject = word == lowerWord && !dictionary.IsValidCasing(lowerWord) &&
-        _rules->IsVerbAfterSubject(previousWord, lowerWord);
+    // So is a word the list has only with a capital that could as well be a
+    // verb form ("durchstreichen", "durchgestrichen"): while it can't be
+    // told whether the noun or the verb is meant, the casing typed decides.
+    // A word that goes before nouns makes it the noun ("beim Durchstreichen").
+    auto verbStaysSmall = [&](const std::wstring &lower)
+    {
+        return _rules->IsVerbAfterSubject(previousWord, lower) ||
+            (!_rules->IsNounMarker(previousWord) && _rules->CouldBeVerbForm(lower));
+    };
+    bool verbAfterSubject = word == lowerWord && !dictionary.IsValidCasing(lowerWord) && verbStaysSmall(lowerWord);
     // Below, both mean: a word the list doesn't have that's left alone.
     bool isExtraWord = isLearned || isAbbreviation || nameGenitive || verbAfterSubject;
     bool isExtraAsTyped = isLearnedAsTyped || isAbbreviation || nameGenitive || verbAfterSubject;
@@ -954,7 +962,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     if (wordCorrection && word == lowerWord && CharClasses::IsUpper(wordCorrection->text[0]))
     {
         std::wstring lowerCorrection = ToLower(wordCorrection->text);
-        if (!dictionary.IsValidCasing(lowerCorrection) && _rules->IsVerbAfterSubject(previousWord, lowerCorrection))
+        if (!dictionary.IsValidCasing(lowerCorrection) && verbStaysSmall(lowerCorrection))
             wordCorrection->text = lowerCorrection;
     }
     // isDictionaryEntry guards this the same way Autocorrector::Suggest
@@ -1038,6 +1046,21 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     {
         std::wstring target = ToLower(wordCorrection->text);
         if (_counts->CountOf(target) < kTwoChangesMinCount && dictionary.FrequencyOf(target) < kTwoChangesMinFrequency)
+        {
+            wordCorrection.reset();
+            isRareWord = true;
+        }
+    }
+    // A correction to a word the counts never saw and the list has only
+    // rarely: such entries are mostly noise of the list's sources, not words
+    // anyone means ("kigf" isn't "migf"). Not for the start of a longer
+    // word, as above: without its correction a name would beat the
+    // completion ("Brud" became "Bernd", not "Bruder").
+    if (notInLists && wordCorrection && _counts->IsLoaded() && BestCompletionFrequency(lowerWord) == 0)
+    {
+        std::wstring target = ToLower(wordCorrection->text);
+        // FrequencyOf: a learned word is always meant.
+        if (_counts->CountOf(target) == 0.0f && FrequencyOf(target) < kUnseenTargetMaxFrequency)
         {
             wordCorrection.reset();
             isRareWord = true;

@@ -24,10 +24,10 @@ namespace AppExclusions
         std::wstring displayName;  // e.g. L"Visual Studio Code"
     };
 
-    // First run only: if the list has never been written, fills it with the
-    // defaults (terminals, code editors/IDEs, password managers). After that
-    // the user's list is never touched again - an app they turned back on
-    // stays on.
+    // If the list has never been written, fills it with the defaults
+    // (terminals, code editors/IDEs, password managers). After that only a
+    // default added in a later version is written, once; an app the user
+    // turned back on stays on.
     void EnsureDefaults();
 
     // The display name the defaults use for this exe, or empty if it isn't
