@@ -87,6 +87,14 @@ de.OpenGuide=Kurzanleitung öffnen (eine Seite)
 en.OpenGuide=Open the quick guide (one page)
 de.Shortcuts=Kürzel ausschreiben (mfg wird zu „Mit freundlichen Grüßen“, später in den Einstellungen änderbar)
 en.Shortcuts=Write out shortcuts (brgds becomes "Best regards", can be changed later in the settings)
+de.WrittenCaption=Ich schreibe auf
+en.WrittenCaption=I write in
+de.WrittenDescription=In welchen Sprachen schreibst du?
+en.WrittenDescription=Which languages do you write in?
+de.WrittenExplanation=Nur diese Sprachen werden beim Tippen erkannt, und Strg+Umschalt+W wechselt zwischen ihnen. Später in den Einstellungen änderbar.
+en.WrittenExplanation=Only these languages are recognized while you type, and Ctrl+Shift+W switches between them. Can be changed later in the settings.
+de.WrittenNone=Wähle mindestens eine Sprache aus.
+en.WrittenNone=Choose at least one language.
 
 [Tasks]
 Name: "autostart"; Description: "{cm:AutoStart}"
@@ -174,10 +182,121 @@ begin
   end;
 end;
 
+// The "I write in" page: one check box per language of the app's table
+// (installer.ps1 writes AddTapCorrectLanguages from it). Its bits are the
+// tray's "Languages" setting.
+// The Windows display language comes first (AddingDisplayLanguage), then
+// the others in the table's order, as in the settings window.
+var
+  WrittenPage: TInputOptionWizardPage;
+  LanguageBits: array of Integer;
+  LanguageWindowsIds: array of Integer;
+  AddingDisplayLanguage: Boolean;
+
+procedure AddLanguage(Index, WindowsLanguage: Integer; const Code, EnglishName, GermanName: String);
+var
+  Count: Integer;
+begin
+  if AddingDisplayLanguage <> ((GetUILanguage() and $3FF) = WindowsLanguage) then
+    Exit;
+  Count := GetArrayLength(LanguageBits);
+  SetArrayLength(LanguageBits, Count + 1);
+  SetArrayLength(LanguageWindowsIds, Count + 1);
+  LanguageBits[Count] := 1 shl Index;
+  LanguageWindowsIds[Count] := WindowsLanguage;
+  if ActiveLanguage = 'de' then
+    WrittenPage.Add(GermanName)
+  else
+    WrittenPage.Add(EnglishName);
+end;
+
+#include LanguagesFile
+
+// Whether a keyboard layout of this user is in this language (its primary
+// language id). The preload list holds them as hex strings, "00000407".
+function HasKeyboardIn(WindowsLanguage: Integer): Boolean;
+var
+  Names: TArrayOfString;
+  I: Integer;
+  Layout: String;
+begin
+  Result := False;
+  if not RegGetValueNames(HKCU, 'Keyboard Layout\Preload', Names) then
+    Exit;
+  for I := 0 to GetArrayLength(Names) - 1 do
+  begin
+    if RegQueryStringValue(HKCU, 'Keyboard Layout\Preload', Names[I], Layout) and
+       ((StrToIntDef('$' + Layout, 0) and $3FF) = WindowsLanguage) then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+// Ticked at first: the Windows display language and the keyboard layouts'
+// languages; English if none of them is one the app has.
+procedure TickLikeThisPC();
+var
+  I: Integer;
+  Any: Boolean;
+begin
+  Any := False;
+  for I := 0 to GetArrayLength(LanguageBits) - 1 do
+  begin
+    WrittenPage.Values[I] := ((GetUILanguage() and $3FF) = LanguageWindowsIds[I]) or
+      HasKeyboardIn(LanguageWindowsIds[I]);
+    Any := Any or WrittenPage.Values[I];
+  end;
+  if not Any then
+    for I := 0 to GetArrayLength(LanguageBits) - 1 do
+      if LanguageWindowsIds[I] = $09 then
+        WrittenPage.Values[I] := True;
+end;
+
+// Shown only when this user has no language setting yet: an update keeps it.
+function HasLanguageSetting(): Boolean;
+begin
+  Result := RegValueExists(HKCU, 'Software\PredictiveInput', 'Languages');
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (WrittenPage <> nil) and (PageID = WrittenPage.ID) and
+    (IsSystemUpdate() or HasLanguageSetting());
+end;
+
+function WrittenBits(): Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  for I := 0 to GetArrayLength(LanguageBits) - 1 do
+    if WrittenPage.Values[I] then
+      Result := Result or LanguageBits[I];
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (WrittenPage <> nil) and (CurPageID = WrittenPage.ID) and (WrittenBits() = 0) then
+  begin
+    MsgBox(CustomMessage('WrittenNone'), mbError, MB_OK);
+    Result := False;
+  end;
+end;
+
 // Also over a /DIR= on the command line: the folder is never chosen.
 procedure InitializeWizard();
 begin
   WizardForm.DirEdit.Text := InstallDir('');
+  WrittenPage := CreateInputOptionPage(wpSelectDir, CustomMessage('WrittenCaption'),
+    CustomMessage('WrittenDescription'), CustomMessage('WrittenExplanation'), False, False);
+  AddingDisplayLanguage := True;
+  AddTapCorrectLanguages();
+  AddingDisplayLanguage := False;
+  AddTapCorrectLanguages();
+  TickLikeThisPC();
 end;
 
 // The tray app of the user running this, closed the way Windows closes it
@@ -226,6 +345,11 @@ begin
     MoveAside('PredictiveInputTIP.dll');
     MoveAside('PredictiveInputTray.exe');
   end;
+  // What the "I write in" page shows was chosen there (a silent install
+  // never shows it: the tray's defaults stay).
+  if (CurStep = ssPostInstall) and not WizardSilent() and not IsSystemUpdate() and
+     not HasLanguageSetting() then
+    RegWriteDWordValue(HKCU, 'Software\PredictiveInput', 'Languages', WrittenBits());
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

@@ -684,6 +684,127 @@ public static class TrayMenuShot {
         $pending = (Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager" -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations -join " "
         $unscheduled = @($left | Where-Object { $pending -notlike "*$_*" })
         Report "uninstall: files removed or removed at restart" ($unscheduled.Count -eq 0) "left: $($left -join ', ')"
+
+        # The "I write in" page of a first install, shown (the run above was
+        # silent): ticked like this PC (display language, keyboard layouts,
+        # else English), the display language first; Spanish clicked, then
+        # through the wizard; the tray's "Languages" must be exactly that.
+        # Not with -UpdateFiles: the installer tested there is the older one.
+        if (-not $PreviousSetup -and -not $UpdateFiles) {
+            Add-Type -AssemblyName System.Drawing
+            Add-Type -AssemblyName System.Windows.Forms
+            Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class SetupPageShot {
+    public delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
+    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    public static IntPtr FindChild(IntPtr parent, string cls) {
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(parent, (h, l) => {
+            var s = new System.Text.StringBuilder(64);
+            GetClassNameW(h, s, 64);
+            if (s.ToString() == cls && IsWindowVisible(h)) { found = h; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return found;
+    }
+    public static string ChildClasses(IntPtr parent) {
+        var all = new System.Collections.Generic.List<string>();
+        EnumChildWindows(parent, (h, l) => {
+            var s = new System.Text.StringBuilder(64);
+            GetClassNameW(h, s, 64);
+            if (IsWindowVisible(h) && !all.Contains(s.ToString())) all.Add(s.ToString());
+            return true;
+        }, IntPtr.Zero);
+        return string.Join(",", all.ToArray());
+    }
+    public static void Shot(IntPtr h, string file) {
+        RECT r; GetWindowRect(h, out r);
+        using (var b = new System.Drawing.Bitmap(Math.Max(1, r.Right - r.Left), Math.Max(1, r.Bottom - r.Top)))
+        using (var g = System.Drawing.Graphics.FromImage(b)) {
+            g.CopyFromScreen(r.Left, r.Top, 0, 0, b.Size);
+            b.Save(file);
+        }
+    }
+}
+"@ -ReferencedAssemblies System.Drawing
+            # What the page should tick and in which order (the app's table).
+            $table = @(@{ Bit = 1; Id = 0x09 }, @{ Bit = 2; Id = 0x07 }, @{ Bit = 4; Id = 0x0A })
+            $display = [Globalization.CultureInfo]::CurrentUICulture.LCID -band 0x3FF
+            $keyboards = @((Get-ItemProperty "HKCU:\Keyboard Layout\Preload" -ErrorAction SilentlyContinue).PSObject.Properties |
+                Where-Object { $_.Name -match '^\d+$' } | ForEach-Object { [Convert]::ToInt32($_.Value, 16) -band 0x3FF })
+            $order = @($table | Where-Object { $_.Id -eq $display }) + @($table | Where-Object { $_.Id -ne $display })
+            $expected = 0
+            foreach ($l in $table) { if ($l.Id -eq $display -or $keyboards -contains $l.Id) { $expected = $expected -bor $l.Bit } }
+            if ($expected -eq 0) { $expected = 1 }
+            $spanishRow = [Array]::IndexOf(@($order | ForEach-Object { $_.Id }), 0x0A)
+            $expected = $expected -bxor 4
+
+            $setupRun = Start-Process -FilePath $Setup -ArgumentList "/LANG=de", "/NORESTART", "/LOG=`"$results\setup-page.log`"" -PassThru
+            $wizard = [IntPtr]::Zero
+            $list = [IntPtr]::Zero
+            for ($i = 0; $i -lt 60 -and $list -eq [IntPtr]::Zero; $i++) {
+                Start-Sleep -Milliseconds 500
+                # The wizard runs in Setup's second process (*.tmp).
+                $wizardProcess = Get-Process | Where-Object { $_.ProcessName -like "TapCorrect-Setup-*" -and $_.MainWindowTitle } | Select-Object -First 1
+                $wizard = if ($wizardProcess) { $wizardProcess.MainWindowHandle } else { [IntPtr]::Zero }
+                if ($wizard -ne [IntPtr]::Zero) { $list = [SetupPageShot]::FindChild($wizard, "TNewCheckListBox") }
+            }
+            $windows = if ($wizard -ne [IntPtr]::Zero) { [SetupPageShot]::ChildClasses($wizard) } else { "" }
+            Report "language page: shown on a first install" ($list -ne [IntPtr]::Zero) "wizard $wizard; child classes: $windows"
+            if ($list -ne [IntPtr]::Zero) {
+                Start-Sleep -Milliseconds 800
+                try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-languages.png")) } catch { Write-Host "page picture: $_" }
+                # LB_GETITEMHEIGHT: the rows' height, to click Spanish's row.
+                $rowHeight = [int][SetupPageShot]::SendMessageW($list, 0x01A1, [IntPtr]::Zero, [IntPtr]::Zero)
+                $r = New-Object SetupPageShot+RECT
+                [SetupPageShot]::GetWindowRect($list, [ref]$r) | Out-Null
+                [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
+                [SetupPageShot]::SetCursorPos($r.Left + 60, $r.Top + 2 + $rowHeight * $spanishRow + [int]($rowHeight / 2)) | Out-Null
+                Start-Sleep -Milliseconds 200
+                [SetupPageShot]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                [SetupPageShot]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                Start-Sleep -Milliseconds 500
+                try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-languages-clicked.png")) } catch { }
+                # Next (this page), Next (tasks), Install (ready page).
+                foreach ($step in 1..3) {
+                    [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
+                    [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+                    Start-Sleep -Seconds 2
+                }
+                # The finished page once the files are in; Finish.
+                for ($i = 0; $i -lt 60 -and -not (Test-Path (Join-Path $install "unins000.exe")); $i++) { Start-Sleep -Milliseconds 500 }
+                Start-Sleep -Seconds 3
+                [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
+                [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+                $setupRun.WaitForExit(30000) | Out-Null
+                $written = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).Languages
+                Report "language page: the ticked languages are the setting" ($written -eq $expected) "expected $expected, got $written (display $display, keyboards $($keyboards -join ','))"
+                # The tray started from the finished page selects one of them.
+                $selected = $null
+                for ($i = 0; $i -lt 20 -and $null -eq $selected; $i++) {
+                    Start-Sleep -Milliseconds 500
+                    $selected = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).Language
+                }
+                Report "language page: the selected language is a ticked one" ($null -ne $selected -and ($expected -band (1 -shl $selected)) -ne 0) "selected $selected"
+            }
+            if (-not $setupRun.HasExited) { Stop-Process -Id $setupRun.Id -Force -ErrorAction SilentlyContinue }
+            Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            if (Test-Path (Join-Path $install "unins000.exe")) {
+                Start-Process -FilePath (Join-Path $install "unins000.exe") -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait | Out-Null
+                Start-Sleep -Seconds 3
+            }
+        }
     }
 }
 catch {

@@ -231,6 +231,21 @@ bool KeyHandler::ApplyKey(TypingSession::KeyAction action, wchar_t trailing, int
     return true;
 }
 
+bool KeyHandler::FindWritten(const std::wstring &before, const std::wstring &written, size_t &hidden)
+{
+    hidden = 0;
+    if (!written.empty() && before.ends_with(written))
+        return true;
+    // Its last character (the key's: a space, a mark) left out of what the
+    // field reports: still there, right after the caret the field reports.
+    if (written.size() > 1 && before.ends_with(std::wstring_view(written).substr(0, written.size() - 1)))
+    {
+        hidden = 1;
+        return true;
+    }
+    return false;
+}
+
 bool KeyHandler::RevertLastCorrection()
 {
     const TypingSession::Correction &correction = _session.LastCorrection();
@@ -238,19 +253,17 @@ bool KeyHandler::RevertLastCorrection()
     bool reachesStart = false;
     if (!_field.TextBeforeCaret(TypingSession::kContextChars, before, reachesStart))
         return false;
-    // What we wrote, right before the caret: with the key's character typed
-    // after it, or without it.
-    std::wstring written = correction.replacement;
-    if (!before.ends_with(written) && written.size() > 1)
-        written.pop_back();
-    if (written.empty() || !before.ends_with(written))
+    // What we wrote, right before the caret.
+    size_t hidden = 0;
+    if (!FindWritten(before, correction.replacement, hidden))
         return false;
+    size_t visible = correction.replacement.size() - hidden;
     std::wstring original = correction.original;
     _session.BeginRevert();
-    bool ok = _field.ReplaceBeforeCaret(written.size(), original);
+    bool ok = _field.ReplaceBeforeCaret(visible, original, hidden);
     _session.EndRevert(ok);
     if (ok)
-        Show(before.substr(0, before.size() - written.size()) + original, reachesStart);
+        Show(before.substr(0, before.size() - visible) + original, reachesStart);
     return ok;
 }
 
@@ -259,17 +272,19 @@ bool KeyHandler::PunctuationAfterCorrection(wchar_t mark)
     const std::wstring written = _session.LastCorrection().replacement;
     std::wstring before;
     bool reachesStart = false;
-    if (!_field.TextBeforeCaret(TypingSession::kContextChars, before, reachesStart) || !before.ends_with(written))
+    size_t hidden = 0;
+    if (!_field.TextBeforeCaret(TypingSession::kContextChars, before, reachesStart) || !FindWritten(before, written, hidden))
         return false;
     // "the " becomes "the,": still one correction - Backspace right after
     // gives back the typed word, as it would have before the mark.
+    size_t visible = written.size() - hidden;
     std::wstring text = written.substr(0, written.size() - 1) + mark;
-    if (!_field.ReplaceBeforeCaret(written.size(), text))
+    if (!_field.ReplaceBeforeCaret(visible, text, hidden))
         return false;
     _session.PunctuationAfterCorrectionDone(text, 0);
     _session.KeyFollows();
     HideBar();
-    Show(before.substr(0, before.size() - written.size()) + text, reachesStart);
+    Show(before.substr(0, before.size() - visible) + text, reachesStart);
     return true;
 }
 

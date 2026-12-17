@@ -185,6 +185,14 @@ TypingSession::WordAtCaret TypingSession::Read(std::wstring before, bool reaches
         ? _detector.Detect(out.before, chosen, &_typedWords, wordAtCaretTyped, languages)
         : chosen;
     out.suggestions = EngineFor(out.language).Suggest(out.before, out.reachesStart);
+    // A word in an alphabet none of the languages written uses: as if
+    // nothing were installed for it (no bar, nothing for Space, never
+    // counted toward learning).
+    if (!out.suggestions.word.empty() &&
+        !Languages::WrittenIn(out.suggestions.word, languages, [](wchar_t c) { return CharClasses::IsLetter(c); }))
+    {
+        out.suggestions = Suggestions{};
+    }
     return out;
 }
 

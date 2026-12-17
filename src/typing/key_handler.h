@@ -21,8 +21,12 @@ public:
     // can't tell (no caret, a selection, not supported).
     virtual bool TextBeforeCaret(size_t chars, std::wstring &text, bool &reachesStart) = 0;
     // Replaces the `count` UTF-16 units right before the caret with text;
-    // the caret ends up after it.
-    virtual bool ReplaceBeforeCaret(size_t count, const std::wstring &text) = 0;
+    // the caret ends up after it. hidden: that many more characters right
+    // after the caret go too, characters written there that the field
+    // doesn't report (LibreOffice leaves the blanks at the end of a
+    // paragraph out of the text it reports, the caret before them); only
+    // when nothing is reported after the caret.
+    virtual bool ReplaceBeforeCaret(size_t count, const std::wstring &text, size_t hidden = 0) = 0;
     // The bar with these words (TypingSession::Bar), or none.
     virtual void ShowBar(const TypingSession::Bar &bar) = 0;
     virtual void HideBar() = 0;
@@ -83,6 +87,9 @@ private:
     void Show(std::wstring before, bool reachesStart);
     bool Read(TypingSession::WordAtCaret &at);
     bool ApplyKey(TypingSession::KeyAction action, wchar_t trailing, int lettersTyped);
+    // Whether `written` stands right before the caret in `before`; hidden:
+    // its last character isn't reported (see ReplaceBeforeCaret).
+    static bool FindWritten(const std::wstring &before, const std::wstring &written, size_t &hidden);
     bool RevertLastCorrection();
     bool PunctuationAfterCorrection(wchar_t mark);
     void HideBar();

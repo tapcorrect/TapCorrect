@@ -23,6 +23,15 @@ namespace Languages
     constexpr unsigned Bit(Language language) { return 1u << static_cast<int>(language); }
     constexpr unsigned kAll = (1u << kCount) - 1;
 
+    // The alphabet a language is written in. Other: every script no
+    // language in the table uses yet (a new one gets its own value and its
+    // letters in ScriptOf).
+    enum class Script
+    {
+        Latin,
+        Other,
+    };
+
     struct Info
     {
         Language language;
@@ -43,15 +52,47 @@ namespace Languages
         // Text in this language borrows the other one's words ("nice",
         // "online"): common ones are left alone, not corrected.
         std::optional<Language> borrowsFrom;
+        Script script;
     };
 
     constexpr std::array<Info, kCount> kTable = { {
-        { Language::English, L"en_US", L"en", L"English", L"Englisch", 0x09, true, true, std::nullopt },
-        { Language::German, L"de_DE", L"de", L"German", L"Deutsch", 0x07, true, true, Language::English },
-        { Language::Spanish, L"es_ES", L"es", L"Spanish", L"Spanisch", 0x0A, false, false, Language::English },
+        { Language::English, L"en_US", L"en", L"English", L"Englisch", 0x09, true, true, std::nullopt, Script::Latin },
+        { Language::German, L"de_DE", L"de", L"German", L"Deutsch", 0x07, true, true, Language::English, Script::Latin },
+        { Language::Spanish, L"es_ES", L"es", L"Spanish", L"Spanisch", 0x0A, false, false, Language::English, Script::Latin },
     } };
 
     constexpr const Info &InfoOf(Language language) { return kTable[static_cast<int>(language)]; }
+
+    // The script of a letter (call it for letters only): the Latin blocks,
+    // accented and extended letters included, else Other.
+    constexpr Script ScriptOf(wchar_t letter)
+    {
+        unsigned c = static_cast<unsigned>(letter);
+        bool latin = c < 0x0250 || (c >= 0x1D00 && c < 0x1DC0) || (c >= 0x1E00 && c < 0x1F00) ||
+            (c >= 0x2C60 && c < 0x2C80) || (c >= 0xA720 && c < 0xA800) || (c >= 0xAB30 && c < 0xAB70) ||
+            (c >= 0xFB00 && c < 0xFB07) || (c >= 0xFF21 && c < 0xFF3B) || (c >= 0xFF41 && c < 0xFF5B);
+        return latin ? Script::Latin : Script::Other;
+    }
+
+    // Whether every letter of a word is in a script one of the languages
+    // (Bit each) is written in. A word in another alphabet (Cyrillic,
+    // Greek, Arabic, ...) is none of their business: no suggestion, no
+    // learning. isLetter: the caller's letter test (CharClasses).
+    template <typename IsLetter> bool WrittenIn(std::wstring_view word, unsigned languages, IsLetter isLetter)
+    {
+        for (wchar_t c : word)
+        {
+            if (!isLetter(c))
+                continue;
+            Script script = ScriptOf(c);
+            bool used = false;
+            for (const Info &info : kTable)
+                used = used || ((languages & Bit(info.language)) != 0 && info.script == script);
+            if (!used)
+                return false;
+        }
+        return true;
+    }
 
     // A stored number back to a language; anything unknown is English.
     constexpr Language FromValue(long value)

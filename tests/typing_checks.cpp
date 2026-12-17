@@ -51,22 +51,33 @@ namespace
         bool Active() override { return active; }
         bool TextBeforeCaret(size_t chars, std::wstring &before, bool &reachesStart) override
         {
-            reachesStart = text.size() <= chars;
-            before = reachesStart ? text : text.substr(text.size() - chars);
+            // As LibreOffice: the blanks at the end left out.
+            std::wstring reported = text;
+            while (hidesTrailingBlanks && !reported.empty() && reported.back() == L' ')
+                reported.pop_back();
+            reachesStart = reported.size() <= chars;
+            before = reachesStart ? reported : reported.substr(reported.size() - chars);
             return true;
         }
-        bool ReplaceBeforeCaret(size_t count, const std::wstring &with) override
+        bool ReplaceBeforeCaret(size_t count, const std::wstring &with, size_t hidden) override
         {
-            if (count > text.size())
+            size_t blanks = 0;
+            while (hidesTrailingBlanks && blanks < text.size() && text[text.size() - 1 - blanks] == L' ')
+                ++blanks;
+            if (hidden > blanks || count + blanks > text.size())
                 return false;
-            text.resize(text.size() - count);
-            text += with;
+            // The caret stands before the hidden blanks; those after it
+            // that aren't replaced stay after the new text.
+            std::wstring rest(blanks - hidden, L' ');
+            text.resize(text.size() - count - blanks);
+            text += with + rest;
             return true;
         }
         void ShowBar(const TypingSession::Bar &shown) override { bar = shown; barShown = true; }
         void HideBar() override { bar = TypingSession::Bar{}; barShown = false; }
 
         bool active = true;
+        bool hidesTrailingBlanks = false;
         std::wstring text;
         TypingSession::Bar bar;
         bool barShown = false;
@@ -259,6 +270,20 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
     t.Type(L"\b");
     CheckText(L"Backspace after the comma gives back the typed word", t, L"1 teh");
 
+    // A field that leaves a trailing blank out of the text it reports
+    // (LibreOffice): Backspace and a mark after a correction still find the
+    // space Space wrote.
+    t.field.hidesTrailingBlanks = true;
+    t.Start(L"1 ");
+    t.Type(L"teh ");
+    CheckText(L"blanks not reported: \"teh\" + Space", t, L"1 the ");
+    t.Type(L"\b");
+    CheckText(L"blanks not reported: Backspace right after a correction", t, L"1 teh");
+    t.Start(L"1 ");
+    t.Type(L"teh ,");
+    CheckText(L"blanks not reported: \"teh\" + Space + comma", t, L"1 the,");
+    t.field.hidesTrailingBlanks = false;
+
     // Esc: the bar goes, and Space leaves the word as typed.
     t.Start(L"1 ");
     t.Type(L"teh");
@@ -310,6 +335,34 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
         t.Type(L"Qwzxvy ");
     }
     Check(L"keys: an unknown word typed three times is learned", Utf8ToWide(t.host.learned).find(L"Qwzxvy") != std::wstring::npos);
+
+    // A word in an alphabet none of the languages written uses (Cyrillic
+    // here): no bar, Space leaves it, never learned, also when it is mixed
+    // with Latin letters. Accented Latin letters are Latin.
+    Check(L"scripts: accented and extended letters are Latin",
+        Languages::ScriptOf(0x00DF) == Languages::Script::Latin && Languages::ScriptOf(0x00F1) == Languages::Script::Latin &&
+        Languages::ScriptOf(0x1E9E) == Languages::Script::Latin && Languages::ScriptOf(0x0153) == Languages::Script::Latin);
+    Check(L"scripts: Cyrillic, Greek, Arabic and CJK letters are not",
+        Languages::ScriptOf(0x0436) == Languages::Script::Other && Languages::ScriptOf(0x03B1) == Languages::Script::Other &&
+        Languages::ScriptOf(0x0628) == Languages::Script::Other && Languages::ScriptOf(0x4E2D) == Languages::Script::Other);
+    ++t.host.version;
+    t.host.learned.clear();
+    const std::wstring cyrillic = { 0x043F, 0x0440, 0x0438, 0x0432, 0x0435, 0x0442 };
+    bool cyrillicBar = false;
+    for (int i = 0; i < 3; ++i)
+    {
+        t.Start(L"1 ");
+        t.Type(cyrillic.substr(0, 3));
+        cyrillicBar = cyrillicBar || t.field.barShown;
+        t.Type(cyrillic.substr(3) + L" ");
+    }
+    Check(L"keys: a Cyrillic word gets no bar", !cyrillicBar);
+    CheckText(L"a Cyrillic word + Space", t, L"1 " + cyrillic + L" ");
+    Check(L"keys: a Cyrillic word typed three times isn't learned", Utf8ToWide(t.host.learned).find(cyrillic) == std::wstring::npos);
+    const std::wstring mixed = { L'h', 0x0430, L'u', L's' };
+    t.Start(L"Das ist ein ");
+    t.Type(mixed + L" ");
+    CheckText(L"a word with a Cyrillic letter + Space", t, L"Das ist ein " + mixed + L" ");
 
     // German, on the German keyboard.
     t.Language(Languages::Language::German, L"qwertz");

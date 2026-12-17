@@ -824,6 +824,27 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
         LocalFree(argv);
         return UpdateTask::Unregister() ? 0 : 1;
     }
+    // "--installer-languages <file>": the language table as Inno Setup code
+    // (AddLanguage calls), for the installer's "I write in" page, so the
+    // installer keeps no list of its own. Run by the installer build.
+    if (argv != nullptr && argc >= 3 && wcscmp(argv[1], L"--installer-languages") == 0)
+    {
+        FILE *out = nullptr;
+        bool written = false;
+        if (_wfopen_s(&out, argv[2], L"w, ccs=UTF-8") == 0 && out != nullptr)
+        {
+            fwprintf(out, L"procedure AddTapCorrectLanguages();\nbegin\n");
+            for (const Languages::Info &info : Languages::kTable)
+            {
+                fwprintf(out, L"  AddLanguage(%d, $%02X, '%ls', '%ls', '%ls');\n", static_cast<int>(info.language),
+                    static_cast<unsigned>(info.windowsLanguage), info.shortCode, info.englishName, info.germanName);
+            }
+            fwprintf(out, L"end;\n");
+            written = fclose(out) == 0;
+        }
+        LocalFree(argv);
+        return written ? 0 : 1;
+    }
     if (argv != nullptr && argc >= 3 && wcscmp(argv[1], L"--stale-apps") == 0)
     {
         FILE *out = nullptr;
@@ -939,7 +960,12 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     LanguageState::PublishBarKeys();
     NoteInstallTime();
     LanguageState::WriteLanguages(LanguageState::LanguagesSetting());
-    LanguageState::Write(LanguageState::Read());
+    // The selected language is one the user writes in: the installer may
+    // have left the Windows language unticked.
+    LanguageState::Language selected = LanguageState::Read();
+    if ((LanguageState::LanguagesSetting() & LanguageState::Bit(selected)) == 0)
+        selected = TrayLanguages::Written().front();
+    LanguageState::Write(selected);
     LanguageState::WriteEnabled(LanguageState::IsEnabledSetting());
     LanguageState::WriteShowPopup(LanguageState::IsShowPopupSetting());
     LanguageState::WriteAutoDetect(LanguageState::IsAutoDetectSetting());
