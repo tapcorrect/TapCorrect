@@ -453,6 +453,15 @@ try {
         $trays = @(Get-Process PredictiveInputTray -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne 0 }).Count
         Report "silent update: the tray restarted itself on it" ($newTray -and $newTray.ExecutablePath -eq $tray -and $trays -eq 1) "$($newTray.ExecutablePath), $trays running"
         Report "silent update: the tray runs as the user" ($owner -eq $env:USERNAME) "$owner"
+        # A default exclusion added after the older version reaches a list
+        # that version already wrote, once (AppExclusions::EnsureDefaults).
+        $excluded = $null
+        for ($i = 0; $i -lt 10 -and -not $excluded; $i++) {
+            $excluded = (Get-ItemProperty "HKCU:\Software\PredictiveInput\ExcludedApps" -ErrorAction SilentlyContinue)."keeperpasswordmanager.exe"
+            if (-not $excluded) { Start-Sleep -Seconds 1 }
+        }
+        $revision = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).ExcludedAppsDefaults
+        Report "silent update: new default exclusions added" ($excluded -eq "Keeper" -and $revision -ge 1) "$excluded, revision $revision"
         $older = @(StaleApps $tray | Where-Object { $_ -like "older*" })
         Report "silent update: the open app is named as old" (($older -join " ") -like "*msedge.exe*") ($older -join "; ")
         $autostart = (Get-ItemProperty -Path $runKey -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray

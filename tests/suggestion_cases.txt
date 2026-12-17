@@ -351,6 +351,26 @@ de | 1 beim durchstreichen | 1 beim Durchstreichen
 de/qwertz | 1 angebto | 1 Angebot
 de/qwertz | 1 nahrichten | 1 Nachrichten
 de | 1 aufgaben | 1 Aufgaben
+# Every form of a prefixed verb the list has is a word, also with "zu" or an
+# adjective's ending; without such a verb it's a typo ("ueberhauen").
+de/qwertz | wenn du es 1 durchstreichst | wenn du es 1 durchstreichst
+de/qwertz | ohne es 1 durchzustreichen | ohne es 1 durchzustreichen
+de/qwertz | 1 runterlädt | 1 runterlädt
+de/qwertz | 1 reingeflossen | 1 reingeflossen
+de/qwertz | die 1 aufgehangene | die 1 aufgehangene
+de/qwertz | 1 angepinnt | 1 angepinnt
+de/qwertz | 1 mitrechne | 1 mitrechne
+de/qwertz | 1 überhaut | 1 überhaupt
+# "einfachen" is an adjective, not a verb "ein-fachen".
+de/qwertz | wenn ihr es 1 angebt | wenn ihr es 1 angebt
+de/qwertz | 1 einfachet | 1 einfacher
+# One letter left out beats a key next to the right one for a rarer word.
+de/qwertz | Die 1 Kuden | Die 1 Kunden
+de/qwertz | 1 selbr | 1 selber
+de/qwertz | Das 1 Intrant | Das 1 Intranet
+# A correction may go to a spoken form written text hardly has.
+de/qwertz | 1 lkicke | 1 klicke
+de/qwertz | 1 gehaltsbrechnungen | 1 Gehaltsabrechnungen
 # A correction to a list entry the counts never saw and the list has
 # rarely: noise of the list, not a word anyone means.
 de/qwertz | KI Projekte 1 kigf | KI Projekte 1 kigf

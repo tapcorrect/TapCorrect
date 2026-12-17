@@ -1059,8 +1059,10 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     if (notInLists && wordCorrection && _counts->IsLoaded() && BestCompletionFrequency(lowerWord) == 0)
     {
         std::wstring target = ToLower(wordCorrection->text);
-        // FrequencyOf: a learned word is always meant.
-        if (_counts->CountOf(target) == 0.0f && FrequencyOf(target) < kUnseenTargetMaxFrequency)
+        // FrequencyOf: a learned word is always meant. IsDerived: what the
+        // language's rules can make is a word, however little written text
+        // has it ("klicke", "weggemacht", "Gehaltsabrechnungen").
+        if (_counts->CountOf(target) == 0.0f && FrequencyOf(target) < kUnseenTargetMaxFrequency && !_rules->IsDerived(target))
         {
             wordCorrection.reset();
             isRareWord = true;

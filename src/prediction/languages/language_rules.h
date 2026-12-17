@@ -56,6 +56,14 @@ public:
         (void)lowerWord;
         return false;
     }
+    // Whether the rules can make this word from words of the list, be it in
+    // the list itself or not: a regular form, a compound. Tells a rare real
+    // entry of the list from its noise.
+    virtual bool IsDerived(const std::wstring &lowerWord) const
+    {
+        (void)lowerWord;
+        return false;
+    }
     // A rare word whose ending makes it a noun, so it gets a capital:
     // German "-ung", "-heit".
     virtual bool IsNounByEnding(const std::wstring &lowerWord) const

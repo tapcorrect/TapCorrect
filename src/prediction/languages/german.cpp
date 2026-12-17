@@ -57,10 +57,22 @@ namespace
         bool IsNounMarker(const std::wstring &lowerWord) const override { return _nounMarkers.contains(lowerWord); }
         bool IsVerbAfterSubject(const std::wstring &lowerBefore, const std::wstring &lowerWord) const override;
         bool CouldBeVerbForm(const std::wstring &lowerWord) const override;
+        bool IsDerived(const std::wstring &lowerWord) const override
+        {
+            return PrefixedVerbStemOf(lowerWord) > 0 || FormOf(lowerWord).stem > 0 || IsCompound(lowerWord);
+        }
         bool FinishesShortWords() const override { return true; }
         float BorrowedStemCount(const std::wstring &lowerWord, const Dictionary &other, const WordCounts &otherCounts) const override;
 
     private:
+        bool IsKnownSmall(const std::wstring &lowerWord) const;
+        bool IsInfinitive(const std::wstring &lowerWord) const;
+        bool IsParticiple(const std::wstring &lowerWord) const;
+        // The stem of a form of a prefixed verb that exists, or 0
+        // ("durchstreichst", "runterlaedt", "durchzustreichen").
+        size_t PrefixedVerbStemOf(const std::wstring &lowerWord) const;
+        size_t StemAfterPrefix(const std::wstring &prefix, const std::wstring &tail) const;
+
         static constexpr int kSpokenSMinFrequency = 300;
         static constexpr size_t kSpokenSMinStemLength = 3;
         static constexpr float kSpokenSAdjectiveCount = 100.0f;
@@ -114,6 +126,111 @@ namespace
         return false;
     }
 
+    bool GermanRules::IsKnownSmall(const std::wstring &lowerWord) const
+    {
+        return _words.IsValidCasing(lowerWord) && _words.FrequencyOf(lowerWord) >= kRegularVerbMinFrequency;
+    }
+
+    bool GermanRules::IsInfinitive(const std::wstring &lowerWord) const
+    {
+        // Its verb is in the list small, as the infinitive or by another
+        // form ("rauchen": "raucht", "rauchte").
+        size_t cut = lowerWord.ends_with(L"ern") || lowerWord.ends_with(L"eln") ? 1 : lowerWord.ends_with(L"en") ? 2 : 0;
+        if (cut == 0 || lowerWord.size() < cut + 3)
+            return false;
+        std::wstring stem = lowerWord.substr(0, lowerWord.size() - cut);
+        return IsKnownSmall(lowerWord) || IsKnownSmall(stem + L"t") || IsKnownSmall(stem + L"te") || IsKnownSmall(stem + L"et");
+    }
+
+    bool GermanRules::IsParticiple(const std::wstring &lowerWord) const
+    {
+        // A weak one from a verb the list knows small ("gemacht", "machen";
+        // "gebot" in "Angebot" isn't one), or a strong one the list knows
+        // small ("gestrichen").
+        if (!lowerWord.starts_with(L"ge") || lowerWord.size() < 5)
+            return false;
+        if (lowerWord.ends_with(L"t"))
+            return IsKnownSmall(lowerWord.substr(2, lowerWord.size() - 3) + L"en");
+        return lowerWord.ends_with(L"en") && IsKnownSmall(lowerWord);
+    }
+
+    size_t GermanRules::PrefixedVerbStemOf(const std::wstring &lowerWord) const
+    {
+        for (const std::wstring &prefix : _verbPrefixes)
+        {
+            if (!lowerWord.starts_with(prefix) || lowerWord.size() < prefix.size() + kPrefixedVerbMinTail)
+                continue;
+            if (size_t stem = StemAfterPrefix(prefix, lowerWord.substr(prefix.size())))
+                return prefix.size() + stem;
+        }
+        return 0;
+    }
+
+    size_t GermanRules::StemAfterPrefix(const std::wstring &prefix, const std::wstring &tail) const
+    {
+        // Only a verb that exists: the list has "durchstreichen", so
+        // "durchstreichst" is a word; it has no "ueberhauen", so "ueberhaut"
+        // is a typo. The verb without the prefix has to be there too:
+        // "einfachen" is an adjective, there is no "fachen".
+        auto exists = [&](const std::wstring &infinitive)
+        { return _words.Contains(prefix + infinitive) && _words.Contains(infinitive); };
+        auto isParticiple = [&](const std::wstring &word)
+        {
+            if (!word.starts_with(L"ge") || word.size() < 5)
+                return false;
+            if (word.ends_with(L"t"))
+                return exists(word.substr(2, word.size() - 3) + L"en");
+            // A strong one doesn't show its verb ("rein-geflossen"): the
+            // list knowing the participle has to do. With a form on -t next
+            // to it it's an infinitive ("gehoeren", "gehoert").
+            std::wstring stem = word.substr(0, word.size() - (std::min)(word.size(), size_t{ 2 }));
+            return word.ends_with(L"en") && IsKnownSmall(word) && !IsKnownSmall(stem + L"t") && !IsKnownSmall(stem + L"te");
+        };
+        auto endsLikeInfinitive = [](const std::wstring &word)
+        { return word.ends_with(L"en") || word.ends_with(L"ern") || word.ends_with(L"eln"); };
+
+        if (isParticiple(tail) || (endsLikeInfinitive(tail) && exists(tail)))
+            return tail.size() - (tail.ends_with(L"en") ? 2 : 1);
+        // "durch-zu-streichen".
+        if (tail.starts_with(L"zu") && tail.size() >= kPrefixedVerbMinTail + 2 && endsLikeInfinitive(tail) && exists(tail.substr(2)))
+            return tail.size() - 2;
+        // A participle with an adjective's ending: "aufgehangene".
+        for (const wchar_t *ending : { L"en", L"em", L"er", L"es", L"e" })
+        {
+            std::wstring_view end = ending;
+            if (tail.ends_with(end) && isParticiple(tail.substr(0, tail.size() - end.size())))
+                return tail.size() - end.size();
+        }
+        for (const wchar_t *ending : { L"test", L"ten", L"tet", L"est", L"te", L"st", L"et", L"t", L"e" })
+        {
+            std::wstring_view end = ending;
+            if (!tail.ends_with(end) || tail.size() < end.size() + 3)
+                continue;
+            std::wstring stem = tail.substr(0, tail.size() - end.size());
+            // A stem on t or d puts an e before the t endings, see FormOf.
+            bool missesE = (stem.back() == L't' || stem.back() == L'd') && end.front() != L'e';
+            if (!missesE && exists(stem + L"en"))
+                return stem.size();
+            // Strong verbs change their vowel after "du" and "er": "laedt"
+            // is "laden", "sieht" "sehen", "gibt" "geben". Only a form the
+            // list has itself.
+            if ((end == L"st" || end == L"t") && IsKnownSmall(tail))
+            {
+                for (const auto &[changed, base] : { std::pair{ L"\x00E4", L"a" }, std::pair{ L"ie", L"e" }, std::pair{ L"i", L"e" } })
+                {
+                    size_t at = stem.find(changed);
+                    if (at == std::wstring::npos)
+                        continue;
+                    std::wstring infinitive = stem;
+                    infinitive.replace(at, wcslen(changed), base);
+                    if (exists(infinitive + L"en"))
+                        return stem.size();
+                }
+            }
+        }
+        return 0;
+    }
+
     bool GermanRules::CouldBeVerbForm(const std::wstring &lowerWord) const
     {
         // Only a word the list has, with a capital: one it lacks altogether
@@ -126,32 +243,7 @@ namespace
             if (lowerWord.ends_with(plural) && _words.Contains(lowerWord.substr(0, lowerWord.size() - wcslen(plural))))
                 return false;
         }
-        auto knownSmall = [&](const std::wstring &word)
-        {
-            return _words.IsValidCasing(word) && _words.FrequencyOf(word) >= kRegularVerbMinFrequency;
-        };
-        // An infinitive whose verb the list knows by another form typed
-        // small ("rauchen": "raucht", "rauchte").
-        auto infinitive = [&](const std::wstring &word)
-        {
-            size_t cut = word.ends_with(L"ern") || word.ends_with(L"eln") ? 1 : word.ends_with(L"en") ? 2 : 0;
-            if (cut == 0 || word.size() < cut + 3)
-                return false;
-            std::wstring stem = word.substr(0, word.size() - cut);
-            return knownSmall(word) || knownSmall(stem + L"t") || knownSmall(stem + L"te") || knownSmall(stem + L"et");
-        };
-        // A participle: a weak one from a verb the list knows small
-        // ("gemacht", "machen"; "gebot" in "Angebot" isn't one), or a strong
-        // one the list knows small ("gestrichen").
-        auto participle = [&](const std::wstring &word)
-        {
-            if (!word.starts_with(L"ge") || word.size() < 5)
-                return false;
-            if (word.ends_with(L"t"))
-                return knownSmall(word.substr(2, word.size() - 3) + L"en");
-            return word.ends_with(L"en") && knownSmall(word);
-        };
-        if (infinitive(lowerWord) || participle(lowerWord))
+        if (IsInfinitive(lowerWord) || IsParticiple(lowerWord))
             return true;
         // The same after a verb prefix ("durch-streichen", "durch-gestrichen").
         for (const std::wstring &prefix : _verbPrefixes)
@@ -159,7 +251,7 @@ namespace
             if (!lowerWord.starts_with(prefix) || lowerWord.size() < prefix.size() + kPrefixedVerbMinTail)
                 continue;
             std::wstring tail = lowerWord.substr(prefix.size());
-            if (infinitive(tail) || participle(tail))
+            if (IsInfinitive(tail) || IsParticiple(tail))
                 return true;
         }
         return false;
@@ -240,6 +332,10 @@ namespace
                 return { stem.size(), false, true };
             return { lowerWord.size() - 1, true, false };
         }
+        // A form of a prefixed verb ("durchstreichst", "runterlaedt"): the
+        // list has the verb, but only its commonest forms.
+        if (size_t stem = PrefixedVerbStemOf(lowerWord))
+            return { stem, false, true };
         return {};
     }
 

@@ -35,7 +35,10 @@ namespace
     // "auh" "ahh"). Only alone: cheaper inserts in every edit let two-change
     // corrections beat completions ("weitergef" -> "weitergeht") and reach
     // words two slips away ("Azrue" -> "Anrufe").
-    constexpr float kSingleInsertCost = 0.8f;
+    constexpr float kSingleInsertCost = 0.7f;
+    // The same for a doubled letter typed once ("haten" for "hatten"): never
+    // dearer than any other letter left out, or "halten" would win.
+    constexpr float kSingleDoubledInsertCost = 0.65f;
     constexpr float kDeleteCost = 1.5f;
     constexpr float kTransposeCost = 0.2f;
     // A doubled letter typed once too often ("untill") or once too few
@@ -389,6 +392,8 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
         float distance = typedWord.DistanceTo(candidate, limit, edits);
         if (edits == 1 && candidate.size() == lower.size() + 1 && std::abs(distance - kInsertCost) < 0.001f)
             distance = kSingleInsertCost;
+        else if (edits == 1 && candidate.size() == lower.size() + 1 && std::abs(distance - kDoubledLetterCost) < 0.001f)
+            distance = kSingleDoubledInsertCost;
         float candidateConfidence = 1.0f - (distance / candidateMaxLen);
         if (candidateConfidence < kConfidenceThreshold || distance > kMaxEditDistance || distance > sourceLimit + 0.01f)
             return;
