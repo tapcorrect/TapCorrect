@@ -56,6 +56,9 @@ public:
         (void)lowerWord;
         return false;
     }
+    // Whether nouns are written with a capital, so that a capital typed
+    // mid-sentence says the word is meant as one (or as a name).
+    virtual bool CapitalizesNouns() const { return false; }
     // Whether the rules can make this word from words of the list, be it in
     // the list itself or not: a regular form, a compound. Tells a rare real
     // entry of the list from its noise.
@@ -112,6 +115,15 @@ public:
     // German "is" for "ist", "au" for "auf". Not where short fragments are
     // words people mean ("ha", "ma", "yo" in English).
     virtual bool FinishesShortWords() const { return false; }
+    // Whether lowercase letters right after two capitals make a word of an
+    // abbreviation and an ending of this language, so the capitals are
+    // meant: German "ITler", "PCler". Otherwise two capitals in front of
+    // small letters are Shift held a letter too long ("COndition").
+    virtual bool IsEndingAfterAbbreviation(const std::wstring &lowerRest) const
+    {
+        (void)lowerRest;
+        return false;
+    }
     // A borrowed word with this language's ending: the best count the
     // borrowed language has for a stem of the word (German "switch-en",
     // "ge-merged"), 0 if the language doesn't put its endings on borrowed

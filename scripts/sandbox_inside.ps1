@@ -667,6 +667,80 @@ public static class TrayMenuShot {
         $expand = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).ExpandShortcuts
         Report "install: the shortcuts task turns them on" ($process.ExitCode -eq 0 -and $expand -eq 1) "exit $($process.ExitCode), $expand"
 
+        # "For all users" (/STARTFOR=all): one entry for the whole PC instead
+        # of this user's. A later silent install and an update by the system
+        # account keep the choice, /STARTFOR=me goes back. Not with
+        # -UpdateFiles: the installer tested there is the older one.
+        if (-not $UpdateFiles) {
+            $runKeyForAll = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+            $forAll = "`"$install\PredictiveInputTray.exe`" --autostart"
+            $installAgain = {
+                param([string[]]$more = @())
+                # Without extra arguments $more must add nothing: a $null
+                # element makes Start-Process refuse the whole list.
+                $setupArgs = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") + @($more | Where-Object { $_ })
+                $p = Start-Process -FilePath $Setup -ArgumentList $setupArgs -PassThru
+                $p.WaitForExit()
+                $mine = (Get-ItemProperty -Path $runKey -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray
+                $all = (Get-ItemProperty -Path $runKeyForAll -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray
+                [pscustomobject]@{ Exit = $p.ExitCode; Mine = $mine; All = $all; Text = "exit $($p.ExitCode), mine '$mine', all '$all'" }
+            }
+            $now = & $installAgain
+            Report "for whom: only me unless chosen" ($now.Exit -eq 0 -and $now.Mine -and -not $now.All) $now.Text
+            $now = & $installAgain "/STARTFOR=all"
+            Report "for whom: for all users" ($now.Exit -eq 0 -and $now.All -eq $forAll -and -not $now.Mine) $now.Text
+            $now = & $installAgain
+            Report "for whom: a later silent install keeps it" ($now.Exit -eq 0 -and $now.All -eq $forAll -and -not $now.Mine) $now.Text
+            $now = & $installAgain "/STARTFOR=me"
+            Report "for whom: back to only me" ($now.Exit -eq 0 -and $now.Mine -and -not $now.All) $now.Text
+            $now = & $installAgain "/STARTFOR=all"
+            $now = & $installAgain "/SYSTEMUPDATE=1"
+            Report "for whom: an update by the system account keeps it" ($now.Exit -eq 0 -and $now.All -eq $forAll -and -not $now.Mine) $now.Text
+
+            # Windows' start at sign-in while a tray runs: no second one,
+            # and not its settings window either.
+            $settingsWindows = { @(Get-Process PredictiveInputTray -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle }).Count }
+            Get-Process PredictiveInputTray -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep -Seconds 1
+            # An own entry next to the one for all is removed by the tray.
+            Set-ItemProperty -Path $runKey -Name PredictiveInputTray -Value "`"$tray`""
+            Start-Process -FilePath $tray -ArgumentList "--autostart"
+            Start-Sleep -Seconds 3
+            $mine = (Get-ItemProperty -Path $runKey -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray
+            Report "for whom: a double entry is removed" (-not $mine) "$mine"
+            Start-Process -FilePath $tray -ArgumentList "--autostart"
+            Start-Sleep -Seconds 3
+            $running = @(Get-Process PredictiveInputTray -ErrorAction SilentlyContinue).Count
+            $open = & $settingsWindows
+            Report "for whom: the start at sign-in opens nothing" ($running -eq 1 -and $open -eq 0) "$running running, $open windows"
+            Get-Process PredictiveInputTray -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep -Seconds 1
+
+            # Another user without administrator rights: the tray runs for
+            # them, and once they switched it off it doesn't, for them only.
+            $password = ConvertTo-SecureString ("Pi-" + [guid]::NewGuid().ToString("N") + "!a") -AsPlainText -Force
+            New-LocalUser -Name "pisecond" -Password $password -AccountNeverExpires | Out-Null
+            Add-LocalGroupMember -Group (Get-LocalGroup -SID "S-1-5-32-545").Name -Member "pisecond"
+            Start-Service seclogon -ErrorAction SilentlyContinue
+            $credential = New-Object Management.Automation.PSCredential("pisecond", $password)
+            $startAsSecond = {
+                Start-Process -FilePath $tray -ArgumentList "--autostart" -Credential $credential -WorkingDirectory $env:WINDIR
+                Start-Sleep -Seconds 5
+                $found = Get-CimInstance Win32_Process -Filter "Name = 'PredictiveInputTray.exe'" | Select-Object -First 1
+                if ($found) { (Invoke-CimMethod -InputObject $found -MethodName GetOwner).User } else { "" }
+            }
+            $owner = & $startAsSecond
+            Report "for whom: starts for another user" ($owner -eq "pisecond") "$owner"
+            Get-Process PredictiveInputTray -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Process reg.exe -ArgumentList "add HKCU\Software\PredictiveInput /v AutoStartOff /t REG_DWORD /d 1 /f" -Credential $credential -WorkingDirectory $env:WINDIR -Wait -WindowStyle Hidden
+            $owner = & $startAsSecond
+            Report "for whom: not once they switched it off" (-not $owner) "$owner"
+            Start-Process -FilePath $tray -ArgumentList "--autostart"
+            Start-Sleep -Seconds 3
+            $running = @(Get-Process PredictiveInputTray -ErrorAction SilentlyContinue).Count
+            Report "for whom: still for the others" ($running -eq 1) "$running running"
+        }
+
         # The uninstaller deletes the data folder with administrator rights:
         # a link in it must be removed, never followed.
         $canary = "C:\pi-canary"
@@ -685,6 +759,7 @@ public static class TrayMenuShot {
         Report "uninstall: update task removed" (-not (Get-ScheduledTask -TaskName "TapCorrect Update" -ErrorAction SilentlyContinue))
         Report "uninstall: tray stopped" (-not (Get-Process PredictiveInputTray -ErrorAction SilentlyContinue))
         Report "uninstall: not started with Windows" (-not (Get-ItemProperty -Path $runKey -Name PredictiveInputTray -ErrorAction SilentlyContinue))
+        Report "uninstall: not started for all users" (-not (Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name PredictiveInputTray -ErrorAction SilentlyContinue))
         Report "uninstall: settings removed" (-not (Test-Path "HKCU:\Software\PredictiveInput"))
         Report "uninstall: learned words removed" (-not (Test-Path "$env:LOCALAPPDATA\PredictiveInput"))
         Report "uninstall: a link in the data folder isn't followed" (Test-Path (Join-Path $canary "keep.txt"))
@@ -769,6 +844,31 @@ public static class SetupPageShot {
                 $wizard = if ($wizardProcess) { $wizardProcess.MainWindowHandle } else { [IntPtr]::Zero }
                 if ($wizard -ne [IntPtr]::Zero) { $list = [SetupPageShot]::FindChild($wizard, "TNewCheckListBox") }
             }
+            # The "Who is it for?" page comes first: its second row, "For all
+            # users of this PC", clicked, then Next.
+            Report "for whom page: shown on a first install" ($list -ne [IntPtr]::Zero) "wizard $wizard"
+            if ($list -ne [IntPtr]::Zero) {
+                Start-Sleep -Milliseconds 800
+                try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-for-whom.png")) } catch { Write-Host "page picture: $_" }
+                $rowHeight = [int][SetupPageShot]::SendMessageW($list, 0x01A1, [IntPtr]::Zero, [IntPtr]::Zero)
+                $r = New-Object SetupPageShot+RECT
+                [SetupPageShot]::GetWindowRect($list, [ref]$r) | Out-Null
+                [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
+                [SetupPageShot]::SetCursorPos($r.Left + 60, $r.Top + 2 + $rowHeight + [int]($rowHeight / 2)) | Out-Null
+                Start-Sleep -Milliseconds 200
+                [SetupPageShot]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                [SetupPageShot]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                Start-Sleep -Milliseconds 500
+                try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-for-whom-clicked.png")) } catch { }
+                $forWhomList = $list
+                [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+                $list = [IntPtr]::Zero
+                for ($i = 0; $i -lt 20 -and $list -eq [IntPtr]::Zero; $i++) {
+                    Start-Sleep -Milliseconds 250
+                    $list = [SetupPageShot]::FindChild($wizard, "TNewCheckListBox")
+                    if ($list -eq $forWhomList) { $list = [IntPtr]::Zero }
+                }
+            }
             $windows = if ($wizard -ne [IntPtr]::Zero) { [SetupPageShot]::ChildClasses($wizard) } else { "" }
             Report "language page: shown on a first install" ($list -ne [IntPtr]::Zero) "wizard $wizard; child classes: $windows"
             if ($list -ne [IntPtr]::Zero) {
@@ -799,6 +899,9 @@ public static class SetupPageShot {
                 $setupRun.WaitForExit(30000) | Out-Null
                 $written = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).Languages
                 Report "language page: the ticked languages are the setting" ($written -eq $expected) "expected $expected, got $written (display $display, keyboards $($keyboards -join ','))"
+                $mine = (Get-ItemProperty -Path $runKey -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray
+                $all = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray
+                Report "for whom page: the choice is the entry" ($all -like "*--autostart" -and -not $mine) "mine '$mine', all '$all'"
                 # The tray started from the finished page selects one of them.
                 $selected = $null
                 for ($i = 0; $i -lt 20 -and $null -eq $selected; $i++) {

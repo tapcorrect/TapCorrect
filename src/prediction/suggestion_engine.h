@@ -180,7 +180,7 @@ public:
 
 private:
     std::optional<std::wstring> SuggestCapitalization(const std::wstring &word) const;
-    std::optional<Autocorrector::Suggestion> SuggestCorrection(const std::wstring &word) const;
+    std::optional<Autocorrector::Suggestion> SuggestCorrection(const std::wstring &word, bool nounMeant) const;
     std::vector<Candidate> SuggestCompletions(const std::wstring &word) const;
     void PreferShorterCompletion(std::vector<Candidate> &completions) const;
     int FrequencyOf(const std::wstring &lowerWord) const;
@@ -299,7 +299,15 @@ private:
     // The highest frequency of a word in this list with the same letters
     // but for accents ("ni\u00f1o" for "nino"), 0 for none.
     int AccentTwinFrequency(const std::wstring &lowerWord) const;
-    static constexpr int kSwapFrequencyRatio = 30;
+    static constexpr int kSwapFrequencyRatio = 10;
+    // Suggest for the word exactly as passed (Suggest first undoes Shift
+    // held a letter too long).
+    Suggestions SuggestAsTyped(std::wstring_view textBeforeCaret, bool atDocumentStart) const;
+    // "COndition" -> "Condition": two capitals in front of small letters,
+    // the second one Shift held too long. Empty when the capitals are
+    // meant (a casing a list knows, an abbreviation's plural or ending) or
+    // the word has some other shape.
+    std::optional<std::wstring> ShiftHeldTooLong(const std::wstring &typed) const;
     static constexpr size_t kMinCountedLength = 4;
     static constexpr float kCountRatioForSlip = 0.1f;
     static constexpr float kCountRatioForChange = 0.002f;

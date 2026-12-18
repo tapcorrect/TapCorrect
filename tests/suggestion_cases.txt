@@ -361,6 +361,10 @@ de/qwertz | die 1 aufgehangene | die 1 aufgehangene
 de/qwertz | 1 angepinnt | 1 angepinnt
 de/qwertz | 1 mitrechne | 1 mitrechne
 de/qwertz | 1 überhaut | 1 überhaupt
+# A capital typed mid-sentence says noun: the noun a letter away, not the
+# verb form a neighbouring key away. Typed small it's the verb form.
+de/qwertz | Das ist das Angebt | Das ist das Angebot
+de/qwertz | Das ist die Zocke | Das ist die Zocke
 # "einfachen" is an adjective, not a verb "ein-fachen".
 de/qwertz | wenn ihr es 1 angebt | wenn ihr es 1 angebt
 de/qwertz | 1 einfachet | 1 einfacher
@@ -478,6 +482,14 @@ de | 1 tapcorect | 1 TapCorrect
 en | 1 tapcorrect | 1 TapCorrect
 en | 1 TapCorrect | 1 TapCorrect
 en | 1 tapcorrcet | 1 TapCorrect
+# An app name one letter from everyday words: it never takes their place.
+de | 1 teilo | 1 Teilo
+de | 1 Teilo | 1 Teilo
+en | 1 teilo | 1 Teilo
+de | wir teile | wir teile
+de | 1 teilen | 1 teilen
+de | 1 teiel | 1 Teile
+de | 1 splitwise | 1 Splitwise
 en | 1 javascript | 1 JavaScript
 en | 1 ebay | 1 eBay
 # In German these are only names; in English also plain words.
@@ -554,7 +566,13 @@ de | auf example | auf example
 de | Hallo heir | Hallo hier
 de | ich bin heir | ich bin hier
 de | das war echt nice | das war echt nice
-de | das ist sit | das ist sit
+# An English word ten times rarer there than its swap is here: "sit" and
+# "its" are "ist", "wrist" is "wirst"; "lasts" (8 times) stays.
+de | das ist sit | das ist ist
+de | das sit | das ist
+de | das its | das ist
+de | du wrist | du wirst
+de | es lasts | es lasts
 
 # --- A slip in the first letter ("winnvoll" stayed) ------------------------------
 # Autocorrect only looked at words with the typed first letter. Now also the
@@ -698,17 +716,62 @@ de | 1 TTL | 1 TTL
 de | 1 TTLs | 1 TTLs
 de | 1 DSGVO | 1 DSGVO
 en | 1 APIs | 1 APIs
-# Shift held too long on a word the lists don't know: only the capital is
-# fixed ("INtune" was "Intime"); one slip from a common word is still fixed.
+# Shift held a letter too long: the first capital was meant, the second
+# wasn't - in every language, whatever else happens to the word (known,
+# unknown, of the other language, corrected). "INtune" was "Intime".
 de | 1 INtune | 1 Intune
+de | ich habe eine COndition | ich habe eine Condition
+en | the COndition | the Condition
+en | the COndtion | the Condition
+en | 1 COndition | 1 Condition
+de | 1 COndition | 1 Condition
+de | 1 IMplementieren | 1 Implementieren
+de | 1 DAs | 1 Das
+de | 1 ICh | 1 Ich
+de | 1 UKraine | 1 Ukraine
+de | 1 OKay | 1 Okay
+de | 1 HAllo | 1 Hallo
+en | 1 DOn't | 1 Don't
+en | 1 THe | 1 The
+de | der KAtze | der Katze
+de | wir MAchen | wir Machen
+de | 1 SChreiben | 1 Schreiben
+de | 1 VEr | 1 Ver
+en | 1 ICh | 1 Ich
+de | 1 EINstellungen | 1 Einstellungen
+de | 1 NIRMAls | 1 Niemals
+de | 1 WLAn | 1 WLAN
+de | 1 YYouTube | 1 YouTube
+de | 1 hats | 1 hat's
+de | 1 ÜBer | 1 Über
+# Meant capitals stay: an abbreviation's plural or with one small letter
+# that isn't a common word, an abbreviation and a German ending, a casing
+# a list knows, all capitals, more than two capitals.
+de | 1 PCs | 1 PCs
+de | 1 IDs | 1 IDs
+de | 1 USt | 1 USt
+en | 1 CDs | 1 CDs
+de | ein ITler | ein ITler
+de | eine ITlerin | eine ITlerin
+de | 1 SPDler | 1 SPDler
+de | 1 KWh | 1 KWh
+de | ein PCler | ein PCler
+de | 1 DDoS | 1 DDoS
+de | 1 OK | 1 OK
+de | 1 HALLO | 1 HALLO
+de | 1 iPhone | 1 iPhone
+# The word has to be in the list for a Shift slip plus a typo to reach it.
+de | Der USpport | Der Support
+de | Der uspport | Der Support
+de | Der Suport | Der Support
+de | Das Dashbaord | Das Dashboard
+de | die variable | die variable
 de | 1 NIhct | 1 Nicht
 de | 1 INternet | 1 Internet
 # English words in German text, and English stems with German endings, are
 # not typos: the English counts know them well enough against the correction.
-# Not "Footer": one likely slip from the real "Folter", and English has it
-# only 1 in 16 as often as German has "Folter" - as close as "sontag"
-# (English, a name) and "Sonntag". Two undos teach it (LearnedWords).
-de | 1 Footer | 1 Folter
+# "Footer" is close to the real "Folter" and stays because the German list has it.
+de | 1 Footer | 1 Footer
 de | 1 Terraria | 1 Terraria
 de | 1 Socials | 1 Socials
 de | 1 nested | 1 nested
@@ -735,7 +798,7 @@ de | 1 Weidermann | 1 Weidermann
 # ... two changes to a common word are still fixed.
 de/qwertz | 1 gertrnnt | 1 getrennt
 de/qwertz | 1 lansma | 1 langsam
-de/qwertz | 1 Accoutns | 1 Account
+de/qwertz | 1 Accoutns | 1 Accounts
 # Short starts: Space completes them only to a word common enough for so
 # few letters ("bl" was "Bleiben", "zb" "zbigniew", "vl" "Vladimir", "meie"
 # "Meier"); z.B. typed without periods is an abbreviation.
@@ -761,7 +824,7 @@ de/qwertz | 1 wiederrufen | 1 widerrufen
 # A stem on -e that also takes -r is a declined word, not "selbe's".
 de/qwertz | 1 selbes | 1 selber
 # Swapped letters twice in a long word typed small are a slip.
-de/qwertz | 1 screenshtos | 1 Screenshot
+de/qwertz | 1 screenshtos | 1 Screenshots
 de/qwertz | 1 stichpuntken | 1 Stichpunkte
 # ... the short ones stay words of their own.
 de/qwertz | 1 turso | 1 turso

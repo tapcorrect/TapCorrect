@@ -26,7 +26,10 @@ public:
     // dictionary must outlive this object.
     explicit Autocorrector(const Dictionary &dictionary);
 
-    std::optional<Suggestion> Suggest(std::wstring_view typed) const;
+    // nounMeant: the typed word is meant as a noun (a capital mid-sentence in
+    // a language that capitalizes them), so a candidate the list has only
+    // small has to be that much closer (kNotANounCost).
+    std::optional<Suggestion> Suggest(std::wstring_view typed, bool nounMeant = false) const;
 
     // Ranking among candidates: confidence plus this times log10(frequency)
     // - see Suggest. Measured, not guessed: on German typos, 0 fixed 96.6%,
@@ -38,6 +41,7 @@ public:
     // points more often. A stronger weight, or this one for every candidate,
     // also changed more words typed on purpose.
     static constexpr float kSlipFrequencyWeight = 0.06f;
+    static constexpr float kNotANounCost = 0.05f;
 
     // The physical keyboard typos are judged against (default US QWERTY).
     void SetKeyboardLayout(const KeyboardLayout &keyboard);

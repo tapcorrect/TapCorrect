@@ -901,8 +901,14 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
         LocalFree(argv);
         return saved ? 0 : 1;
     }
+    // "--autostart": started by the entry for every user of the PC (the
+    // installer's "for all users"). Nothing for a user who switched it off,
+    // and never the settings window of a tray that already runs.
+    bool byAutoStart = argv != nullptr && argc == 2 && wcscmp(argv[1], L"--autostart") == 0;
     if (argv != nullptr)
         LocalFree(argv);
+    if (byAutoStart && !LanguageState::IsAutoStartEnabled())
+        return 0;
 
     // Single instance only: a second launch (a second logon session, or
     // double-clicking the exe again) would just create a redundant icon -
@@ -919,7 +925,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     default:
         // Started again (the Start menu, the exe): the running one opens
         // its settings.
-        if (HWND running = FindWindowW(Product::kTrayWindowClass, nullptr))
+        if (HWND running = byAutoStart ? nullptr : FindWindowW(Product::kTrayWindowClass, nullptr))
         {
             DWORD process = 0;
             GetWindowThreadProcessId(running, &process);
@@ -958,6 +964,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     // instances treat "tray not running" as inactive regardless of what
     // was last published before the tray exited).
     LanguageState::PublishBarKeys();
+    LanguageState::RemoveDoubleAutoStart();
     NoteInstallTime();
     LanguageState::WriteLanguages(LanguageState::LanguagesSetting());
     // The selected language is one the user writes in: the installer may

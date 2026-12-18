@@ -5,7 +5,10 @@
 ; Inno Setup reads the German texts correctly.
 ;
 ; Installs to Program Files, registers the text service, adds the tray app
-; to "Start with Windows" (a task the user can untick) and starts it.
+; to "Start with Windows" (a task the user can untick) and starts it. The
+; files and the text service are always there for the whole PC; the "Who is
+; it for?" page (/STARTFOR=me or all in a silent install) chooses whose
+; sign-in starts the tray, without which nothing happens.
 ; Updates and uninstalling never close the user's apps: the text service is
 ; loaded into every running app, so a file in use is renamed and deleted at
 ; the next restart instead (as build.ps1 does).
@@ -87,6 +90,16 @@ de.OpenGuide=Kurzanleitung öffnen (eine Seite)
 en.OpenGuide=Open the quick guide (one page)
 de.Shortcuts=Kürzel ausschreiben (mfg wird zu „Mit freundlichen Grüßen“, später in den Einstellungen änderbar)
 en.Shortcuts=Write out shortcuts (brgds becomes "Best regards", can be changed later in the settings)
+de.ForWhomCaption=Für wen?
+en.ForWhomCaption=Who is it for?
+de.ForWhomDescription=Wer soll TapCorrect auf diesem PC nutzen?
+en.ForWhomDescription=Who should use TapCorrect on this PC?
+de.ForWhomExplanation=Bei wem TapCorrect nach der Anmeldung von selbst startet. Jeder kann das später in seinen Einstellungen ändern.
+en.ForWhomExplanation=For whom TapCorrect starts by itself after signing in. Everyone can change that later in their settings.
+de.ForMe=Nur für mich
+en.ForMe=Only for me
+de.ForAll=Für alle Benutzer dieses PCs
+en.ForAll=For all users of this PC
 de.WrittenCaption=Ich schreibe auf
 en.WrittenCaption=I write in
 de.WrittenDescription=In welchen Sprachen schreibst du?
@@ -119,7 +132,10 @@ Name: "{autoprograms}\TapCorrect"; Filename: "{app}\PredictiveInputTray.exe"
 [Registry]
 ; Per user: never from the update task, whose "user" is the system account
 ; (the first install wrote them, and the uninstall log keeps them).
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "PredictiveInputTray"; ValueData: """{app}\PredictiveInputTray.exe"""; Flags: uninsdeletevalue; Tasks: autostart; Check: not IsSystemUpdate
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "PredictiveInputTray"; ValueData: """{app}\PredictiveInputTray.exe"""; Flags: uninsdeletevalue; Tasks: autostart; Check: not IsSystemUpdate and not IsForAll
+; For every user of the PC instead; "--autostart" lets each of them switch
+; it off for themselves (LanguageState::SetAutoStartEnabled).
+Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "PredictiveInputTray"; ValueData: """{app}\PredictiveInputTray.exe"" --autostart"; Flags: uninsdeletevalue; Tasks: autostart; Check: not IsSystemUpdate and IsForAll
 ; The tray's settings (language, exclusions, ...): removed with it.
 Root: HKCU; Subkey: "Software\PredictiveInput"; Flags: uninsdeletekey dontcreatekey; Check: not IsSystemUpdate
 Root: HKCU; Subkey: "Software\PredictiveInput"; ValueType: dword; ValueName: "ExpandShortcuts"; ValueData: 1; Tasks: shortcuts; Check: not IsSystemUpdate
@@ -180,6 +196,57 @@ begin
        (CompareText(ExtractFileDir(Previous), ProgramFiles) = 0) then
       Result := Previous;
   end;
+end;
+
+// The "Who is it for?" page. Set at first as it is now: an installed copy
+// that starts for every user stays that way, also in a silent install
+// without /STARTFOR.
+const
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+  RunValue = 'PredictiveInputTray';
+
+var
+  ForWhomPage: TInputOptionWizardPage;
+
+function StartsForAllNow(): Boolean;
+begin
+  Result := RegValueExists(HKLM, RunKey, RunValue);
+end;
+
+function IsForAll(): Boolean;
+begin
+  Result := (ForWhomPage <> nil) and (ForWhomPage.SelectedValueIndex = 1);
+end;
+
+procedure CreateForWhomPage();
+var
+  Asked: String;
+begin
+  ForWhomPage := CreateInputOptionPage(wpSelectDir, CustomMessage('ForWhomCaption'),
+    CustomMessage('ForWhomDescription'), CustomMessage('ForWhomExplanation'), True, False);
+  ForWhomPage.Add(CustomMessage('ForMe'));
+  ForWhomPage.Add(CustomMessage('ForAll'));
+  Asked := Lowercase(ExpandConstant('{param:STARTFOR|}'));
+  if (Asked = 'all') or ((Asked <> 'me') and StartsForAllNow()) then
+    ForWhomPage.SelectedValueIndex := 1
+  else
+    ForWhomPage.SelectedValueIndex := 0;
+end;
+
+// Only one of the two entries stays: both would start the tray twice. With
+// "Start with Windows" unticked on the page, neither does.
+procedure RemoveOtherAutoStart();
+var
+  Unticked: Boolean;
+begin
+  Unticked := not WizardSilent() and not WizardIsTaskSelected('autostart');
+  if IsForAll() or Unticked then
+    RegDeleteValue(HKCU, RunKey, RunValue);
+  if not IsForAll() or Unticked then
+    RegDeleteValue(HKLM, RunKey, RunValue);
+  // Ticked again by someone who had switched it off for themselves.
+  if IsForAll() and WizardIsTaskSelected('autostart') and not WizardSilent() then
+    RegDeleteValue(HKCU, 'Software\PredictiveInput', 'AutoStartOff');
 end;
 
 // The "I write in" page: one check box per language of the app's table
@@ -290,7 +357,8 @@ end;
 procedure InitializeWizard();
 begin
   WizardForm.DirEdit.Text := InstallDir('');
-  WrittenPage := CreateInputOptionPage(wpSelectDir, CustomMessage('WrittenCaption'),
+  CreateForWhomPage();
+  WrittenPage := CreateInputOptionPage(ForWhomPage.ID, CustomMessage('WrittenCaption'),
     CustomMessage('WrittenDescription'), CustomMessage('WrittenExplanation'), False, False);
   AddingDisplayLanguage := True;
   AddTapCorrectLanguages();
@@ -345,6 +413,8 @@ begin
     MoveAside('PredictiveInputTIP.dll');
     MoveAside('PredictiveInputTray.exe');
   end;
+  if (CurStep = ssPostInstall) and not IsSystemUpdate() then
+    RemoveOtherAutoStart();
   // What the "I write in" page shows was chosen there (a silent install
   // never shows it: the tray's defaults stay).
   if (CurStep = ssPostInstall) and not WizardSilent() and not IsSystemUpdate() and

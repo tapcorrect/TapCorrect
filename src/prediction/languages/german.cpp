@@ -52,6 +52,7 @@ namespace
         WordForm FormOf(const std::wstring &lowerWord) const override;
         bool IsCompound(const std::wstring &lowerWord) const override;
         bool IsNounByEnding(const std::wstring &lowerWord) const override { return HasNounEnding(lowerWord); }
+        bool CapitalizesNouns() const override { return true; }
         bool HasSpokenS() const override { return !_spokenSStems.empty(); }
         bool TakesSpokenS(const std::wstring &lowerStem) const override;
         bool IsNounMarker(const std::wstring &lowerWord) const override { return _nounMarkers.contains(lowerWord); }
@@ -62,6 +63,14 @@ namespace
             return PrefixedVerbStemOf(lowerWord) > 0 || FormOf(lowerWord).stem > 0 || IsCompound(lowerWord);
         }
         bool FinishesShortWords() const override { return true; }
+        // "ITler", "PCler", "SPDlerin": a person named after an
+        // abbreviation. With "-ler" only: other endings after two capitals
+        // are rare, and a word starting with "ler" after them hardly exists.
+        bool IsEndingAfterAbbreviation(const std::wstring &lowerRest) const override
+        {
+            return lowerRest == L"ler" || lowerRest == L"lerin" || lowerRest == L"lerinnen" ||
+                lowerRest == L"lern" || lowerRest == L"lers";
+        }
         float BorrowedStemCount(const std::wstring &lowerWord, const Dictionary &other, const WordCounts &otherCounts) const override;
 
     private:

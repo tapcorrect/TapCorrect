@@ -322,8 +322,9 @@ bool SuggestionEngine::IsSwapOfFarCommonerWord(const std::wstring &lowerWord) co
 {
     // Swapped letters are the likeliest slip there is, so "heir" in German
     // text is "hier", not the English word: only when that word is far more
-    // common here than the typed one is there ("sit" stays, "ist" is 15 times
-    // as common; "heir" and "hier", 120 times).
+    // common here than the typed one is there ("sit" and "its" are "ist", 15
+    // and 17 times as common; "wrist" is "wirst", 13 times; "heir" and
+    // "hier", 120 times). "lasts" and "lasst", 8 times, stay apart.
     if (lowerWord.size() < 3)
         return false;
     const Dictionary &dictionary = _predictor.GetDictionary();
@@ -354,9 +355,9 @@ int SuggestionEngine::FrequencyOf(const std::wstring &lowerWord) const
     return frequency;
 }
 
-std::optional<Autocorrector::Suggestion> SuggestionEngine::SuggestCorrection(const std::wstring &word) const
+std::optional<Autocorrector::Suggestion> SuggestionEngine::SuggestCorrection(const std::wstring &word, bool nounMeant) const
 {
-    auto correction = _autocorrector.Suggest(word);
+    auto correction = _autocorrector.Suggest(word, nounMeant);
     // Learned words are correction targets too ("Predictiveinptu" ->
     // "PredictiveInput") - but a word the list has is never "corrected" to
     // one, the same as Autocorrector never touches a valid word.
@@ -685,7 +686,90 @@ std::optional<std::wstring> SuggestionEngine::SuggestCapitalization(const std::w
     return capitalized;
 }
 
+std::optional<std::wstring> SuggestionEngine::ShiftHeldTooLong(const std::wstring &typed) const
+{
+    if (typed.size() < 3 || !CharClasses::IsUpper(typed[0]) || !CharClasses::IsUpper(typed[1]) || !CharClasses::IsLower(typed[2]))
+        return std::nullopt;
+    size_t smallLetters = 0;
+    for (size_t i = 2; i < typed.size(); ++i)
+    {
+        if (CharClasses::IsLower(typed[i]))
+            ++smallLetters;
+        else if (!IsApostrophe(typed[i]))
+            return std::nullopt;
+    }
+    std::wstring lower = ToLower(typed);
+    for (auto &c : lower)
+    {
+        if (IsApostrophe(c))
+            c = L'\'';
+    }
+    std::wstring plain = typed;
+    for (auto &c : plain)
+    {
+        if (IsApostrophe(c))
+            c = L'\'';
+    }
+    const Dictionary &dictionary = _predictor.GetDictionary();
+    // A casing a list knows ("MBit" if it were listed so) or the user taught.
+    if (dictionary.IsValidCasing(plain) || (_learned.WordCount() > 0 && _learned.IsValidCasing(plain)))
+        return std::nullopt;
+    // One small letter: "ICh", "DAs", "VEr" are Shift held too long, "PCs",
+    // "IDs", "USt", "KWh" are abbreviations. Taken for the former: a common
+    // word here or in the other language ("ICh" in English text), or the
+    // start of common words ("VEr" -> "Verdammt", "Vertrag"). Without a
+    // final s ("PCs", "CDs" are listed rarely) any word of the list will do
+    // ("ICh" in English text).
+    bool pluralS = lower.back() == L's';
+    if (smallLetters == 1 && dictionary.FrequencyOf(lower) < kCommonWordFrequencyThreshold &&
+        !(!pluralS && dictionary.Contains(lower)) &&
+        !(_otherLanguage != nullptr && _otherLanguage->FrequencyOf(lower) >= kCommonWordFrequencyThreshold) &&
+        BestCompletionFrequency(lower) < kCommonWordFrequencyThreshold)
+        return std::nullopt;
+    if (_rules->IsEndingAfterAbbreviation(lower.substr(2)))
+        return std::nullopt;
+    std::wstring fixed = typed;
+    for (size_t i = 1; i < fixed.size(); ++i)
+        fixed[i] = static_cast<wchar_t>(Casing::Lower(fixed[i]));
+    return fixed;
+}
+
 Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool atDocumentStart) const
+{
+    // Shift held a letter too long ("COndition", "UKraine", "DAs"): the
+    // capital was meant, the second one wasn't. Whatever else happens to
+    // the word - a correction, a casing of the list, nothing - it's decided
+    // for the word with only its first capital, and if nothing else is on
+    // offer, Space still fixes that capital.
+    size_t wordStart = FindWordStart(textBeforeCaret);
+    if (wordStart < textBeforeCaret.size())
+    {
+        std::wstring typed(textBeforeCaret.substr(wordStart));
+        if (auto fixed = ShiftHeldTooLong(typed))
+        {
+            std::wstring text(textBeforeCaret.substr(0, wordStart));
+            text += *fixed;
+            Suggestions result = SuggestAsTyped(text, atDocumentStart);
+            if (result.word.empty())
+                return SuggestAsTyped(textBeforeCaret, atDocumentStart);
+            result.word = typed;
+            if (!result.middleIsActive)
+            {
+                if (!result.middle.empty() && result.middle != *fixed)
+                    result.right = result.middle;
+                result.middle = *fixed;
+                result.middleIsActive = true;
+                result.why = L"shift held";
+                result.middleOnlyAddsLetters = false;
+            }
+            result.learnIfKept = true;
+            return result;
+        }
+    }
+    return SuggestAsTyped(textBeforeCaret, atDocumentStart);
+}
+
+Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, bool atDocumentStart) const
 {
     Suggestions result;
     result.wordStart = FindWordStart(textBeforeCaret);
@@ -774,7 +858,19 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // An acronym's plural ("PCs", "TTLs") is as typed; it became "Pcs".
     bool acronymPlural = word.size() >= 3 && word.back() == L's' &&
         std::all_of(word.begin(), word.end() - 1, [](wchar_t c) { return CharClasses::IsUpper(c); });
-    bool isAbbreviation = _abbreviations.contains(lowerWord) || attachedToken || acronymPlural;
+    // An abbreviation with an ending is meant as typed: "ITler", "SPDler",
+    // and two capitals with one small letter that Suggest didn't take for
+    // Shift held too long ("USt", "KWh"). They became "Hitler", "Spieler",
+    // "Ist". More capitals before a longer rest are Shift or Caps Lock
+    // slips and still corrected ("EINstellungen", "NIRMAls", "WLAn").
+    size_t capitalsInFront = 0;
+    while (capitalsInFront < word.size() && CharClasses::IsUpper(word[capitalsInFront]))
+        ++capitalsInFront;
+    bool smallRest = capitalsInFront >= 2 && capitalsInFront < word.size() &&
+        std::all_of(word.begin() + capitalsInFront, word.end(), [](wchar_t c) { return CharClasses::IsLower(c); });
+    bool meantCapitals = smallRest &&
+        ((capitalsInFront == 2 && word.size() == 3) || _rules->IsEndingAfterAbbreviation(lowerWord.substr(capitalsInFront)));
+    bool isAbbreviation = _abbreviations.contains(lowerWord) || attachedToken || acronymPlural || meantCapitals;
     bool lettersOnly = std::all_of(lowerWord.begin(), lowerWord.end(), [](wchar_t c) { return CharClasses::IsLetter(c); });
     // "wenn's" typed as it should be isn't a typo either, nor is "Peter's".
     if (lowerWord.size() > 2 && lowerWord.ends_with(L"'s"))
@@ -791,6 +887,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // "Peter's" is offered on the right (nameGenitive).
     std::wstring sStem = lowerWord.size() > 2 && lowerWord.back() == L's' ? lowerWord.substr(0, lowerWord.size() - 1) : std::wstring();
     bool capitalMidSentence = CharClasses::IsUpper(word[0]) && !allCapitals && !atSentenceStart;
+    bool nounMeant = capitalMidSentence && _rules->CapitalizesNouns();
     // The list may have the genitive ("Peters" 778), but only capitalized,
     // and it mustn't be a name of its own ("Andreas", "Jens", "Lukas").
     bool nameGenitive = _rules->HasSpokenS() && !sStem.empty() && lettersOnly && !allCapitals &&
@@ -859,7 +956,11 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     // Not on a stem ending in e when a t is all that's missing: "solltes" is
     // "solltest" (the du form), not "sollte's". ("kanns", "gabs", "obs"
     // stay "kann's", "gab's", "ob's".)
+    // Nor on two swapped letters of a far commoner word when the stem is a
+    // rare one: "its" is "ist", but "hats" stays "hat's".
     if (!contraction && !isExtraAsTyped && !dictionary.Contains(lowerWord) && !sStem.empty() && !capitalMidSentence &&
+        !(_otherLanguage != nullptr && _otherLanguage->FrequencyOf(lowerWord) >= _otherLanguageMinFrequency &&
+          dictionary.FrequencyOf(sStem) < kCommonWordFrequencyThreshold && IsSwapOfFarCommonerWord(lowerWord)) &&
         !(sStem.back() == L'e' && dictionary.Contains(lowerWord + L"t")) && _rules->TakesSpokenS(sStem))
     {
         contraction = sStem + L"'s";
@@ -956,7 +1057,7 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
         capitalized = Capitalize(lowerWord);
     }
 
-    auto wordCorrection = (contraction || capitalized || isExtraWord) ? std::nullopt : SuggestCorrection(word);
+    auto wordCorrection = (contraction || capitalized || isExtraWord) ? std::nullopt : SuggestCorrection(word, nounMeant);
     // A typo of such a verb form gets the verb, small: "ich bche" is "ich
     // buche", not "ich Buche".
     if (wordCorrection && word == lowerWord && CharClasses::IsUpper(wordCorrection->text[0]))
@@ -1011,9 +1112,6 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
         wordCorrection.reset();
         nameCorrection.reset();
     }
-    // Shift held a letter too long on a word the lists don't know ("INtune"):
-    // if nothing else is on offer at the end, the capital is still fixed.
-    bool shiftSlip = !capsPlural && leadingCapitals == 2 && restSmall && word.size() >= 4 && notInLists && lettersOnly;
     bool isRareWord = false;
     // A word the other language's list has that the counts here call a
     // word against its correction ("Bots", not "Bote"): not completed
@@ -1090,7 +1188,10 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     bool mayDerive = notInLists;
     bool slipAway = wordCorrection && (1.0f - wordCorrection->confidence) * static_cast<float>(lowerWord.size()) <= kCompoundMaxSlip;
     WordForm form = mayDerive ? _rules->FormOf(lowerWord) : WordForm{};
-    bool isForm = form.stem > 0 && (form.certain || !slipAway ||
+    // A verb form typed with a capital mid-sentence isn't certain when a noun
+    // is one slip away: "das Angebt" is "Angebot", not the verb's "angebt".
+    bool nounAway = nounMeant && !form.noun && slipAway && dictionary.IsValidCasing(Capitalize(ToLower(wordCorrection->text)));
+    bool isForm = form.stem > 0 && !nounAway && (form.certain || !slipAway ||
         ToLower(wordCorrection->text).starts_with(lowerWord.substr(0, form.stem)));
     bool isCompound = mayDerive && !isForm && !slipAway && _rules->IsCompound(lowerWord);
     if (isForm || isCompound)
@@ -1340,15 +1441,6 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
             result.whyFrequency = FrequencyOf(ToLower(completions[0].text));
             result.whyNeeded = CompletionMinFrequency(lowerWord.size());
         }
-    }
-    // "INtune" (shiftSlip): nothing else on offer, so only the capital is
-    // fixed, as for "HAus" - not "Intime".
-    if (shiftSlip && !middleIsActive)
-    {
-        right = middle;
-        middle = Capitalize(lowerWord);
-        middleIsActive = true;
-        why = L"shift slip";
     }
     // "Peters": the name's s stays in the middle (capitalized if typed
     // small), "Peter's" is on offer on the right.

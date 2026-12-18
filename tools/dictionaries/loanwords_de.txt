@@ -1,0 +1,46 @@
+# Loanwords of German office, web and computer text that the subtitle-based
+# word list lacked: without "Support" in it nothing could be corrected to it.
+# Separated by spaces, with their German casing; add_brands.py puts those the
+# German list doesn't know into it. Only words German uses as they stand, no
+# compounds (the engine derives those), and none that is a common slip of an
+# everyday word ("liken", "taggen").
+Support Supporter
+Parameter Parameters Variable variable Segment Segmenten Terminal Terminals Homepage Homepages
+Event Events Session Sessions Workshop Workshops Webinar Webinare Webinaren Onboarding Offboarding Feedbacks
+Managern Controlling Controller Consulting Consultant Consultants Compliance Branding
+Newslettern Newsletters Blogbeitrag Blogbeiträge Content Landingpage
+Dashboards Widget Widgets Buttons Bannern Slider Dropdown Checkbox Checkboxen Tooltip Tooltips
+Template Templates Layouts Layer Header Headern Footer Sidebar Navigationsleiste Breadcrumb Breadcrumbs
+Frontend Frontends Backend Backends Framework Frameworks Plugin Plugins Addon Addons Release Releases Rollout Rollouts
+Upgrade Upgrades Upload Uploads Backup Patch Patches Hotfix Hotfixes Bugs Bugfix Bugfixes
+Servers Client Clients Cluster Clustern Cache Caches Proxy Proxys Routern Switch Switches Firewalls
+Hosting Hoster Domain Domains Subdomain Subdomains Webshop Webshops Onlineshop Onlineshops
+Browsern Browsers Tab Tabs Bookmark Bookmarks Accounts
+User Usern Nickname Nicknames Token Tokens Interface Interfaces Endpoint Endpoints
+Repository Repositorys Repositories Branch Branches Commit Commits Merge Pullrequest Pipeline Pipelines Deployment Deployments Staging
+Debugger Debugging Logging Logfile Logfiles Compiler Compilern Editor Editoren Skripte Skripten Script Scripts Snippet Snippets Parser
+Datensätzen Array Arrays String Strings Boolean Loop Query Queries Indizes
+Monitoring Tracking Tracker Reporting Report Reports Analytics Benchmark Benchmarks Roadmap Roadmaps Backlog Backlogs Sprints
+Task Tasks Milestone Milestones Deadlines Briefing Briefings Brainstorming Brainstormings Kickoff Workflow Workflows Workaround Workarounds
+Teamleiterin Homeoffice Coworking Freelancer Freelancern Startup Stakeholder Stakeholdern Shareholder
+Investor Sponsor Sponsoring Leasing Factoring Discount Sale Cashback Voucher Retoure Retouren
+Payment Checkout Conversion Conversions Lead Leads Funnel Targeting Influencer Influencern Influencerin
+Community Communitys Communities Follower Hashtag Posts Posting Postings Stories Streams Streaming Streamer
+Chats Chatbot Chatbots Messengern Tablets Notebooks Displays Touchscreen Touchscreens
+Headset Headsets Webcam Webcams Adaptern Firmware Freeware Shareware Malware Ransomware
+Phishing Hackern Hotspot Hotspots Gadget Gadgets Tools Toolbar Toolbars Toolbox Setup Setups Wizard
+Emulator Emulatoren Mockup Mockups Wireframe Wireframes Screenshots Screen Screens Icon Icons Emojis
+Font Fonts Pixeln Cursor Cursors Shortcuts Default Defaults Levels
+Recruiting Recruiter Assessment Coaching Coachings Coaches Trainee Trainees Know-how Networking Outsourcing
+Benefit Benefits Skill Skills Teambuilding Incentive Incentives
+Catering Location Locations Ticketsystem Ticketsysteme Hotline Hotlines Callcentern Services Helpdesk Servicedesk
+Initiator Initiatoren Intendant Disposition Dispositionen Resolution Resolutionen Variation Animation Opus Manual
+Depot Depots Plateau Plateaus Comeback Comebacks Starter Startern Transfer Transfers Split Splits Track Tracks Soundtrack Soundtracks Charts Cover Covers
+Motorsport Derby Trio Finals Playoffs Slalom Bomber Bombern
+remote responsive modular redundant persistent
+uploaden
+deinstallieren deinstalliert
+debuggen deployen deployt committen committet mergen gemergt skalieren skaliert
+implementieren implementiert parametrisieren parametrisiert
+priorisiert leasen
+gescrollt tracken getrackt hosten gehostet

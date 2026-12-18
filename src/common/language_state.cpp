@@ -15,6 +15,8 @@ namespace
     constexpr wchar_t kRegistryShowPopupValueName[] = L"ShowPopup";
     constexpr wchar_t kRunKeyPath[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
     constexpr wchar_t kRunValueName[] = L"PredictiveInputTray";
+    // 1: this user switched off the entry for all users.
+    constexpr wchar_t kAutoStartOffValueName[] = L"AutoStartOff";
 
     // Shared-memory layout. Only the tray app ever creates this; kept open
     // for its whole lifetime so the mapping stays alive for TIP instances
@@ -164,6 +166,11 @@ namespace
         }
         RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE *>(&value), sizeof(value));
         RegCloseKey(key);
+    }
+
+    bool HasRunEntry(HKEY root)
+    {
+        return RegGetValueW(root, kRunKeyPath, kRunValueName, RRF_RT_REG_SZ, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
     }
 
     // Ensures g_mappingHandle/g_mappedState are open, creating the section
@@ -430,17 +437,25 @@ namespace LanguageState
 
     bool IsAutoStartEnabled()
     {
-        HKEY key = nullptr;
-        if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKeyPath, 0, KEY_READ, &key) != ERROR_SUCCESS)
-            return false;
-        DWORD size = 0;
-        LSTATUS status = RegQueryValueExW(key, kRunValueName, nullptr, nullptr, nullptr, &size);
-        RegCloseKey(key);
-        return status == ERROR_SUCCESS;
+        if (HasRunEntry(HKEY_LOCAL_MACHINE))
+            return ReadDwordFromRegistry(kAutoStartOffValueName, 0) == 0;
+        return HasRunEntry(HKEY_CURRENT_USER);
+    }
+
+    void RemoveDoubleAutoStart()
+    {
+        if (HasRunEntry(HKEY_LOCAL_MACHINE) && HasRunEntry(HKEY_CURRENT_USER))
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKeyPath, kRunValueName);
     }
 
     void SetAutoStartEnabled(bool enabled)
     {
+        if (HasRunEntry(HKEY_LOCAL_MACHINE))
+        {
+            WriteDwordToRegistry(kAutoStartOffValueName, enabled ? 0 : 1);
+            return;
+        }
+
         HKEY key = nullptr;
         if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKeyPath, 0, nullptr,
             REG_OPTION_NON_VOLATILE, KEY_WRITE, nullptr, &key, nullptr) != ERROR_SUCCESS)

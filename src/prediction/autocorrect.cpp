@@ -329,7 +329,7 @@ float Autocorrector::LowerBound(uint32_t letters, size_t length, uint32_t otherL
         otherLength > length ? otherLength - length : length - otherLength));
 }
 
-std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_view typed) const
+std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_view typed, bool nounMeant) const
 {
     if (typed.size() < kMinCorrectableLength)
         return std::nullopt;
@@ -369,6 +369,12 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
     const uint32_t typedMask = LetterMask(lower);
     const TypedWord typedWord(lower, _keyboard);
     _stats = {};
+    auto isNoun = [&](std::wstring_view candidate)
+    {
+        std::wstring capitalized(candidate);
+        capitalized[0] = static_cast<wchar_t>(Casing::Upper(capitalized[0]));
+        return _dictionary.IsValidCasing(capitalized);
+    };
     auto consider = [&](uint32_t index, float sourceLimit)
     {
         ++_stats.considered;
@@ -423,6 +429,10 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
         float score = candidateConfidence +
             (oneSlip ? kSlipFrequencyWeight : kFrequencyWeight) * std::log10(static_cast<float>((std::max)(1, _dictionary.FrequencyAt(index)))) -
             kExtraEditCost * static_cast<float>(edits - 1);
+        // Asked only of a candidate about to lead: "Angebt" is "Angebot",
+        // not "angeht", though the key next to the right one is closer.
+        if (nounMeant && (!haveBest || score > bestScore) && !isNoun(candidate))
+            score -= kNotANounCost;
         if (!haveBest || score > bestScore)
         {
             haveBest = true;

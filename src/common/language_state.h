@@ -42,9 +42,17 @@ namespace LanguageState
     // first call and keeps it open for the rest of the process's lifetime.
     void Write(Language language);
 
-    // "Start with Windows" toggle (HKCU Run key), tray-app-only.
+    // "Start with Windows" for this user, tray-app-only: their own entry
+    // (HKCU Run key) or, when TapCorrect was installed for every user of
+    // the PC, the entry for all (HKLM Run key), which only administrators
+    // can change. Switching it off then is a setting of this user: Windows
+    // still starts the tray, with "--autostart", and it exits at once.
     bool IsAutoStartEnabled();
     void SetAutoStartEnabled(bool enabled);
+    // Tray start: with an entry for all, this user's own one is removed, so
+    // Windows doesn't start the tray twice (the second start would open the
+    // settings window).
+    void RemoveDoubleAutoStart();
 
     // True only when the tray app is currently running AND its "Enabled"
     // setting is on AND this process isn't on the user's exclusion list
