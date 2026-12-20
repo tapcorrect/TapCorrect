@@ -293,6 +293,31 @@ private:
     // Whether a word the list lacks is meant rather than this correction of
     // it: a real word's count against how easily a typo makes it.
     bool IsRareWord(const std::wstring &lowerWord, const Autocorrector::Suggestion &correction) const;
+    // Whether a correction only guesses at a word of kShortWordLength
+    // letters: one letter exchanged for another says little there, since
+    // nearly every such string is one key from some word ("env" isn't
+    // "eng", "rst" isn't "Rat"), and two changes say nothing. Believed for
+    // a key next to the right one (up to what that costs in front,
+    // autocorrect.cpp), toward a word at least this common ("unf" is
+    // "und"). A guess is shown, but Space leaves the word as typed.
+    bool IsGuessOnShortWord(const std::wstring &lowerWord, const Autocorrector::Suggestion &correction) const;
+    static constexpr size_t kShortWordLength = 3;
+    static constexpr int kShortWordMinFrequency = 20000;
+    static constexpr float kFirstSlipCost = 0.5f;
+    // The typed word without its last letter, when that is what was meant
+    // and not the correction: one letter too many at the end is often the
+    // next word's first letter, typed before the Space ("dannd as").
+    // Dropping a letter costs the autocorrector more than any other change,
+    // so a word with another letter in that place always won, however rare
+    // and however far the key: "dannd" was "danny", "sichd" "Sicht",
+    // "gleichi" "gleiche". Only against a correction that exchanges one
+    // letter for a key far from it, which is no slip of a finger either,
+    // and only for a word at least kStrayLetterRatio times as common as the
+    // correction ("sagek" stays "sagen"). Empty otherwise. Asked once the
+    // correction has won, so whether the word is changed at all is decided
+    // as before.
+    std::wstring WithoutStrayLetter(const std::wstring &lowerWord, const Autocorrector::Suggestion &correction, bool nounMeant) const;
+    static constexpr int kStrayLetterRatio = 2;
     // Whether a word of the other language is rather two swapped letters of
     // a far commoner word of this one.
     bool IsSwapOfFarCommonerWord(const std::wstring &lowerWord) const;

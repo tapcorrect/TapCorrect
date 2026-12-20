@@ -27,6 +27,85 @@ de | Ih | Ich
 de | 1 bem | 1 beim
 de | 1 alo | 1 also
 
+# Three letters say little: a letter exchanged for another is believed only
+# for a neighbouring key toward a common word ...
+de/qwertz | 1 unf | 1 und
+de/qwertz | 1 wue | 1 wie
+de/qwertz | 1 ixh | 1 ich
+en | 1 tge | 1 the
+en | 1 abd | 1 and
+# ... two changes only as two neighbouring keys toward one ...
+de/qwertz | 1 duw | 1 die
+# ... and a letter left out or two swapped as before.
+de/qwertz | 1 dnk | 1 Dank
+de/qwertz | 1 ihc | 1 ich
+# Anything else is a guess, shown in the bar but left alone by Space: a
+# rare word ("eng", "Rat", "got"), a key far from the right one ("ich" for
+# "ish"). Short unknown words are mostly abbreviations.
+de/qwertz | 1 env | 1 env | eng / -
+de/qwertz | 1 rst | 1 rst | Rat / -
+de/qwertz | 1 gpt | 1 gpt
+de/qwertz | 1 csv | 1 csv
+de/qwertz | 1 xml | 1 xml
+de/qwertz | 1 evt | 1 evt
+de/qwertz | 1 ish | 1 ish
+
+# One letter too many at the end is the next word's first letter, typed
+# before the Space ("dannd as"). The word without it wins over a rarer word
+# that needs a key far from the typed one; that word stays a click away ...
+de/qwertz | 1 dannd | 1 dann | dann / danny
+de/qwertz | 1 sichd | 1 sich | sich / Sicht
+de/qwertz | 1 gleichi | 1 gleich
+de/qwertz | 1 bereichi | 1 Bereich
+de/qwertz | 1 erstelltm | 1 erstellt
+en | 1 goodp | 1 good | good / goods
+en | 1 yourp | 1 your
+# ... also at a sentence start, where the capital says nothing ...
+de/qwertz | Gut. Dannd | Gut. Dann
+# ... but not against a key next to the typed one ("einea" is "eines"), not
+# against a word about as common ("sagek" is "sagen"), and not when a
+# capital mid-sentence asks for a noun.
+de/qwertz | 1 einea | 1 eines
+de/qwertz | 1 sagek | 1 sagen
+de/qwertz | 1 Sichd | 1 Sicht
+en | 1 wanta | 1 wants
+
+# A word the language builds by rule is no typo of a word more than one slip
+# away. A verb prefix on a verb form the list has, though it lacks the two
+# together ("rausgemacht" was "ausgemacht", "hingeleitet" "hingedeutet") ...
+de/qwertz | 1 rausgemacht | 1 rausgemacht
+de/qwertz | 1 reingebaut | 1 reingebaut
+de/qwertz | 1 reinnehmen | 1 reinnehmen
+de/qwertz | 1 hingeleitet | 1 hingeleitet
+de/qwertz | 1 ausgegraut | 1 ausgegraut
+# ... a compound with a short, common noun at its end ("Zahlart" was
+# "Zahnarzt") ...
+de/qwertz | 1 Zahlart | 1 Zahlart
+de/qwertz | 1 sondertag | 1 sondertag
+# ... "un-" on a word of the list, an adjective on "-bar" after a verb stem
+# or on "-ig" after a noun, with or without its ending ("unbetroffen" was
+# "unuebertroffen", "findbar" "findest", "einzeilig" "einseitig") ...
+de/qwertz | 1 unbetroffen | 1 unbetroffen
+de/qwertz | 1 unfindbar | 1 unfindbar
+de/qwertz | 1 findbar | 1 findbar
+de/qwertz | 1 findbare | 1 findbare
+de/qwertz | 1 einzeilig | 1 einzeilig
+de/qwertz | 1 stellige | 1 stellige
+de/qwertz | 1 zweistellige | 1 zweistellige
+# ... and one with a verb on -ern or -eln in front, a compound like
+# "Schreibtisch", capital included ("lieferpreis" was "Listenpreis").
+de/qwertz | 1 lieferpreis | 1 Lieferpreis
+de/qwertz | 1 sammelmappe | 1 Sammelmappe
+# One slip still corrects such a word, and so does a letter left out in
+# front; two changes in a word that isn't built are a typo as before, and
+# "morgen" after a prefix is no verb.
+de/qwertz | 1 Feuertag | 1 Feiertag
+de/qwertz | 1 ausfinden | 1 rausfinden
+de/qwertz | 1 eiertag | 1 Feiertag
+de/qwertz | 1 eingabut | 1 eingebaut
+de/qwertz | 1 Hitnrgrund | 1 Hintergrund
+de/qwertz | 1 rübermorgen | 1 übermorgen
+
 # --- Completion ----------------------------------------------------------
 # Not a word yet: Space finishes it, to the most frequent completion
 # ("help" 666,286 over "hello" 405,534).

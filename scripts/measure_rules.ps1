@@ -10,7 +10,10 @@
     lists (the 20,000 most frequent of each language, written to
     build\measure\) and tests\audit\*_sample.txt; build\dict\added.txt (real
     German words the list lacks, from Wikipedia - not in the repository) is
-    used when present. Compare two runs by their saved files.
+    used when present, and so are the Wikipedia counts in
+    build\downloads\<language>wiki (the short unknown words: the commonest
+    real words of four to seven letters the lists lack). Compare two runs by
+    their saved files.
 
     The 30 measurements run side by side, one process each (about a minute
     instead of several). The "us per word" figures are then inflated by the
@@ -59,6 +62,36 @@ foreach ($language in "de", "en") {
 $samples = @{ de = (Join-Path $repoRoot "tests\audit\de_sample.txt"); en = (Join-Path $repoRoot "tests\audit\en_sample.txt") }
 $added = Join-Path $repoRoot "build\dict\added.txt"
 
+# Real words of four to seven letters the lists lack: the commonest of the
+# Wikipedia counts (build\downloads\<language>wiki, not in the repository),
+# lower case as there. Short words are where a real word sits one slip from
+# a commoner one; the unknown-words sample above is mostly long words.
+# Written once to build\measure\, used when the download is there.
+function Get-ShortSample([string]$language) {
+    $file = Join-Path $measureDir "${language}_short_unknown_$($count / 1000)k.txt"
+    if (Test-Path $file) { return $file }
+    $wiki = Get-ChildItem (Join-Path $repoRoot "build\downloads\${language}wiki") -Filter "*.txt" -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if (-not $wiki) { return $null }
+    $known = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $name = if ($language -eq 'de') { 'de_DE' } else { 'en_US' }
+    foreach ($list in "$name.txt", "${name}_names.txt") {
+        $path = Join-Path $repoRoot "resources\dictionaries\$list"
+        if (-not (Test-Path $path)) { continue }
+        foreach ($line in [IO.File]::ReadLines($path)) { [void]$known.Add(($line -split ' ')[0]) }
+    }
+    $words = New-Object System.Collections.Generic.List[string]
+    foreach ($line in [IO.File]::ReadLines($wiki.FullName)) {
+        $word = ($line -split ' ')[0]
+        if ($word -cmatch '^\p{Ll}{4,7}$' -and -not $known.Contains($word)) { $words.Add($word) }
+        if ($words.Count -ge $count) { break }
+    }
+    [IO.File]::WriteAllLines($file, $words, (New-Object Text.UTF8Encoding($false)))
+    return $file
+}
+$short = @{}
+foreach ($language in "de", "en") { $short[$language] = Get-ShortSample $language }
+
 # Every measurement is a process of its own, started with its own
 # environment (PI_TYPO_AT / PI_TYPO_KIND) and its output in a file; the
 # table is written in a fixed order once all are done.
@@ -100,6 +133,7 @@ Start-Measure "unit" @()
 foreach ($language in "de", "en") {
     Start-Measure "$language-audit" @("--audit", $language, $samples[$language])
     if ($language -eq "de" -and (Test-Path $added)) { Start-Measure "de-added" @("--audit", "de", $added) }
+    if ($short[$language]) { Start-Measure "$language-short" @("--audit", $language, $short[$language]) }
     foreach ($at in "middle", "last", "first") {
         foreach ($kind in "adjacent", "swap", "drop", "double") {
             if ($at -eq "last" -and $kind -ne "adjacent") { continue }
@@ -120,6 +154,15 @@ foreach ($language in "de", "en") {
         $audit = Result "de-added"
         Say ("false corrections, unknown words: " + ($audit | Where-Object { $_ -match "would be changed" }))
         $audit | Where-Object { $_ -match " -> " } | Set-Content -LiteralPath (Join-Path $measureDir "$Label-added-changed.txt") -Encoding UTF8
+    }
+    if ($short[$language]) {
+        # A capital alone is right for German nouns and names typed small
+        # here, so it is counted apart.
+        $audit = Result "$language-short"
+        $changed = @($audit | Where-Object { $_ -match " -> " })
+        $casingOnly = @($changed | Where-Object { $pair = $_.Trim() -split ' -> '; $pair.Count -eq 2 -and $pair[0] -cne $pair[1] -and $pair[0].ToLowerInvariant() -ceq $pair[1].ToLowerInvariant() }).Count
+        Say ("false corrections, short unknown words: " + ($audit | Where-Object { $_ -match "would be changed" }) + "; $($changed.Count - $casingOnly) not only the casing")
+        $changed | Set-Content -LiteralPath (Join-Path $measureDir "$Label-short-changed.txt") -Encoding UTF8
     }
     foreach ($at in "middle", "last", "first") {
         foreach ($kind in "adjacent", "swap", "drop", "double") {

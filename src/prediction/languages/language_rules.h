@@ -56,6 +56,16 @@ public:
         (void)lowerWord;
         return false;
     }
+    // A word the language may well have built from words of the list,
+    // though neither the list nor a rule above vouches for it: German
+    // "rausgemacht" (a verb prefix on a participle; the list has no
+    // "rausmachen"), "Zahlart". Too loose to call the word right, enough to
+    // doubt a correction that needs more than one slip.
+    virtual bool CouldBeBuilt(const std::wstring &lowerWord) const
+    {
+        (void)lowerWord;
+        return false;
+    }
     // Whether nouns are written with a capital, so that a capital typed
     // mid-sentence says the word is meant as one (or as a name).
     virtual bool CapitalizesNouns() const { return false; }

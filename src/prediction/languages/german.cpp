@@ -51,6 +51,7 @@ namespace
 
         WordForm FormOf(const std::wstring &lowerWord) const override;
         bool IsCompound(const std::wstring &lowerWord) const override;
+        bool CouldBeBuilt(const std::wstring &lowerWord) const override;
         bool IsNounByEnding(const std::wstring &lowerWord) const override { return HasNounEnding(lowerWord); }
         bool CapitalizesNouns() const override { return true; }
         bool HasSpokenS() const override { return !_spokenSStems.empty(); }
@@ -77,6 +78,8 @@ namespace
         bool IsKnownSmall(const std::wstring &lowerWord) const;
         bool IsInfinitive(const std::wstring &lowerWord) const;
         bool IsParticiple(const std::wstring &lowerWord) const;
+        bool IsCompoundNoun(const std::wstring &lowerWord) const;
+        bool IsCompoundHead(const std::wstring &lowerHead) const;
         // The stem of a form of a prefixed verb that exists, or 0
         // ("durchstreichst", "runterlaedt", "durchzustreichen").
         size_t PrefixedVerbStemOf(const std::wstring &lowerWord) const;
@@ -86,6 +89,12 @@ namespace
         static constexpr size_t kSpokenSMinStemLength = 3;
         static constexpr float kSpokenSAdjectiveCount = 100.0f;
         static constexpr int kCompoundMinFrequency = 50;
+        // A noun of three letters at the end of a compound: only one of the
+        // commonest ("Art", "Tag", "Ort"), and one that is nothing but a noun.
+        static constexpr size_t kShortTailLength = 3;
+        static constexpr int kShortTailMinFrequency = 20000;
+        // The shortest part a built word is judged by ("find", "zeil").
+        static constexpr size_t kBuiltMinPart = 4;
         static constexpr int kFormMinFrequency = 10;
         static constexpr int kRegularVerbMinFrequency = 10;
         static constexpr int kShortVerbMinFrequency = 100;
@@ -158,6 +167,12 @@ namespace
         // small ("gestrichen").
         if (!lowerWord.starts_with(L"ge") || lowerWord.size() < 5)
             return false;
+        // A stem on t or d puts an e before the t: "geleitet", "geredet".
+        if (lowerWord.size() >= 7 && (lowerWord.ends_with(L"tet") || lowerWord.ends_with(L"det")) &&
+            IsKnownSmall(lowerWord.substr(2, lowerWord.size() - 4) + L"en"))
+        {
+            return true;
+        }
         if (lowerWord.ends_with(L"t"))
             return IsKnownSmall(lowerWord.substr(2, lowerWord.size() - 3) + L"en");
         return lowerWord.ends_with(L"en") && IsKnownSmall(lowerWord);
@@ -348,48 +363,123 @@ namespace
         return {};
     }
 
-    bool GermanRules::IsCompound(const std::wstring &lowerWord) const
+    bool GermanRules::IsCompoundNoun(const std::wstring &lowerWord) const
+    {
+        return lowerWord.size() >= 4 && _words.FrequencyOf(lowerWord) >= kCompoundMinFrequency && _words.IsValidCasing(Capitalize(lowerWord));
+    }
+
+    bool GermanRules::IsCompoundHead(const std::wstring &lowerHead) const
     {
         const Dictionary &dictionary = _words;
-        auto isNoun = [&](const std::wstring &word)
+        const std::wstring &head = lowerHead;
+        // As it is or with its linking letters: "Gruppe-n-chat",
+        // "Zahlung-s-art", "Kind-er-garten", "Hund-e-leine".
+        if (IsCompoundNoun(head) || IsCompoundNoun(head + L"e"))
+            return true;
+        // A verb's stem in front: "Lade-kreis", "Schreib-tisch", "Wohn-zimmer".
+        // The list may have the infinitive only as a noun ("Laden"), so a
+        // stem on -e counts if the list has it small ("lade") as a form.
+        auto isSmallWord = [&](const std::wstring &w)
         {
-            return word.size() >= 4 && dictionary.FrequencyOf(word) >= kCompoundMinFrequency && dictionary.IsValidCasing(Capitalize(word));
+            return dictionary.IsValidCasing(w) && dictionary.FrequencyOf(w) >= kCompoundMinFrequency;
         };
+        // Not a participle ("gebor-en" in "geborgenen" isn't a stem).
+        // A verb on -ern or -eln keeps its e: "Liefer-preis", "Sammel-mappe".
+        bool keepsE = head.ends_with(L"er") || head.ends_with(L"el");
+        if (!head.starts_with(L"ge") && (isSmallWord(head + L"en") || (keepsE && isSmallWord(head + L"n")) ||
+            (head.back() == L'e' && isSmallWord(head) && dictionary.FrequencyOf(head + L"n") >= kCompoundMinFrequency)))
+        {
+            return true;
+        }
+        for (const wchar_t *link : { L"s", L"n", L"en", L"er", L"e" })
+        {
+            std::wstring_view ending = link;
+            if (head.size() > ending.size() && head.ends_with(ending) &&
+                IsCompoundNoun(head.substr(0, head.size() - ending.size())))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool GermanRules::IsCompound(const std::wstring &lowerWord) const
+    {
         if (lowerWord.size() < 8)
             return false;
         for (size_t split = 4; split + 4 <= lowerWord.size(); ++split)
         {
-            if (!isNoun(lowerWord.substr(split)))
-                continue;
-            // The first part, as it is or with its linking letters:
-            // "Gruppe-n-chat", "Zahlung-s-art", "Kind-er-garten", "Hund-e-leine".
-            std::wstring head = lowerWord.substr(0, split);
-            if (isNoun(head) || isNoun(head + L"e"))
+            if (IsCompoundNoun(lowerWord.substr(split)) && IsCompoundHead(lowerWord.substr(0, split)))
                 return true;
-            // A verb's stem in front: "Lade-kreis", "Schreib-tisch", "Wohn-zimmer".
-            // The list may have the infinitive only as a noun ("Laden"), so a
-            // stem on -e counts if the list has it small ("lade") as a form.
-            auto isSmallWord = [&](const std::wstring &w)
-            {
-                return dictionary.IsValidCasing(w) && dictionary.FrequencyOf(w) >= kCompoundMinFrequency;
-            };
-            // Not a participle ("gebor-en" in "geborgenen" isn't a stem).
-            if (!head.starts_with(L"ge") && (isSmallWord(head + L"en") ||
-                (head.back() == L'e' && isSmallWord(head) && dictionary.FrequencyOf(head + L"n") >= kCompoundMinFrequency)))
-            {
-                return true;
-            }
-            for (const wchar_t *link : { L"s", L"n", L"en", L"er", L"e" })
-            {
-                std::wstring_view ending = link;
-                if (head.size() > ending.size() && head.ends_with(ending) &&
-                    isNoun(head.substr(0, head.size() - ending.size())))
-                {
-                    return true;
-                }
-            }
         }
         return false;
+    }
+
+    bool GermanRules::CouldBeBuilt(const std::wstring &lowerWord) const
+    {
+        // A verb prefix on an infinitive or participle of a verb the list
+        // has, whether or not it has the two together: "raus-gemacht",
+        // "rein-nehmen", "hin-geleitet". An infinitive only with another
+        // form of its verb next to it: "morgen" and "gegen" end like one.
+        auto isVerb = [&](const std::wstring &infinitive)
+        {
+            size_t cut = infinitive.ends_with(L"ern") || infinitive.ends_with(L"eln") ? 1 : 2;
+            std::wstring stem = infinitive.substr(0, infinitive.size() - cut);
+            return IsInfinitive(infinitive) && (IsKnownSmall(stem + L"t") || IsKnownSmall(stem + L"et") || IsKnownSmall(stem + L"te"));
+        };
+        for (const std::wstring &prefix : _verbPrefixes)
+        {
+            if (!lowerWord.starts_with(prefix) || lowerWord.size() < prefix.size() + kPrefixedVerbMinTail)
+                continue;
+            std::wstring tail = lowerWord.substr(prefix.size());
+            if (isVerb(tail) || IsParticiple(tail))
+                return true;
+        }
+        const Dictionary &dictionary = _words;
+        // "un-" on a word the list has small: "un-betroffen", "un-findbar".
+        if (lowerWord.starts_with(L"un") && lowerWord.size() >= 2 + kBuiltMinPart)
+        {
+            std::wstring tail = lowerWord.substr(2);
+            if (IsKnownSmall(tail) || CouldBeBuilt(tail))
+                return true;
+        }
+        // An adjective on "-bar" or "-ig", with or without its ending: a verb
+        // stem before "-bar" ("find-bar"), a noun before "-ig", also after a
+        // number or another word ("ein-zeil-ig", "stell-ige").
+        std::wstring base = lowerWord;
+        for (std::wstring_view ending : { L"en", L"er", L"es", L"em", L"e" })
+        {
+            if (base.ends_with(ending) && base.size() > ending.size() + kBuiltMinPart)
+            {
+                base.resize(base.size() - ending.size());
+                break;
+            }
+        }
+        if (base.ends_with(L"bar") && base.size() >= 3 + kBuiltMinPart)
+        {
+            std::wstring stem = base.substr(0, base.size() - 3);
+            if (isVerb(stem + L"en") || isVerb(stem + L"n"))
+                return true;
+        }
+        if (base.ends_with(L"ig") && base.size() >= 2 + kBuiltMinPart)
+        {
+            std::wstring stem = base.substr(0, base.size() - 2);
+            for (size_t start = 0; start + kBuiltMinPart <= stem.size(); ++start)
+            {
+                if (start > 0 && !(IsKnownSmall(stem.substr(0, start)) || dictionary.IsValidCasing(Capitalize(stem.substr(0, start)))))
+                    continue;
+                std::wstring noun = Capitalize(stem.substr(start));
+                if ((dictionary.IsValidCasing(noun) && !dictionary.IsValidCasing(stem.substr(start))) ||
+                    dictionary.IsValidCasing(noun + L"e"))
+                    return true;
+            }
+        }
+        // A compound with a short noun at its end: "Zahl-art", "Sonder-tag".
+        if (lowerWord.size() < 4 + kShortTailLength)
+            return false;
+        std::wstring tail = lowerWord.substr(lowerWord.size() - kShortTailLength);
+        return dictionary.FrequencyOf(tail) >= kShortTailMinFrequency && dictionary.IsValidCasing(Capitalize(tail)) &&
+            !dictionary.IsValidCasing(tail) && IsCompoundHead(lowerWord.substr(0, lowerWord.size() - kShortTailLength));
     }
 
     bool GermanRules::TakesSpokenS(const std::wstring &lowerStem) const
