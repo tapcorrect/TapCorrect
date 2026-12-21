@@ -10,6 +10,7 @@
 
 #include "../src/common/background_writer.h"
 #include "../src/common/diagnostics.h"
+#include "../src/common/highlight_colors.h"
 #include "../src/common/logging.h"
 #include "../src/common/process_security.h"
 #include "../src/common/shortcuts.h"
@@ -29,6 +30,18 @@
 #include <span>
 #include <string>
 #include <vector>
+
+static void TestHighlightColors()
+{
+    using namespace HighlightColors;
+    Check(L"color: white text on Windows' blue", TextOn(RGB(0, 120, 212)) == RGB(255, 255, 255));
+    Check(L"color: white text on a dark accent", TextOn(RGB(76, 74, 72)) == RGB(255, 255, 255));
+    Check(L"color: dark text on a yellow accent", TextOn(RGB(255, 185, 0)) == kDarkText);
+    Check(L"color: the presets keep white text", Resolve(3, true).text == RGB(255, 255, 255));
+    Check(L"color: white has no strong version", Resolve(0, true).fill == RGB(255, 255, 255));
+    Check(L"color: an unknown one is white", Resolve(kCount, true).fill == RGB(255, 255, 255));
+    Check(L"color: the default is the accent", kDefault == kAccent && kDefaultStrong);
+}
 
 static void TestUpdateManifest()
 {
@@ -414,6 +427,7 @@ void RunWindowsChecks()
     // recording on).
     Diagnostics::OffInThisProcess();
     TestCharClasses();
+    TestHighlightColors();
     TestUpdateManifest();
     TestInstallerFile();
     TestProcessSecurity();

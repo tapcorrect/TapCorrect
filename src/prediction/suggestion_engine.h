@@ -201,6 +201,16 @@ private:
     // Two typed letters say less: "ot" stays "other" (out is 4.3 times as
     // common), "ih" is "ich" (9 times "ihr").
     static constexpr int kInnerLetterRatioTwoLetters = 6;
+    // Whether a correction exchanges a letter of a short word that was
+    // probably meant, so that another one is missing: the first of three, or
+    // one typed twice with another key in between ("beib" is "bleib", not
+    // "Bein"). Not in longer words: there such a slip is common
+    // ("kontingekt").
+    bool ExchangesMeantLetter(const std::wstring &lowerWord, const std::wstring &lowerCorrection) const;
+    // Such a correction counts this many times less, so with the ratio above
+    // the word with the letter needs 20% of its frequency ("eie" is "eine",
+    // not "Sie").
+    static constexpr int kInnerLetterMeantShare = 20;
     // A list entry of 2-4 letters that is far more often the start of a
     // longer word than a word of its own ("is" for "ist", "au" for "auf",
     // "nich" for "nicht"): Space finishes it, as if it weren't a word.
@@ -292,7 +302,7 @@ private:
     bool OccursAsOften(const std::wstring &lowerWord, const std::wstring &lowerOther, float ratio) const;
     // Whether a word the list lacks is meant rather than this correction of
     // it: a real word's count against how easily a typo makes it.
-    bool IsRareWord(const std::wstring &lowerWord, const Autocorrector::Suggestion &correction) const;
+    bool IsRareWord(const std::wstring &lowerWord, const Autocorrector::Suggestion &correction, float firstSlipRatio) const;
     // Whether a correction only guesses at a word of kShortWordLength
     // letters: one letter exchanged for another says little there, since
     // nearly every such string is one key from some word ("env" isn't
@@ -311,13 +321,17 @@ private:
     // so a word with another letter in that place always won, however rare
     // and however far the key: "dannd" was "danny", "sichd" "Sicht",
     // "gleichi" "gleiche". Only against a correction that exchanges one
-    // letter for a key far from it, which is no slip of a finger either,
-    // and only for a word at least kStrayLetterRatio times as common as the
-    // correction ("sagek" stays "sagen"). Empty otherwise. Asked once the
+    // letter, and only for a word at least kStrayLetterRatio times as common
+    // as the correction ("sagek" stays "sagen"); against a neighbouring key,
+    // a likely slip itself, see kStrayNeighbourLetterRatio. Empty otherwise. Asked once the
     // correction has won, so whether the word is changed at all is decided
     // as before.
     std::wstring WithoutStrayLetter(const std::wstring &lowerWord, const Autocorrector::Suggestion &correction, bool nounMeant) const;
     static constexpr int kStrayLetterRatio = 2;
+    // Against a neighbouring key in that place ("iche" is "ich", not
+    // "Ichs"): a slip to it is likely too, so only for a word this many
+    // times as common.
+    static constexpr int kStrayNeighbourLetterRatio = 100;
     // Whether a word of the other language is rather two swapped letters of
     // a far commoner word of this one.
     bool IsSwapOfFarCommonerWord(const std::wstring &lowerWord) const;
@@ -336,6 +350,12 @@ private:
     static constexpr size_t kMinCountedLength = 4;
     static constexpr float kCountRatioForSlip = 0.1f;
     static constexpr float kCountRatioForChange = 0.002f;
+    // A neighbouring key in the first letter ("bogel", "Vogel"), between
+    // the two. Typed with a capital in the middle of a sentence it may be a
+    // name: then only against a far commoner noun, and against any other
+    // word as if no slip ("Jing" isn't "king").
+    static constexpr float kCountRatioForFirstSlip = 0.05f;
+    static constexpr float kCountRatioForFirstSlipCapital = 0.005f;
     // Two edits or more away from the correction: any word the counts know
     // at all is meant.
     static constexpr float kCountRatioForTwoChanges = 0.0f;

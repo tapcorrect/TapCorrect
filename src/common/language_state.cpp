@@ -1,5 +1,6 @@
 #include "language_state.h"
 #include "app_exclusions.h"
+#include "highlight_colors.h"
 #include "process_security.h"
 
 #include <windows.h>
@@ -195,8 +196,8 @@ namespace
             g_mappedState->enabled = ReadEnabledFromRegistry() ? 1 : 0;
             g_mappedState->showPopup = ReadShowPopupFromRegistry() ? 1 : 0;
             g_mappedState->exclusionsVersion = 1;
-            g_mappedState->highlightColor = static_cast<LONG>(ReadDwordFromRegistry(L"HighlightColor", 0));
-            g_mappedState->highlightStrong = static_cast<LONG>(ReadDwordFromRegistry(L"HighlightStrong", 0));
+            g_mappedState->highlightColor = static_cast<LONG>(ReadDwordFromRegistry(L"HighlightColor", HighlightColors::kDefault));
+            g_mappedState->highlightStrong = static_cast<LONG>(ReadDwordFromRegistry(L"HighlightStrong", HighlightColors::kDefaultStrong));
             g_mappedState->learnedWordsVersion = 1;
             g_mappedState->diagnostics = static_cast<LONG>(ReadDwordFromRegistry(L"Diagnostics", 0));
             g_mappedState->autoDetectOff = ReadDwordFromRegistry(L"AutoDetectLanguage", 1) == 0 ? 1 : 0;
@@ -503,8 +504,8 @@ namespace LanguageState
 
     Highlight HighlightSetting()
     {
-        return { static_cast<int>(ReadDwordFromRegistry(L"HighlightColor", 0)),
-                 ReadDwordFromRegistry(L"HighlightStrong", 0) != 0 };
+        return { static_cast<int>(ReadDwordFromRegistry(L"HighlightColor", HighlightColors::kDefault)),
+                 ReadDwordFromRegistry(L"HighlightStrong", HighlightColors::kDefaultStrong) != 0 };
     }
 
     void WriteHighlight(const Highlight &highlight)

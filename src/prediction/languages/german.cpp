@@ -78,6 +78,8 @@ namespace
         bool IsKnownSmall(const std::wstring &lowerWord) const;
         bool IsInfinitive(const std::wstring &lowerWord) const;
         bool IsParticiple(const std::wstring &lowerWord) const;
+        // The infinitive of a prefixed verb the list has in another form.
+        bool IsKnownPrefixedInfinitive(const std::wstring &lowerWord) const;
         bool IsCompoundNoun(const std::wstring &lowerWord) const;
         bool IsCompoundHead(const std::wstring &lowerHead) const;
         // The stem of a form of a prefixed verb that exists, or 0
@@ -259,9 +261,13 @@ namespace
     {
         // Only a word the list has, with a capital: one it lacks altogether
         // may well be a typo ("wiederrufen"). The plural of a noun the list
-        // has is a noun ("Nachricht-en", "Aufgabe-n").
+        // has is a noun ("Nachricht-en", "Aufgabe-n") - unless the list has
+        // the verb with that prefix as well, by its participle or its
+        // infinitive with "zu" ("aufrufen": "aufgerufen", "aufzurufen").
         if (!_words.Contains(lowerWord))
             return false;
+        if (IsKnownPrefixedInfinitive(lowerWord))
+            return true;
         for (const wchar_t *plural : { L"en", L"n" })
         {
             if (lowerWord.ends_with(plural) && _words.Contains(lowerWord.substr(0, lowerWord.size() - wcslen(plural))))
@@ -277,6 +283,31 @@ namespace
             std::wstring tail = lowerWord.substr(prefix.size());
             if (IsInfinitive(tail) || IsParticiple(tail))
                 return true;
+        }
+        return false;
+    }
+
+    bool GermanRules::IsKnownPrefixedInfinitive(const std::wstring &lowerWord) const
+    {
+        for (const std::wstring &prefix : _verbPrefixes)
+        {
+            if (!lowerWord.starts_with(prefix) || lowerWord.size() < prefix.size() + kPrefixedVerbMinTail)
+                continue;
+            std::wstring tail = lowerWord.substr(prefix.size());
+            if (!IsInfinitive(tail))
+                continue;
+            size_t cut = tail.ends_with(L"ern") || tail.ends_with(L"eln") ? 1 : 2;
+            std::wstring stem = tail.substr(0, tail.size() - cut);
+            std::wstring participle = prefix + L"ge" + stem;
+            // A participle on -en says it only for a verb in the present
+            // tense ("angefallen", "fallt"): "eingegriffen" belongs to
+            // "eingreifen", so "Eingriffen" is a noun.
+            bool strongParticiple = IsKnownSmall(prefix + L"ge" + tail) && (IsKnownSmall(stem + L"t") || IsKnownSmall(stem + L"et"));
+            if (IsKnownSmall(prefix + L"zu" + tail) || strongParticiple ||
+                IsKnownSmall(participle + L"t") || IsKnownSmall(participle + L"et"))
+            {
+                return true;
+            }
         }
         return false;
     }

@@ -44,6 +44,12 @@ namespace
     // time with corrections always winning, 95% at 0.25, typo fixing
     // unchanged.
     constexpr float kUntypedLetterCost = 0.25f;
+    // A correction that puts back one left-out letter against a completion
+    // that adds two or more: how many times as common it has to be. A short
+    // word is more often the start of a longer one ("inst", "fals").
+    constexpr size_t kLeftOutLetterMinTyped = 5;
+    constexpr int kLeftOutLetterRatio = 1;
+    constexpr int kLeftOutLetterRatioShort = 5;
 
     // Up to this edit cost a correction that keeps the letter count beats
     // any completion - one adjacent-key substitution (0.35) or one swap
@@ -558,7 +564,7 @@ bool SuggestionEngine::IsName(const std::wstring &lowerWord) const
         _otherLanguage->IsValidCasing(capitalized) && !_otherLanguage->IsValidCasing(lowerWord);
 }
 
-bool SuggestionEngine::IsRareWord(const std::wstring &lowerWord, const Autocorrector::Suggestion &correction) const
+bool SuggestionEngine::IsRareWord(const std::wstring &lowerWord, const Autocorrector::Suggestion &correction, float firstSlipRatio) const
 {
     // How easily the typed word comes from the other by accident: a
     // neighbouring key, swapped letters, one letter missing or too many.
@@ -569,15 +575,20 @@ bool SuggestionEngine::IsRareWord(const std::wstring &lowerWord, const Autocorre
     // More than one edit - two slips ("Seesen" isn't "Dessen", "Queren"
     // isn't "Wurden") - and a word the counts know at all is the one
     // meant. The costs are autocorrect.cpp's: a slip in the first letter
-    // is priced above a mid-word one, so it never counts as likely
-    // ("Deiche" isn't "Reiche"), nor does a letter missing in front
+    // is priced above a mid-word one and counts as less likely, by the
+    // caller's ratio ("Deiche" isn't "Reiche", "bogel" is "Vogel"); not likely is a letter missing in front
     // ("Teuerung" isn't "Steuerung").
     std::wstring lowerCorrection = ToLower(correction.text);
     float distance = (1.0f - correction.confidence) * static_cast<float>(lowerWord.size());
     bool adjectiveEnding = lowerWord.ends_with(L"em") && lowerCorrection == lowerWord.substr(0, lowerWord.size() - 1) + L'n';
     bool likelySlip = !adjectiveEnding && (distance <= kSameLengthSlipCost + 0.001f ||
         (lowerCorrection.size() != lowerWord.size() && distance <= 1.001f));
-    float ratio = correction.edits >= 2 ? kCountRatioForTwoChanges : likelySlip ? kCountRatioForSlip : kCountRatioForChange;
+    bool firstSlip = !likelySlip && distance <= kFirstSlipCost + 0.001f && lowerCorrection.size() == lowerWord.size() &&
+        lowerCorrection[0] != lowerWord[0] && lowerCorrection.compare(1, std::wstring::npos, lowerWord, 1, std::wstring::npos) == 0;
+    float ratio = correction.edits >= 2 ? kCountRatioForTwoChanges
+        : likelySlip                    ? kCountRatioForSlip
+        : firstSlip                     ? firstSlipRatio
+                                        : kCountRatioForChange;
     return OccursAsOften(lowerWord, lowerCorrection, ratio);
 }
 
@@ -621,18 +632,24 @@ std::wstring SuggestionEngine::WithoutStrayLetter(const std::wstring &lowerWord,
     if (lowerWord.size() <= kShortWordLength || correction.edits != 1 || correction.text.size() != lowerWord.size())
         return {};
     // One letter exchanged for a key far from it: a neighbouring key costs
-    // up to kFirstSlipCost, a missing accent less.
+    // up to kFirstSlipCost and needs a far commoner word, and only where it
+    // is the last letter; a missing accent is never a stray letter.
     float distance = (1.0f - correction.confidence) * static_cast<float>(lowerWord.size());
-    if (distance <= kFirstSlipCost + 0.001f)
-        return {};
-    // A learned word is always meant.
     std::wstring lowerCorrection = ToLower(correction.text);
+    bool neighbouringKey = distance <= kFirstSlipCost + 0.001f;
+    if (neighbouringKey && (lowerCorrection.compare(0, lowerWord.size() - 1, lowerWord, 0, lowerWord.size() - 1) != 0 ||
+                            OnlyAccentsDiffer(lowerWord, lowerCorrection)))
+    {
+        return {};
+    }
+    // A learned word is always meant.
     if (_learned.WordCount() > 0 && _learned.Contains(lowerCorrection))
         return {};
     const Dictionary &dictionary = _predictor.GetDictionary();
     std::wstring stem = lowerWord.substr(0, lowerWord.size() - 1);
     int stemFrequency = dictionary.FrequencyOf(stem);
-    if (stemFrequency <= 0 || stemFrequency < kStrayLetterRatio * dictionary.FrequencyOf(lowerCorrection))
+    int ratio = neighbouringKey ? kStrayNeighbourLetterRatio : kStrayLetterRatio;
+    if (stemFrequency <= 0 || stemFrequency / ratio < dictionary.FrequencyOf(lowerCorrection))
         return {};
     // A capital typed mid-sentence asks for a noun.
     if (nounMeant && !dictionary.IsValidCasing(Capitalize(stem)))
@@ -648,6 +665,27 @@ int SuggestionEngine::BestCompletionFrequency(const std::wstring &lowerWord) con
             return frequency;
     }
     return 0;
+}
+
+bool SuggestionEngine::ExchangesMeantLetter(const std::wstring &lowerWord, const std::wstring &lowerCorrection) const
+{
+    if (lowerWord.size() < kShortWordLength || lowerWord.size() > kInnerLetterMaxTyped || lowerCorrection.size() != lowerWord.size())
+        return false;
+    size_t exchanged = 0, at = 0;
+    for (size_t i = 0; i < lowerWord.size(); ++i)
+    {
+        if (Casing::Base(lowerWord[i]) != Casing::Base(lowerCorrection[i]))
+        {
+            ++exchanged;
+            at = i;
+        }
+    }
+    if (exchanged != 1)
+        return false;
+    // Twice in a row it is the slip: "dss" is "das".
+    if ((at > 0 && lowerWord[at - 1] == lowerWord[at]) || (at + 1 < lowerWord.size() && lowerWord[at + 1] == lowerWord[at]))
+        return false;
+    return (at == 0 && lowerWord.size() == kShortWordLength) || std::count(lowerWord.begin(), lowerWord.end(), lowerWord[at]) > 1;
 }
 
 std::pair<std::wstring, int> SuggestionEngine::CommonestWithInnerLetter(const std::wstring &lowerWord) const
@@ -1176,13 +1214,23 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     // word against its correction ("Bots", not "Bote"): not completed
     // either ("Botschaft").
     bool isRareOtherWord = false;
-    if (notInLists && wordCorrection && IsRareWord(lowerWord, *wordCorrection))
+    // A common word of the other language or one this language builds
+    // ("Freifach" isn't "Dreifach") is no slip in the first letter.
+    bool knownElsewhere = notInLists && wordCorrection &&
+        ((_otherLanguage != nullptr && _otherLanguage->FrequencyOf(lowerWord) >= _otherLanguageMinFrequency) ||
+         _rules->IsCompound(lowerWord) || _rules->CouldBeBuilt(lowerWord));
+    float firstSlipRatio = knownElsewhere ? kCountRatioForChange
+        : !capitalMidSentence ? kCountRatioForFirstSlip
+        : nounMeant && wordCorrection && dictionary.IsValidCasing(Capitalize(ToLower(wordCorrection->text)))
+        ? kCountRatioForFirstSlipCapital
+        : kCountRatioForChange;
+    if (notInLists && wordCorrection && IsRareWord(lowerWord, *wordCorrection, firstSlipRatio))
     {
         isRareOtherWord = _otherLanguage != nullptr && _otherLanguage->Contains(lowerWord);
         wordCorrection.reset();
         isRareWord = true;
     }
-    if (notInLists && nameCorrection && IsRareWord(lowerWord, *nameCorrection))
+    if (notInLists && nameCorrection && IsRareWord(lowerWord, *nameCorrection, kCountRatioForChange))
     {
         nameCorrection.reset();
         isRareWord = true;
@@ -1296,7 +1344,14 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         int rival = BestCompletionFrequency(lowerWord);
         // (a correction Space wouldn't apply anyway is no rival)
         if (wordCorrection && !IsGuessOnShortWord(lowerWord, *wordCorrection))
-            rival = (std::max)(rival, FrequencyOf(ToLower(wordCorrection->text)));
+        {
+            // The word with the letter need not be the more common one then:
+            // "eie" is "eine", not "Sie".
+            std::wstring lowerCorrection = ToLower(wordCorrection->text);
+            bool letterMeant = ExchangesMeantLetter(lowerWord, lowerCorrection);
+            int frequency = FrequencyOf(lowerCorrection);
+            rival = (std::max)(rival, letterMeant ? frequency / kInnerLetterMeantShare : frequency);
+        }
         if (nameCorrection && !IsGuessOnShortWord(lowerWord, *nameCorrection))
             rival = (std::max)(rival, FrequencyOf(ToLower(nameCorrection->text)));
         if (innerFrequency >= kInnerLetterMinFrequency &&
@@ -1329,7 +1384,13 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         ToLower(wordCorrection->text) == ToLower(nameCorrection->text);
     bool wordCandidateIsRare = wordCorrection.has_value() &&
         dictionary.FrequencyOf(ToLower(wordCorrection->text)) < kCommonWordFrequencyThreshold;
-    bool nameWins = nameCorrection.has_value() &&
+    // "gere" is "gerne", not "Gerd", see ExchangesMeantLetter.
+    bool nameTakesMeantLetter = wordCorrection.has_value() && nameCorrection.has_value() && wordCorrection->edits == 1 &&
+        wordCorrection->text.size() == lowerWord.size() + 1 && ExchangesMeantLetter(lowerWord, ToLower(nameCorrection->text));
+    // Nor a completion then ("gerettet"), unless the word only adds a letter.
+    if (nameTakesMeantLetter && !ToLower(wordCorrection->text).starts_with(lowerWord))
+        innerLetterWins = true;
+    bool nameWins = nameCorrection.has_value() && !nameTakesMeantLetter &&
         (!wordCorrection.has_value() ||
          nameCorrection->confidence > wordCorrection->confidence ||
          (nameCorrection->confidence == wordCorrection->confidence && (sameTarget || wordCandidateIsRare)));
@@ -1399,7 +1460,12 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
             (completionFrequency < minFrequency ||
              (completionFrequency < kGuessMaxFrequency && lowerWord.size() <= kGuessMaxTypedLength &&
               static_cast<int64_t>(correctionFrequency) >= static_cast<int64_t>(completionFrequency) * kCorrectionOverGuessRatio));
-        if (!innerLetterWins && !sameLengthSlip && !guessOnly && (onlyAddsLetters || completionScore > correctionScore))
+        // One letter left out, or a longer word not finished? "Portl" is
+        // "Portal", not "Portland", when the correction is as common.
+        int leftOutRatio = lowerWord.size() >= kLeftOutLetterMinTyped ? kLeftOutLetterRatio : kLeftOutLetterRatioShort;
+        bool leftOutLetter = wordCorrection->edits == 1 && corrected.size() == lowerWord.size() + 1 && missing >= 2.0f &&
+            static_cast<int64_t>(correctionFrequency) >= static_cast<int64_t>(completionFrequency) * leftOutRatio;
+        if (!innerLetterWins && !sameLengthSlip && !guessOnly && !leftOutLetter && (onlyAddsLetters || completionScore > correctionScore))
             wordCorrection.reset();
     }
     if (wordCorrection)

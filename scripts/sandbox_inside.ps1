@@ -253,6 +253,8 @@ try {
             # new tray has to name it (stale_apps.h).
             $openAcross = StartWithTextService
             Report "upgrade: an open app has the old text service" ($null -ne $openAcross)
+            $settings = Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue
+            $colorBefore = "$($settings.HighlightColor),$($settings.HighlightStrong)"
         }
         else {
             # A first install: an app already open can't get the text service
@@ -293,6 +295,19 @@ try {
             # Left as it was: its files are no longer registered or started.
             Report "upgrade: the custom folder is left alone" (Test-Path (Join-Path $PreviousDir "PredictiveInputTray.exe"))
         }
+        # The color of the word Space takes (highlight_colors.h): a new user
+        # starts with the strong Windows accent, everyone else keeps theirs,
+        # the white from before included.
+        $color = $null
+        for ($i = 0; $i -lt 20 -and $null -eq $color; $i++) {
+            $color = Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue
+            if ($null -eq $color.HighlightColor) { $color = $null; Start-Sleep -Milliseconds 500 }
+        }
+        $colorIs = "$($color.HighlightColor),$($color.HighlightStrong)"
+        if ($PreviousSetup) { Report "upgrade: the color stays as it was" ($colorIs -eq $colorBefore) "before $colorBefore, now $colorIs" }
+        # With -UpdateFiles the older version is installed here: its default.
+        elseif ($UpdateFiles) { $colorBefore = $colorIs }
+        else { Report "install: the Windows accent is the color" ($colorIs -eq "6,1") $colorIs }
         if (-not $PreviousSetup) {
             $tray = Join-Path $install "PredictiveInputTray.exe"
             # The tray notes the install time at its first start (a silent
@@ -462,6 +477,9 @@ try {
         }
         $revision = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).ExcludedAppsDefaults
         Report "silent update: new default exclusions added" ($excluded -eq "Keeper" -and $revision -ge 1) "$excluded, revision $revision"
+        $settings = Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue
+        $colorIs = "$($settings.HighlightColor),$($settings.HighlightStrong)"
+        Report "silent update: the color stays as it was" ($colorIs -eq $colorBefore) "before $colorBefore, now $colorIs"
         $older = @(StaleApps $tray | Where-Object { $_ -like "older*" })
         Report "silent update: the open app is named as old" (($older -join " ") -like "*msedge.exe*") ($older -join "; ")
         $autostart = (Get-ItemProperty -Path $runKey -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray
@@ -773,6 +791,7 @@ public static class TrayMenuShot {
         # silent): ticked like this PC (display language, keyboard layouts,
         # else English), the display language first; Spanish clicked, then
         # through the wizard; the tray's "Languages" must be exactly that.
+        # Then the "Color" page the same way.
         # Not with -UpdateFiles: the installer tested there is the older one.
         if (-not $PreviousSetup -and -not $UpdateFiles) {
             Add-Type -AssemblyName System.Drawing
@@ -801,6 +820,17 @@ public static class SetupPageShot {
             return true;
         }, IntPtr.Zero);
         return found;
+    }
+    public static IntPtr[] FindChildren(IntPtr parent, string cls) {
+        var all = new System.Collections.Generic.List<IntPtr>();
+        EnumChildWindows(parent, (h, l) => {
+            var s = new System.Text.StringBuilder(64);
+            GetClassNameW(h, s, 64);
+            if (s.ToString() == cls && IsWindowVisible(h)) all.Add(h);
+            return true;
+        }, IntPtr.Zero);
+        all.Sort((a, b) => { RECT x, y; GetWindowRect(a, out x); GetWindowRect(b, out y); return x.Left.CompareTo(y.Left); });
+        return all.ToArray();
     }
     public static string ChildClasses(IntPtr parent) {
         var all = new System.Collections.Generic.List<string>();
@@ -885,6 +915,29 @@ public static class SetupPageShot {
                 [SetupPageShot]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
                 Start-Sleep -Milliseconds 500
                 try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-languages-clicked.png")) } catch { }
+                # Next: the "Color" page. Two colors clicked, a picture of
+                # each; the second one (green) has to be the setting.
+                [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
+                [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+                $swatches = @()
+                for ($i = 0; $i -lt 20 -and $swatches.Count -eq 0; $i++) {
+                    Start-Sleep -Milliseconds 250
+                    $swatches = @([SetupPageShot]::FindChildren($wizard, "TBitmapButton"))
+                }
+                Report "color page: seven colors on a first install" ($swatches.Count -eq 7) "$($swatches.Count); child classes: $([SetupPageShot]::ChildClasses($wizard))"
+                Start-Sleep -Milliseconds 500
+                try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-color.png")) } catch { Write-Host "page picture: $_" }
+                foreach ($pick in @(4, 2)) {
+                    if ($swatches.Count -le $pick) { continue }
+                    [SetupPageShot]::GetWindowRect($swatches[$pick], [ref]$r) | Out-Null
+                    [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
+                    [SetupPageShot]::SetCursorPos([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2)) | Out-Null
+                    Start-Sleep -Milliseconds 200
+                    [SetupPageShot]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                    [SetupPageShot]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                    Start-Sleep -Milliseconds 500
+                    try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-color-$pick.png")) } catch { }
+                }
                 # Next (this page), Next (tasks), Install (ready page).
                 foreach ($step in 1..3) {
                     [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
@@ -901,6 +954,8 @@ public static class SetupPageShot {
                 Report "language page: the ticked languages are the setting" ($written -eq $expected) "expected $expected, got $written (display $display, keyboards $($keyboards -join ','))"
                 $mine = (Get-ItemProperty -Path $runKey -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray
                 $all = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray
+                $settings = Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue
+                Report "color page: the color clicked last is the setting" ("$($settings.HighlightColor),$($settings.HighlightStrong)" -eq "2,1") "$($settings.HighlightColor),$($settings.HighlightStrong)"
                 Report "for whom page: the choice is the entry" ($all -like "*--autostart" -and -not $mine) "mine '$mine', all '$all'"
                 # The tray started from the finished page selects one of them.
                 $selected = $null

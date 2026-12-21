@@ -50,6 +50,42 @@ de/qwertz | 1 xml | 1 xml
 de/qwertz | 1 evt | 1 evt
 de/qwertz | 1 ish | 1 ish
 
+# A neighbouring key in the first letter of a word the counts know, toward a
+# far commoner one ...
+de/qwertz | 1 bogel | 1 Vogel
+de/qwertz | 1 Bogel | 1 Vogel
+en | 1 celt | 1 felt
+# ... but no name and no word the language builds.
+de/qwertz | 1 Timmer | 1 Timmer
+de/qwertz | 1 Deiche | 1 Deiche
+de/qwertz | 1 freifach | 1 Freifach
+en | 1 Jing | 1 Jing
+en | 1 Koan | 1 Koan
+
+# Three letters: a letter left out inside a very common word wins over a
+# neighbouring key in the first letter; "und" has no such rival.
+de/qwertz | 1 eie | 1 eine
+de/qwertz | 1 wrt | 1 Wort
+# ... and, up to four letters, over exchanging a letter typed twice; not when
+# it was typed twice in a row.
+de/qwertz | 1 beib | 1 bleib
+de/qwertz | 1 gere | 1 gerne
+en | 1 sogs | 1 songs
+en | 1 fom | 1 from
+en | 1 tuth | 1 truth
+de/qwertz | 1 dss | 1 das
+de/qwertz | 1 ind | 1 und
+en | 1 wrm | 1 warm
+
+# One letter left out wins over a completion that adds two or more, when its
+# word is as common; a short start needs a far commoner one.
+de/qwertz | 1 Portl | 1 Portal
+de/qwertz | 1 Abwer | 1 Abwehr
+de/qwertz | 1 Poup | 1 Popup
+de/qwertz | 1 vorer | 1 vorher
+de/qwertz | 1 inst | 1 Instinkt
+de/qwertz | 1 fals | 1 falsch
+
 # One letter too many at the end is the next word's first letter, typed
 # before the Space ("dannd as"). The word without it wins over a rarer word
 # that needs a key far from the typed one; that word stays a click away ...
@@ -62,7 +98,12 @@ en | 1 goodp | 1 good | good / goods
 en | 1 yourp | 1 your
 # ... also at a sentence start, where the capital says nothing ...
 de/qwertz | Gut. Dannd | Gut. Dann
-# ... but not against a key next to the typed one ("einea" is "eines"), not
+# ... against a key next to the typed one only when the word without the
+# letter is far commoner ("iche" was "Ichs"; "einea" is "eines") ...
+de/qwertz | 1 iche | 1 ich | ich / Ichs
+de/qwertz | 1 ichw | 1 ich
+de/qwertz | 1 ichd | 1 ich
+# ... but not
 # against a word about as common ("sagek" is "sagen"), and not when a
 # capital mid-sentence asks for a noun.
 de/qwertz | 1 einea | 1 eines
@@ -426,6 +467,15 @@ de | Ich will es 1 durchstreichen | Ich will es 1 durchstreichen
 de | Das ist 1 durchgestrichen | Das ist 1 durchgestrichen
 de | Ich will es 1 durchstreicehn | Ich will es 1 durchstreichen
 de | 1 beim durchstreichen | 1 beim Durchstreichen
+# ... also when a noun with its plural is in the list, if the verb is there
+# with that prefix ("aufgerufen", "abgebildet") ...
+de | Ich will es 1 aufrufen | Ich will es 1 aufrufen
+de | Ich will es 1 abbilden | Ich will es 1 abbilden
+de | Ich will 1 anfragen | Ich will 1 anfragen
+de | 1 Anfragen | 1 Anfragen
+de | 1 beim aufrufen | 1 beim Aufrufen
+de | 1 eingriffen | 1 Eingriffen
+de | 1 ausschnitten | 1 Ausschnitten
 # Nouns that look like one stay nouns: common ones, plurals, "gebot".
 de/qwertz | 1 angebto | 1 Angebot
 de/qwertz | 1 nahrichten | 1 Nachrichten

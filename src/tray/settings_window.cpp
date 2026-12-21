@@ -219,10 +219,8 @@ namespace
 
     const wchar_t *ColorName(int index)
     {
-        static const wchar_t *const kGerman[] = { L"Wei\x00DF", L"Blau", L"Gr\x00FCn", L"Gelb", L"Orange", L"Lila",
-            L"Windows-Akzentfarbe" };
-        static_assert(sizeof(kGerman) / sizeof(kGerman[0]) == HighlightColors::kCount, "a name per color");
-        return TrayText::German() ? kGerman[index] : HighlightColors::kPresets[index].name;
+        const HighlightColors::Preset &preset = HighlightColors::kPresets[index];
+        return TrayText::German() ? preset.germanName : preset.name;
     }
 
     const wchar_t *PageName(int page)

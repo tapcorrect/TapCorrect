@@ -108,6 +108,23 @@ de.WrittenExplanation=Nur diese Sprachen werden beim Tippen erkannt, und Strg+Um
 en.WrittenExplanation=Only these languages are recognized while you type, and Ctrl+Shift+W switches between them. Can be changed later in the settings.
 de.WrittenNone=Wähle mindestens eine Sprache aus.
 en.WrittenNone=Choose at least one language.
+de.ColorCaption=Farbe
+en.ColorCaption=Color
+de.ColorDescription=Welche Farbe soll das Wort haben, das die Leertaste nimmt?
+en.ColorDescription=Which color should the word have that Space takes?
+de.ColorStrong=Kräftige Farben
+en.ColorStrong=Strong colors
+de.ColorNote=Später in den Einstellungen änderbar.
+en.ColorNote=Can be changed later in the settings.
+; The preview: what the bar really shows for this text.
+de.PreviewText=Das ist schö
+en.PreviewText=You hav
+de.PreviewTyped="schö"
+en.PreviewTyped="hav"
+de.PreviewMiddle=schön
+en.PreviewMiddle=have
+de.PreviewRight=schöne
+en.PreviewRight=haven't
 
 [Tasks]
 Name: "autostart"; Description: "{cm:AutoStart}"
@@ -250,7 +267,7 @@ begin
 end;
 
 // The "I write in" page: one check box per language of the app's table
-// (installer.ps1 writes AddTapCorrectLanguages from it). Its bits are the
+// (installer.ps1 has AddTapCorrectLanguages written from it). Its bits are the
 // tray's "Languages" setting.
 // The Windows display language comes first (AddingDisplayLanguage), then
 // the others in the table's order, as in the settings window.
@@ -277,7 +294,28 @@ begin
     WrittenPage.Add(EnglishName);
 end;
 
-#include LanguagesFile
+// The "Color" page's choices, from the app's table too (color_page.iss).
+var
+  ColorNames: array of String;
+  ColorSoft, ColorStrong: array of Integer;
+
+procedure AddColor(const EnglishName, GermanName: String; Soft, Strong: Integer);
+var
+  Count: Integer;
+begin
+  Count := GetArrayLength(ColorNames);
+  SetArrayLength(ColorNames, Count + 1);
+  SetArrayLength(ColorSoft, Count + 1);
+  SetArrayLength(ColorStrong, Count + 1);
+  ColorNames[Count] := EnglishName;
+  if ActiveLanguage = 'de' then
+    ColorNames[Count] := GermanName;
+  ColorSoft[Count] := Soft;
+  ColorStrong[Count] := Strong;
+end;
+
+#include TablesFile
+#include "color_page.iss"
 
 // Whether a keyboard layout of this user is in this language (its primary
 // language id). The preload list holds them as hex strings, "00000407".
@@ -331,6 +369,8 @@ function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := (WrittenPage <> nil) and (PageID = WrittenPage.ID) and
     (IsSystemUpdate() or HasLanguageSetting());
+  if (ColorPage <> nil) and (PageID = ColorPage.ID) then
+    Result := IsSystemUpdate() or HasColorSetting();
 end;
 
 function WrittenBits(): Integer;
@@ -353,6 +393,14 @@ begin
   end;
 end;
 
+// The page's first color would get the keyboard focus, and its frame looks
+// like a choice next to the chosen one: Next has it instead.
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (ColorPage <> nil) and (CurPageID = ColorPage.ID) then
+    WizardForm.ActiveControl := WizardForm.NextButton;
+end;
+
 // Also over a /DIR= on the command line: the folder is never chosen.
 procedure InitializeWizard();
 begin
@@ -365,6 +413,8 @@ begin
   AddingDisplayLanguage := False;
   AddTapCorrectLanguages();
   TickLikeThisPC();
+  AddTapCorrectColors();
+  CreateColorPage(WrittenPage.ID);
 end;
 
 // The tray app of the user running this, closed the way Windows closes it
@@ -420,6 +470,9 @@ begin
   if (CurStep = ssPostInstall) and not WizardSilent() and not IsSystemUpdate() and
      not HasLanguageSetting() then
     RegWriteDWordValue(HKCU, 'Software\PredictiveInput', 'Languages', WrittenBits());
+  if (CurStep = ssPostInstall) and not WizardSilent() and not IsSystemUpdate() and
+     not HasColorSetting() then
+    SaveChosenColor();
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

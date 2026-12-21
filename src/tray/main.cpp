@@ -12,6 +12,7 @@
 #include "tray_languages.h"
 #include "../common/product.h"
 #include "../common/highlight_colors.h"
+#include "../ui/bar_geometry.h"
 #include "../common/learned_words_file.h"
 #include "../common/diagnostics.h"
 #include "../common/process_security.h"
@@ -824,10 +825,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
         LocalFree(argv);
         return UpdateTask::Unregister() ? 0 : 1;
     }
-    // "--installer-languages <file>": the language table as Inno Setup code
-    // (AddLanguage calls), for the installer's "I write in" page, so the
-    // installer keeps no list of its own. Run by the installer build.
-    if (argv != nullptr && argc >= 3 && wcscmp(argv[1], L"--installer-languages") == 0)
+    // "--installer-tables <file>": as Inno Setup code, what the installer's
+    // pages show of the app: the language table (AddLanguage calls), the
+    // highlight colors (AddColor calls) and the bar's look for the preview,
+    // so the installer keeps no copies. Run by the installer build.
+    if (argv != nullptr && argc >= 3 && wcscmp(argv[1], L"--installer-tables") == 0)
     {
         FILE *out = nullptr;
         bool written = false;
@@ -839,7 +841,21 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
                 fwprintf(out, L"  AddLanguage(%d, $%02X, '%ls', '%ls', '%ls');\n", static_cast<int>(info.language),
                     static_cast<unsigned>(info.windowsLanguage), info.shortCode, info.englishName, info.germanName);
             }
-            fwprintf(out, L"end;\n");
+            fwprintf(out, L"end;\n\nprocedure AddTapCorrectColors();\nbegin\n");
+            for (const HighlightColors::Preset &preset : HighlightColors::kPresets)
+            {
+                fwprintf(out, L"  AddColor('%ls', '%ls', $%06X, $%06X);\n", preset.name, preset.germanName,
+                    static_cast<unsigned>(preset.soft), static_cast<unsigned>(preset.strong));
+            }
+            auto color = [](Bar::Color c) { return static_cast<unsigned>(RGB(c.r, c.g, c.b)); };
+            fwprintf(out, L"end;\n\nconst\n");
+            fwprintf(out, L"  AccentColorIndex = %d;\n  DefaultColorIndex = %d;\n  DefaultColorStrong = %ls;\n",
+                HighlightColors::kAccent, HighlightColors::kDefault, HighlightColors::kDefaultStrong ? L"True" : L"False");
+            fwprintf(out, L"  BarBackground = $%06X;\n  BarBorder = $%06X;\n  BarText = $%06X;\n  BarDivider = $%06X;\n",
+                color(Bar::kBackground), color(Bar::kBorder), color(Bar::kText), color(Bar::kDivider));
+            fwprintf(out, L"  BarPointSize = %d;\n  BarPaddingX = %d;\n  BarPaddingY = %d;\n  BarMinSegmentWidth = %d;\n"
+                          L"  BarMargin = %d;\n  BarCornerRadius = %d;\n",
+                Bar::kPointSize, Bar::kPaddingX, Bar::kPaddingY, Bar::kMinSegmentWidth, Bar::kMargin, Bar::kCornerRadius);
             written = fclose(out) == 0;
         }
         LocalFree(argv);

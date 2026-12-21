@@ -45,15 +45,15 @@ if (-not $SkipBuild) {
 $bin = Join-Path $repoRoot "build-release$suffix\bin"
 if (-not (Test-Path (Join-Path $bin "PredictiveInputTIP.dll"))) { throw "No Release build in build-release$suffix\bin - run without -SkipBuild." }
 
-# The "I write in" page lists the app's own language table (main.cpp,
-# --installer-languages), so the installer keeps no list of its own.
-$languagesFile = Join-Path $repoRoot "build-release$suffix\installer_languages.iss"
-Remove-Item $languagesFile -ErrorAction SilentlyContinue
-$tray = Start-Process -FilePath (Join-Path $bin "PredictiveInputTray.exe") -ArgumentList "--installer-languages", "`"$languagesFile`"" -Wait -PassThru
-if ($tray.ExitCode -ne 0 -or -not (Test-Path $languagesFile)) { throw "The tray app didn't write the language list for the installer." }
+# The "I write in" and "Color" pages show the app's own tables (main.cpp,
+# --installer-tables), so the installer keeps no copies of them.
+$tablesFile = Join-Path $repoRoot "build-release$suffix\installer_tables.iss"
+Remove-Item $tablesFile -ErrorAction SilentlyContinue
+$tray = Start-Process -FilePath (Join-Path $bin "PredictiveInputTray.exe") -ArgumentList "--installer-tables", "`"$tablesFile`"" -Wait -PassThru
+if ($tray.ExitCode -ne 0 -or -not (Test-Path $tablesFile)) { throw "The tray app didn't write the tables for the installer." }
 
 Write-Host "Building the installer ($Version$suffix)..." -ForegroundColor Cyan
-& $iscc /Q "/DAppVersion=$Version" "/DSourceDir=$bin" "/DSuffix=$suffix" "/DLanguagesFile=$languagesFile" (Join-Path $repoRoot "packaging\PredictiveInput.iss") | Out-Host
+& $iscc /Q "/DAppVersion=$Version" "/DSourceDir=$bin" "/DSuffix=$suffix" "/DTablesFile=$tablesFile" (Join-Path $repoRoot "packaging\PredictiveInput.iss") | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed (exit code $LASTEXITCODE)." }
 
 $setup = Join-Path $repoRoot "dist\TapCorrect-Setup-$Version$suffix.exe"
