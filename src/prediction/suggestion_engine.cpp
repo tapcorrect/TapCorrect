@@ -935,7 +935,7 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     if (lowerWord.size() > 2 && lowerWord.ends_with(L"'s"))
     {
         std::wstring stem = lowerWord.substr(0, lowerWord.size() - 2);
-        if (_rules->TakesSpokenS(stem) || (_rules->HasSpokenS() && IsName(stem)))
+        if (_rules->TakesSpokenS(stem, nullptr) || (_rules->HasSpokenS() && IsName(stem)))
             isAbbreviation = true;
     }
     // The spoken 's only where it fits the word: a
@@ -1020,7 +1020,7 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     if (!contraction && !isExtraAsTyped && !dictionary.Contains(lowerWord) && !sStem.empty() && !capitalMidSentence &&
         !(_otherLanguage != nullptr && _otherLanguage->FrequencyOf(lowerWord) >= _otherLanguageMinFrequency &&
           dictionary.FrequencyOf(sStem) < kCommonWordFrequencyThreshold && IsSwapOfFarCommonerWord(lowerWord)) &&
-        !(sStem.back() == L'e' && dictionary.Contains(lowerWord + L"t")) && _rules->TakesSpokenS(sStem))
+        !(sStem.back() == L'e' && dictionary.Contains(lowerWord + L"t")) && _rules->TakesSpokenS(sStem, _otherLanguage))
     {
         contraction = sStem + L"'s";
     }

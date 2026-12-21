@@ -772,6 +772,19 @@ de | 1 Autos | 1 Autos
 de | 1 alles | 1 alles
 de | 1 Haus | 1 Haus
 de | 1 Bots | 1 Bots
+# Small or at the start of a sentence it is a plural too, as is any English
+# word with its own s; a German word that is English as well keeps its 's.
+de | Bots | Bots
+de | die bots | die Bots
+de | Captains | Captains
+de | Officers | Officers
+de | 1 hats | 1 hat's
+de | 1 lags | 1 lag's
+de | 1 bins | 1 bin's
+de | 1 bring's | 1 bring's
+de | 1 tots | 1 tot's
+de | 1 warms | 1 warm's
+de | die mods | die Mods
 de | Wenns | Wenn's
 # An adjective's -es is no spoken 's ("grosse's" was offered).
 de | 1 grosses | 1 grosses

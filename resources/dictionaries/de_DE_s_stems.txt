@@ -34,6 +34,15 @@ nimm
 sag
 mach
 lass
+# Also English words, whose s-form would count as an English plural.
+hat
+bin
+lag
+stand
+gut
+los
+fern
+real
 # Never, with a leading "-": articles and determiners. "ders" is a typo
 # ("derselbe"), not "der's" - but "ich's", "wir's", "ihr's" are fine.
 -der

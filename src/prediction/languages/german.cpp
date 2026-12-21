@@ -55,7 +55,7 @@ namespace
         bool IsNounByEnding(const std::wstring &lowerWord) const override { return HasNounEnding(lowerWord); }
         bool CapitalizesNouns() const override { return true; }
         bool HasSpokenS() const override { return !_spokenSStems.empty(); }
-        bool TakesSpokenS(const std::wstring &lowerStem) const override;
+        bool TakesSpokenS(const std::wstring &lowerStem, const Dictionary *other) const override;
         bool IsNounMarker(const std::wstring &lowerWord) const override { return _nounMarkers.contains(lowerWord); }
         bool IsVerbAfterSubject(const std::wstring &lowerBefore, const std::wstring &lowerWord) const override;
         bool CouldBeVerbForm(const std::wstring &lowerWord) const override;
@@ -482,7 +482,7 @@ namespace
             !dictionary.IsValidCasing(tail) && IsCompoundHead(lowerWord.substr(0, lowerWord.size() - kShortTailLength));
     }
 
-    bool GermanRules::TakesSpokenS(const std::wstring &lowerStem) const
+    bool GermanRules::TakesSpokenS(const std::wstring &lowerStem, const Dictionary *other) const
     {
         // No list, no rule.
         if (_spokenSStems.empty() || lowerStem.size() < 2)
@@ -503,6 +503,19 @@ namespace
         const Dictionary &dictionary = _words;
         if (!dictionary.IsValidCasing(lowerStem) || dictionary.FrequencyOf(lowerStem) < kSpokenSMinFrequency)
             return false;
+        // An English word with its own s is a plural ("bots", "captains"),
+        // although the list has the stem small, as a verb form ("er bot") or
+        // left over from English text. Not when German has the verb in the
+        // present tense ("bring's", "find's", "sing's") or declines it as an
+        // adjective ("tot's", "warm's", "cool's").
+        if (other != nullptr && other->Contains(lowerStem) && other->Contains(lowerStem + L"s"))
+        {
+            std::wstring verb = lowerStem.back() == L'e' ? lowerStem.substr(0, lowerStem.size() - 1) : lowerStem;
+            bool isVerb = IsKnownSmall(verb + L"en") && (IsKnownSmall(verb + L"t") || IsKnownSmall(verb + L"et"));
+            bool isAdjective = IsKnownSmall(lowerStem + L"e") && IsKnownSmall(lowerStem + L"er") && IsKnownSmall(lowerStem + L"es");
+            if (!isVerb && !isAdjective)
+                return false;
+        }
         // "selbe" + s is "selbes", a form of its own with "selber" next to it:
         // a stem on -e that also takes -r is a declined word, not "selbe's".
         if (lowerStem.back() == L'e' && dictionary.IsValidCasing(lowerStem + L"r"))

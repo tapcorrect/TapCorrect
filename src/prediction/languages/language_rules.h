@@ -89,9 +89,12 @@ public:
     virtual bool HasSpokenS() const { return false; }
     // Whether a spoken 's can hang on this word: "wenn's", "macht's",
     // "trag's", "weil's" - not on a noun, not on a word before nouns.
-    virtual bool TakesSpokenS(const std::wstring &lowerStem) const
+    // `other`: the language this one borrows from, when the word was typed
+    // without the apostrophe and may be its plural ("bots"); else null.
+    virtual bool TakesSpokenS(const std::wstring &lowerStem, const Dictionary *other) const
     {
         (void)lowerStem;
+        (void)other;
         return false;
     }
     // A word that goes before nouns ("aus", "beim"): a word the list has
