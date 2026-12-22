@@ -47,8 +47,9 @@ namespace
     constexpr UINT kLearnedWordsChangedMessage = WM_APP + 3;
     // The installed version may have changed (Updater::WatchInstalledVersion).
     constexpr UINT kInstalledVersionMessage = WM_APP + 4;
-    // "Update now" knows what it found (Updater::UpdateNowState).
-    constexpr UINT kUpdateNowDoneMessage = WM_APP + 6;
+    // An update check is done, the regular one or "Update now"
+    // (Updater::LastChecked, UpdateNowState).
+    constexpr UINT kUpdateCheckedMessage = WM_APP + 6;
     constexpr UINT kIconId = 1;
     // A newer version was installed (the update task ran): a few quiet
     // seconds for the installer to finish, then the tray restarts on it.
@@ -656,7 +657,7 @@ namespace
                 SetTimer(hwnd, kTimerRestartAfterUpdate, kRestartAfterUpdateDelayMs, nullptr);
             return 0;
 
-        case kUpdateNowDoneMessage:
+        case kUpdateCheckedMessage:
             SettingsWindow::Refresh();
             return 0;
 
@@ -731,7 +732,7 @@ namespace
                 Updater::SetCheckingEnabled(!Updater::IsCheckingEnabled());
                 break;
             case kMenuIdUpdateNow:
-                Updater::UpdateNow(hwnd, kUpdateNowDoneMessage);
+                Updater::UpdateNow(hwnd, kUpdateCheckedMessage);
                 break;
             case kMenuIdForgetAll:
                 ForgetAllWords(hwnd);
@@ -1043,7 +1044,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     g_trayWindow = hwnd;
     RegisterHotkeys();
 
-    Updater::StartChecking();
+    Updater::StartChecking(hwnd, kUpdateCheckedMessage);
     Updater::WatchInstalledVersion(hwnd, kInstalledVersionMessage);
 
     MSG msg;

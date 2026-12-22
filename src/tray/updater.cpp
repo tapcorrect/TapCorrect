@@ -22,6 +22,8 @@ namespace
     constexpr char kCurrentVersion[] = PI_VERSION;
     constexpr wchar_t kSettingsKey[] = L"Software\\PredictiveInput";
     constexpr wchar_t kCheckValue[] = L"CheckForUpdates";
+    // When the update file was last read (a FILETIME, UTC).
+    constexpr wchar_t kLastCheckValue[] = L"LastUpdateCheck";
     constexpr DWORD kFirstCheckDelayMs = 60 * 1000;
     // Every few hours, not once a day: a tray that runs for days found a
     // release only the next day. The manifest is a few hundred bytes.
@@ -116,6 +118,20 @@ namespace
             !UpdateManifest::IsForChannel(*info, Diagnostics::IsAvailableInThisBuild()))
         {
             return std::nullopt;
+        }
+        return info;
+    }
+
+    // The tray's own checks: a manifest that was read is noted for the
+    // settings window.
+    std::optional<UpdateManifest::Info> CheckManifest()
+    {
+        auto info = FetchManifest();
+        if (info)
+        {
+            FILETIME now{};
+            GetSystemTimeAsFileTime(&now);
+            RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, kLastCheckValue, REG_QWORD, &now, sizeof(now));
         }
         return info;
     }
@@ -256,11 +272,11 @@ void Updater::SetCheckingEnabled(bool enabled)
     RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, kCheckValue, REG_DWORD, &value, sizeof(value));
 }
 
-void Updater::StartChecking()
+void Updater::StartChecking(HWND hwnd, UINT checkedMessage)
 {
     if (!IsAvailableInThisBuild())
         return;
-    std::thread([]
+    std::thread([hwnd, checkedMessage]
     {
         // A minute after start - or at once when the menu opens before that.
         WaitForSingleObject(g_checkNow, kFirstCheckDelayMs);
@@ -274,8 +290,10 @@ void Updater::StartChecking()
                 continue;
             // The task checks everything again itself; this only saves
             // starting it when there's nothing new.
-            if (auto info = FetchNewerVersion())
+            auto info = CheckManifest();
+            if (info && UpdateManifest::IsNewer(info->version, kCurrentVersion))
                 StartTaskFor(info->version, false);
+            PostMessageW(hwnd, checkedMessage, 0, 0);
         }
     }).detach();
 }
@@ -293,7 +311,7 @@ void Updater::UpdateNow(HWND hwnd, UINT doneMessage)
     g_nowState = NowState::Checking;
     std::thread([hwnd, doneMessage]
     {
-        auto info = FetchManifest();
+        auto info = CheckManifest();
         g_nowState = !info ? NowState::CheckFailed
             : !UpdateManifest::IsNewer(info->version, kCurrentVersion) ? NowState::UpToDate
             : StartTaskFor(info->version, true) ? NowState::Installing
@@ -305,6 +323,19 @@ void Updater::UpdateNow(HWND hwnd, UINT doneMessage)
 Updater::NowState Updater::UpdateNowState()
 {
     return g_nowState;
+}
+
+SYSTEMTIME Updater::LastChecked()
+{
+    FILETIME checked{};
+    DWORD size = sizeof(checked);
+    SYSTEMTIME utc{}, local{};
+    if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, kLastCheckValue, RRF_RT_REG_QWORD, nullptr, &checked, &size) != ERROR_SUCCESS ||
+        !FileTimeToSystemTime(&checked, &utc) || !SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local))
+    {
+        return SYSTEMTIME{};
+    }
+    return local;
 }
 
 int Updater::InstallAsSystem()

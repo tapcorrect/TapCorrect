@@ -8,7 +8,7 @@ target_link_libraries(prediction_tests PRIVATE PredictiveInputTyping PredictiveI
 if(WIN32)
     target_sources(prediction_tests PRIVATE windows_checks.cpp ../src/common/update_manifest.cpp
         ../src/common/diagnostics.cpp ../src/common/background_writer.cpp ../src/common/language_state.cpp ../src/common/shortcuts.cpp ../src/common/app_exclusions.cpp
-        ../src/common/logging.cpp ../src/tip/brake.cpp ../src/tray/installer_file.cpp
+        ../src/common/logging.cpp ../src/tip/brake.cpp ../src/tray/installer_file.cpp ../src/tray/last_check.cpp
         ../src/common/process_security.cpp)
     target_link_libraries(prediction_tests PRIVATE bcrypt shell32)
 endif()

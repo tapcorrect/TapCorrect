@@ -24,8 +24,9 @@ namespace Updater
     bool IsCheckingEnabled();
     void SetCheckingEnabled(bool enabled);
 
-    // The tray's checks, on a thread of their own.
-    void StartChecking();
+    // The tray's checks, on a thread of their own. Posts checkedMessage to
+    // hwnd after each one (LastChecked).
+    void StartChecking(HWND hwnd, UINT checkedMessage);
     // Checks now (the menu was opened), unless the last check is less than
     // a quarter of an hour old.
     void CheckSoon();
@@ -38,6 +39,10 @@ namespace Updater
     // button, never as a notification.
     enum class NowState { Idle, Checking, Installing, UpToDate, CheckFailed, CantInstall };
     NowState UpdateNowState();
+    // When a check last got an answer (local time), "Update now" included;
+    // kept across restarts. A failed one (offline) doesn't count. A year of
+    // 0: never.
+    SYSTEMTIME LastChecked();
 
     // The update task's work ("--install-update"): if the signed manifest
     // names a newer version of this build's channel, downloads it, checks

@@ -18,6 +18,7 @@
 #include "../src/common/update_manifest.h"
 #include "../src/tip/brake.h"
 #include "../src/tray/installer_file.h"
+#include "../src/tray/last_check.h"
 
 #include <windows.h>
 #include <sddl.h>
@@ -41,6 +42,29 @@ static void TestHighlightColors()
     Check(L"color: white has no strong version", Resolve(0, true).fill == RGB(255, 255, 255));
     Check(L"color: an unknown one is white", Resolve(kCount, true).fill == RGB(255, 255, 255));
     Check(L"color: the default is the accent", kDefault == kAccent && kDefaultStrong);
+}
+
+static void TestLastCheck()
+{
+    auto at = [](WORD year, WORD month, WORD day, WORD hour, WORD minute)
+    {
+        SYSTEMTIME time{};
+        time.wYear = year;
+        time.wMonth = month;
+        time.wDay = day;
+        time.wHour = hour;
+        time.wMinute = minute;
+        return time;
+    };
+    auto german = [&](const SYSTEMTIME &checked, const SYSTEMTIME &now) { return LastCheck::Text(checked, now, true, L"de-DE"); };
+    const std::wstring start = L"Zuletzt gepr\u00FCft: ";
+    SYSTEMTIME now = at(2027, 1, 1, 0, 5);
+    Check(L"last check: never", german({}, now) == start + L"noch nie");
+    Check(L"last check: today", german(at(2027, 1, 1, 0, 1), now) == start + L"heute, 00:01");
+    Check(L"last check: yesterday, minutes ago, over New Year", german(at(2026, 12, 31, 23, 58), now) == start + L"gestern, 23:58");
+    Check(L"last check: two days is a date", german(at(2026, 12, 30, 23, 58), now) == start + L"30.12.2026, 23:58");
+    Check(L"last check: a clock set back is a date", german(at(2027, 1, 2, 9, 0), now) == start + L"02.01.2027, 09:00");
+    Check(L"last check: English", LastCheck::Text(at(2027, 1, 1, 0, 1), now, false, L"en-GB") == L"Last checked: today, 00:01");
 }
 
 static void TestUpdateManifest()
@@ -429,6 +453,7 @@ void RunWindowsChecks()
     TestCharClasses();
     TestHighlightColors();
     TestUpdateManifest();
+    TestLastCheck();
     TestInstallerFile();
     TestProcessSecurity();
     TestShortcuts();

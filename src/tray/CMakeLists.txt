@@ -14,6 +14,8 @@ add_executable(PredictiveInputTray WIN32
     tray_icon.cpp
     updater.h
     updater.cpp
+    last_check.h
+    last_check.cpp
     update_task.h
     update_task.cpp
     installer_file.h

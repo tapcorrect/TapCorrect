@@ -677,6 +677,119 @@ public static class TrayMenuShot {
         $pages = @(Get-ChildItem $settingsShots -Filter *.png -ErrorAction SilentlyContinue)
         Report "settings: every page drawn" ($shotRun.ExitCode -eq 0 -and $pages.Count -ge 6) "exit $($shotRun.ExitCode), $($pages.Count) pages"
 
+        # The settings window itself, used like a person does: a second start
+        # of the tray opens it. Searching the learned words, Esc (empties the
+        # field first, then closes the window), and "Update now" with the
+        # line that says when it last checked.
+        Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class SettingsUi {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr h, int id);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, EnumProc f, IntPtr l);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr GetText(IntPtr h, uint msg, IntPtr w, StringBuilder s);
+    public static IntPtr Window() { return FindWindowW("TapCorrectSettings", null); }
+    static string TextOf(IntPtr h) { var s = new StringBuilder(512); GetText(h, 0x000D, (IntPtr)512, s); return s.ToString(); }
+    public static string Text(int id) { return TextOf(GetDlgItem(Window(), id)); }
+    public static int Rows(int id) { return (int)SendMessageW(GetDlgItem(Window(), id), 0x1004, IntPtr.Zero, IntPtr.Zero); }
+    // Every visible text on the page, one per line.
+    public static string Texts() {
+        var all = new StringBuilder();
+        EnumChildWindows(Window(), (h, l) => { if (IsWindowVisible(h)) all.Append(TextOf(h)).Append('\n'); return true; }, IntPtr.Zero);
+        return all.ToString();
+    }
+    // Goes through the navigation until the page with this control shows.
+    public static bool ShowPageWith(int id) {
+        IntPtr nav = GetDlgItem(Window(), 100);
+        int pages = (int)SendMessageW(nav, 0x018B, IntPtr.Zero, IntPtr.Zero);
+        for (int i = 0; i < pages; i++) {
+            SendMessageW(nav, 0x0186, (IntPtr)i, IntPtr.Zero);
+            SendMessageW(Window(), 0x0111, (IntPtr)(100 | (1 << 16)), nav);
+            if (IsWindowVisible(GetDlgItem(Window(), id))) return true;
+        }
+        return false;
+    }
+    public static void Click(int id) {
+        RECT r;
+        GetWindowRect(GetDlgItem(Window(), id), out r);
+        SetCursorPos((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+    }
+}
+"@
+        Add-Type -AssemblyName System.Windows.Forms
+        # Control IDs from settings_window.cpp (ControlId).
+        $idWords = 109; $idUpdateNow = 113; $idWordsSearch = 128
+        $learnedFile = Join-Path $env:LOCALAPPDATA "PredictiveInput\learned_words.txt"
+        [byte[]]$learnedBefore = @(if (Test-Path $learnedFile) { [IO.File]::ReadAllBytes($learnedFile) })
+        $testWords = foreach ($word in "zqkoeln", "zqkoffer", "zqtisch") { 1..5 | ForEach-Object { $word } }
+        [IO.File]::WriteAllText($learnedFile, (($testWords -join "`n") + "`n"))
+        Start-Sleep -Seconds 1
+        Start-Process -FilePath $tray
+        for ($i = 0; $i -lt 40 -and [SettingsUi]::Window() -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
+        Report "settings: a second start opens the window" ([SettingsUi]::Window() -ne [IntPtr]::Zero)
+        if ([SettingsUi]::Window() -ne [IntPtr]::Zero) {
+            $found = [SettingsUi]::ShowPageWith($idWordsSearch)
+            Start-Sleep -Milliseconds 500
+            $rows = [SettingsUi]::Rows($idWords)
+            Report "settings: the learned words are listed" ($found -and $rows -eq 3) "$rows rows"
+            [SettingsUi]::Click($idWordsSearch)
+            Start-Sleep -Milliseconds 500
+            foreach ($key in "z", "q", "k", "o") { [System.Windows.Forms.SendKeys]::SendWait($key); Start-Sleep -Milliseconds 120 }
+            Start-Sleep -Milliseconds 500
+            $rows = [SettingsUi]::Rows($idWords)
+            Report "settings: typing in the search filters the list" ([SettingsUi]::Text($idWordsSearch) -eq "zqko" -and $rows -eq 2) "'$([SettingsUi]::Text($idWordsSearch))', $rows rows"
+            [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+            Start-Sleep -Milliseconds 500
+            $rows = [SettingsUi]::Rows($idWords)
+            Report "settings: Esc empties the search first" ([SettingsUi]::Window() -ne [IntPtr]::Zero -and [SettingsUi]::Text($idWordsSearch) -eq "" -and $rows -eq 3) "'$([SettingsUi]::Text($idWordsSearch))', $rows rows"
+
+            # The check reaches the stand-in for tapcorrect.com with
+            # -UpdateFiles; otherwise this Windows is offline or has the
+            # real site, and the line may only move when it was read.
+            $lastCheck = { @([SettingsUi]::Texts() -split "`n" | Where-Object { $_ -match "^(Zuletzt gepr|Last checked)" }) -join "" }
+            $readBefore = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).LastUpdateCheck
+            [SettingsUi]::ShowPageWith($idUpdateNow) | Out-Null
+            Start-Sleep -Milliseconds 300
+            $lineBefore = & $lastCheck
+            [SettingsUi]::Click($idUpdateNow)
+            $answer = ""
+            for ($i = 0; $i -lt 120 -and -not $answer; $i++) {
+                Start-Sleep -Milliseconds 250
+                $answer = @([SettingsUi]::Texts() -split "`n" | Where-Object { $_ -match "^(Up to date|Ist aktuell|Couldn't|Suche hat nicht)" }) -join ""
+            }
+            $line = & $lastCheck
+            $readNow = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).LastUpdateCheck
+            $moved = "$readBefore" -ne "$readNow"
+            $detail = "'$lineBefore' -> '$line', '$answer', time written: $moved"
+            if ($UpdateFiles) {
+                Report "settings: Update now checks, and says when" ($answer -match "^(Up to date|Ist aktuell)" -and $moved -and $line -match "(heute|today), ") $detail
+            }
+            else {
+                $worked = $answer -match "^(Up to date|Ist aktuell)"
+                Report "settings: a check that failed isn't the last one" ($answer -and $worked -eq $moved -and ($worked -or $line -eq $lineBefore)) $detail
+            }
+
+            # The empty field: Esc closes the window.
+            [SettingsUi]::ShowPageWith($idWordsSearch) | Out-Null
+            [SettingsUi]::Click($idWordsSearch)
+            Start-Sleep -Milliseconds 300
+            [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+            Start-Sleep -Milliseconds 700
+            Report "settings: Esc with an empty search closes" ([SettingsUi]::Window() -eq [IntPtr]::Zero)
+        }
+        [IO.File]::WriteAllBytes($learnedFile, $learnedBefore)
+
         # The same installer again with the shortcuts task checked: it turns
         # them on (the setting the tray starts from).
         $process = Start-Process -FilePath $Setup -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",

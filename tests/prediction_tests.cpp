@@ -20,6 +20,7 @@
 #include "../src/prediction/char_classes.h"
 #include "../src/prediction/file_path.h"
 #include "../src/prediction/language_detector.h"
+#include "../src/prediction/list_search.h"
 #include "../src/prediction/suggestion_engine.h"
 #include "../src/prediction/utf8.h"
 #include "../src/prediction/word_counts.h"
@@ -1108,6 +1109,24 @@ namespace
 }
 
 // A damaged counts file is refused, not loaded at whatever size it claims.
+static void TestListSearch()
+{
+    using ListSearch::Matches;
+    Check(L"search: empty finds everything", Matches(L"", L"mfg") && Matches(L"  ", L"mfg"));
+    Check(L"search: the start of a word", Matches(L"tail", L"Tailscale"));
+    Check(L"search: inside a word", Matches(L"SCALE", L"Tailscale"));
+    Check(L"search: not another word", !Matches(L"tale", L"Tailscale"));
+    Check(L"search: longer than the word", !Matches(L"mfgs", L"mfg"));
+    Check(L"search: spaces around it don't count", Matches(L" mfg ", L"mfg"));
+    Check(L"search: a space inside does", Matches(L"freundlichen gr", L"Mit freundlichen Gr\u00FC\u00DFen"));
+    Check(L"search: an umlaut without its dots", Matches(L"ubel", L"\u00DCbelst"));
+    Check(L"search: an umlaut as ue", Matches(L"uebel", L"\u00DCbelst"));
+    Check(L"search: an umlaut as itself", Matches(L"\u00FCbel", L"\u00DCbelst"));
+    Check(L"search: ue in the word", Matches(L"neue", L"Neuestes"));
+    Check(L"search: sharp s as ss", Matches(L"gruss", L"Gru\u00DF") && Matches(L"gru\u00DF", L"Gruss"));
+    Check(L"search: an accent left out", Matches(L"tambien", L"Tambi\u00E9n") && Matches(L"nino", L"ni\u00F1o"));
+}
+
 static void TestDamagedWordCounts()
 {
     std::wstring path = TempFolder() + L"pi-counts-test-" + std::to_wstring(ProcessId()) + L".bin";
@@ -1237,6 +1256,7 @@ static int Run(int argc, wchar_t **argv)
     RunWindowsChecks();
 #endif
     TestDamagedWordCounts();
+    TestListSearch();
     RunWordListChecks(english, german);
     RunLearningChecks(english, german);
     RunShortcutChecks(english, german, dictionaryDir);

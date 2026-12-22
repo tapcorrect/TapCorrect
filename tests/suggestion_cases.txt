@@ -1046,3 +1046,16 @@ es | 1 etc | 1 etc
 es/es | 1 dí | 1 dí
 es/es | 1 ton | 1 ton
 es/es | 1 pa | 1 pa
+
+# Verb forms film subtitles hardly have: words now, so a slip in one is
+# corrected (tools/dictionaries/verbs_de.txt).
+de/qwertz | Das hat es 1 verschnelelrt | Das hat es 1 verschnellert
+de/qwertz | Das hat es 1 verschnellert | Das hat es 1 verschnellert
+de/qwertz | Er 1 sicehrte | Er 1 sicherte
+de/qwertz | Der Text 1 gliedret | Der Text 1 gliedert
+de/qwertz | Wir 1 definieretn | Wir 1 definierten
+de/qwertz | Das ist 1 durchnummereirt | Das ist 1 durchnummeriert
+de/qwertz | Er 1 tankte | Er 1 tankte
+de/qwertz | Das Feld ist 1 bebaut | Das Feld ist 1 bebaut
+# ... but none that sits one slip from a far more common word.
+de/qwertz | Es ist 1 hetzt | Es ist 1 jetzt
