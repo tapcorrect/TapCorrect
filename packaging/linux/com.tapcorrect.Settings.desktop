@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=TapCorrect
+Name[de]=TapCorrect
+GenericName=Autocorrect settings
+GenericName[de]=Autokorrektur-Einstellungen
+Comment=Languages, shortcuts and learned words of TapCorrect
+Comment[de]=Sprachen, Kürzel und gelernte Wörter von TapCorrect
+Exec=/usr/lib/tapcorrect/tapcorrect-settings
+Icon=preferences-desktop-keyboard
+Terminal=false
+Categories=Settings;DesktopSettings;GTK;
+Keywords=autocorrect;spelling;typing;input;Autokorrektur;Rechtschreibung;
+StartupNotify=true

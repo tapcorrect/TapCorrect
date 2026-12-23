@@ -3,7 +3,8 @@
 **You know it from your phone. Now on your PC.**
 
 A typo, Space, fixed. Nothing to get used to: no add-in, no extra window,
-right in the text field of every Windows app. You just type more relaxed.
+right in the text field of every Windows app, and on Ubuntu too. You just
+type more relaxed.
 
 TapCorrect fixes typos as you type, the way a phone keyboard does: type
 `teh` and press Space, and it becomes `the`; press Backspace right after,
@@ -30,20 +31,21 @@ English, German and Spanish, in browsers, Word, Notepad, chat apps and web edito
 - **Stays out of the way:** never in password, URL, e-mail or number
   fields; an app can be excluded with one click in the tray menu; Ctrl+Shift+Q turns it
   off, Ctrl+Shift+W switches the language.
-- **Native and fast:** a Windows text service (TSF) written in C++, under a
-  millisecond per word. No account, no cloud.
+- **Native and fast:** written in C++, a text service (TSF) on Windows and an
+  IBus input method on Linux, under a millisecond per word. No account, no cloud.
 
 ## Privacy
 
 Nothing you type leaves your PC. There is no telemetry and no account. The
-only network requests are the tray's update check, which reads one small
+only network requests are the Windows tray's update check, which reads one small
 signed text file with the newest version number, and for a newer version the
 download of the signed installer. Updates install in the background, without
-a prompt or notification. Learned words are stored
+a prompt or notification. On Linux TapCorrect makes no network requests at
+all. Learned words are stored
 in `%LOCALAPPDATA%\PredictiveInput\learned_words.txt`, a plain text file you
-can read and delete.
+can read and delete (on Linux `~/.local/share/tapcorrect/learned_words.txt`).
 
-## Install
+## Install on Windows
 
 Download the installer from [tapcorrect.com/download](https://tapcorrect.com/download)
 (it comes from the
@@ -58,6 +60,25 @@ on/off, the language and a one-click switch for the app you were just in;
 language detection, the highlight colour, excluded apps, learned words and
 updates. Menu and window are in German on a German Windows, otherwise in
 English.
+
+## Install on Linux (Ubuntu)
+
+Tested on Ubuntu 24.04 with its standard desktop (GNOME, Wayland and X11), 64-bit PC.
+Other desktops and distributions may work, but aren't tested yet.
+
+1. Download the `.deb` from [tapcorrect.com/download](https://tapcorrect.com/download#linux).
+2. Install it from the folder it is in:
+
+   ```bash
+   sudo apt install ./tapcorrect_*_amd64.deb
+   ```
+
+3. Log out and in once. TapCorrect is then on, next to your keyboard layout.
+
+On, off, language and settings are in the input menu at the top right
+("TC"). The keys are the same as on Windows: Space, Backspace, Esc and Ctrl
+tapped. There are no automatic updates on Linux yet: install a newer `.deb`
+the same way, then log out and in. To remove it: `sudo apt remove tapcorrect`.
 
 ## Licence
 
@@ -93,6 +114,18 @@ from the build folder (`scripts\register.ps1`) lets any program that can
 write there run code in those apps. Do that only on a test machine or in
 Windows Sandbox (`scripts\e2e_sandbox.ps1` does).
 
+On Linux (Ubuntu 24.04):
+
+```bash
+sudo apt install build-essential cmake ninja-build pkg-config dpkg-dev \
+  libibus-1.0-dev libxkbcommon-dev libgtk-4-dev libadwaita-1-dev \
+  libx11-dev libxext-dev libxrandr-dev libcairo2-dev libpango1.0-dev
+cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-linux
+build-linux/bin/prediction_tests
+bash packaging/linux/build_deb.sh build-linux dist
+```
+
 Tests:
 
 - `build.ps1` runs `prediction_tests.exe`, the unit tests of the suggestion
@@ -102,6 +135,9 @@ Tests:
   keystrokes into Edge with a textarea and the common web editors
   (ProseMirror, Slate, Lexical, Quill), so your own keyboard and mouse stay
   free.
+- `tests/linux_e2e/run.sh` types into a GTK field through IBus on a virtual
+  screen; `installed.sh` checks the package in a headless GNOME Shell. The
+  head of each script says what it needs.
 - `scripts\measure_rules.ps1` measures how many typos of each kind get fixed
   and how many correct words get changed by mistake.
 
@@ -132,7 +168,7 @@ Please keep to the [code of conduct](CODE_OF_CONDUCT.md).
 
 **Kennst du vom Handy. Jetzt am PC.** Vertippt, Leertaste, passt. Kein
 Umgewöhnen, kein Add-in, kein extra Fenster: Du schreibst einfach
-entspannter, in jeder Windows-App.
+entspannter, in jeder Windows-App und auch unter Ubuntu.
 
 TapCorrect korrigiert Tippfehler in jeder Windows-App so, wie es eine
 Handy-Tastatur tut: `haus` und Leertaste wird `Haus`, `nciht` wird `nicht`,
@@ -143,6 +179,11 @@ Nomen und automatischer Spracherkennung. Auf Wunsch schreibt es auch Kürzel aus
 `Mit freundlichen Grüßen`, eigene Kürzel trägst du in den Einstellungen ein.
 
 ![TapCorrect korrigiert beim Tippen](docs/demo-de.gif)
+
+**Linux:** getestet mit Ubuntu 24.04 (64 Bit, normaler Desktop). Paket von
+[tapcorrect.com/download](https://tapcorrect.com/download#linux) laden, mit
+`sudo apt install ./tapcorrect_*_amd64.deb` installieren, einmal ab- und
+wieder anmelden. Updates kommen dort noch nicht von selbst.
 
 Nichts, was du tippst, verlässt deinen PC. Kein Konto, keine Telemetrie.
 

@@ -76,6 +76,14 @@ public:
     void OnCaretMoved();
     // Another field or app has the focus now (or none).
     void OnFocusChanged();
+    // Whether this key would act on the text before the caret (a
+    // correction, giving one back, the right word), so that a front end
+    // whose field reports late waits for the report first (PendingText).
+    // Letters only refresh the bar and never wait.
+    bool DecidesOnText(const KeyEvent &key) const;
+    // The field's report caught up after keys were handled on an older
+    // one: the bar follows the text as reported now.
+    void OnTextCaughtUp();
 
 private:
     // The bar for the text before the caret as it will be once the app has

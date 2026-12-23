@@ -1,0 +1,59 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+
+#include "highlight_palette.h"
+#include "languages.h"
+
+// The settings on Linux: one small text file, read again whenever it
+// changes (the settings menu writes it). An input method engine is one
+// process for every app, so no shared memory is needed as on Windows.
+//
+//   ~/.config/tapcorrect/settings.conf     enabled=1, language=de, ...
+//   ~/.local/share/tapcorrect/learned_words.txt, shortcuts.txt
+//
+// (XDG_CONFIG_HOME and XDG_DATA_HOME are followed.)
+struct LinuxSettings
+{
+    bool enabled = true;
+    Languages::Language language = Languages::Language::English;
+    // Languages::Bit of each language written; language always counts.
+    unsigned languages = 0;
+    bool autoDetect = true;
+    bool shortcuts = false;
+    bool bar = true;
+    // The color of the word Space takes (HighlightPalette::kPresets), and
+    // whether in its strong version.
+    int color = HighlightPalette::kDefault;
+    bool strongColor = HighlightPalette::kDefaultStrong;
+
+    // The defaults for this user: the language of the session (LANG),
+    // English and German written, as on Windows.
+    static LinuxSettings Defaults();
+    // From the file, or the defaults for what it doesn't say.
+    static LinuxSettings Load(const std::filesystem::path &file);
+    bool Save(const std::filesystem::path &file) const;
+};
+
+namespace LinuxPaths
+{
+    std::filesystem::path ConfigFolder();
+    std::filesystem::path DataFolder();
+    inline std::filesystem::path SettingsFile() { return ConfigFolder() / "settings.conf"; }
+    inline std::filesystem::path LearnedWordsFile() { return DataFolder() / "learned_words.txt"; }
+    inline std::filesystem::path ShortcutsFile() { return DataFolder() / "shortcuts.txt"; }
+    // The word lists: next to the program (a build), else where the
+    // package puts them.
+    std::filesystem::path DictionaryFolder();
+}
+
+// A file's whole content; empty if there's none.
+std::string ReadWholeFile(const std::filesystem::path &file);
+// Replaces the file's content in one step (written beside it, then moved
+// over it), creating its folder if needed.
+bool WriteWholeFile(const std::filesystem::path &file, const std::string &text);
+// Appends text, creating the file and its folder if needed.
+bool AppendToFile(const std::filesystem::path &file, const std::string &text);
+// When the file last changed, as a number that changes with it (0: none).
+long long FileStamp(const std::filesystem::path &file);

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=TapCorrect setup
+Comment=Adds TapCorrect as an input source, once per user
+Exec=/usr/lib/tapcorrect/ibus-engine-tapcorrect --setup
+NoDisplay=true
+Terminal=false
+X-GNOME-Autostart-enabled=true

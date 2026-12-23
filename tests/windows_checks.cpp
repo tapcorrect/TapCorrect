@@ -17,7 +17,7 @@
 #include "../src/common/update_key.h"
 #include "../src/common/update_manifest.h"
 #include "../src/tip/brake.h"
-#include "../src/tip/typed_keys.h"
+#include "../src/typing/typed_keys.h"
 #include "../src/tray/installer_file.h"
 #include "../src/tray/last_check.h"
 
@@ -36,9 +36,9 @@
 static void TestHighlightColors()
 {
     using namespace HighlightColors;
-    Check(L"color: white text on Windows' blue", TextOn(RGB(0, 120, 212)) == RGB(255, 255, 255));
-    Check(L"color: white text on a dark accent", TextOn(RGB(76, 74, 72)) == RGB(255, 255, 255));
-    Check(L"color: dark text on a yellow accent", TextOn(RGB(255, 185, 0)) == kDarkText);
+    // The palette itself: bar_checks.cpp.
+    Check(L"color: channels in Windows order", Resolve(4, true).fill == RGB(217, 98, 11));
+    Check(L"color: the accent is Windows'", std::wstring(kPresets[kAccent].name) == L"Windows accent color");
     Check(L"color: the presets keep white text", Resolve(3, true).text == RGB(255, 255, 255));
     Check(L"color: white has no strong version", Resolve(0, true).fill == RGB(255, 255, 255));
     Check(L"color: an unknown one is white", Resolve(kCount, true).fill == RGB(255, 255, 255));

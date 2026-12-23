@@ -1,0 +1,65 @@
+/* The same bar as on Windows (src/ui/candidate_window.cpp): light gray,
+   rounded, a thin border and dividers, no shadow, light blue under the
+   mouse. The middle while Space takes it: white here, the user's color
+   from the engine on top of it (extension.js). Light in a dark theme too.
+   The shell draws the popup's background on its content box; the box
+   pointer around it draws nothing here. */
+.tapcorrect-bar.candidate-popup-boxpointer {
+  -arrow-background-color: transparent;
+  -arrow-border-width: 0;
+  -arrow-border-radius: 0;
+  -arrow-base: 0;
+  -arrow-rise: 0;
+  -boxpointer-gap: 10px;
+}
+
+.tapcorrect-bar .candidate-popup-content {
+  padding: 0;
+  spacing: 0;
+  background-color: rgb(224, 224, 227);
+  border: 1px solid rgb(210, 210, 214);
+  border-radius: 10px;
+  box-shadow: none;
+  color: rgb(28, 28, 30);
+}
+
+/* The dividers: the segments 1px apart on their color. */
+.tapcorrect-bar .tapcorrect-segments {
+  spacing: 1px;
+  background-color: rgb(205, 205, 209);
+  border-radius: 9px;
+}
+
+.tapcorrect-bar .candidate-box {
+  padding: 10px 14px;
+  min-width: 24px;
+  border-radius: 0;
+  background-color: rgb(224, 224, 227);
+  color: rgb(28, 28, 30);
+  font-size: 11pt;
+  font-weight: normal;
+}
+
+.tapcorrect-bar .candidate-box .candidate-label {
+  text-align: center;
+}
+
+.tapcorrect-bar .candidate-box:hover {
+  background-color: rgb(222, 233, 255);
+  color: rgb(28, 28, 30);
+}
+
+.tapcorrect-bar .candidate-box:selected,
+.tapcorrect-bar .candidate-box:selected:hover {
+  background-color: rgb(255, 255, 255);
+  color: rgb(28, 28, 30);
+}
+
+/* Inside the 1px border the corners are 9px round. */
+.tapcorrect-bar .candidate-box.tapcorrect-first {
+  border-radius: 9px 0 0 9px;
+}
+
+.tapcorrect-bar .candidate-box.tapcorrect-last {
+  border-radius: 0 9px 9px 0;
+}

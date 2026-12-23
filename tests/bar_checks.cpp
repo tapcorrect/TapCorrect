@@ -3,10 +3,31 @@
 #include "bar_checks.h"
 
 #include "bar_geometry.h"
+#include "highlight_palette.h"
 #include "test_support.h"
+
+static void CheckHighlightPalette()
+{
+    using namespace HighlightPalette;
+    auto same = [](Bar::Color a, Bar::Color b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
+    const Bar::Color orange{ 233, 84, 32 };
+    Colors strong = Resolve(kAccent, true, orange);
+    Check(L"highlight: the accent, with white text", same(strong.fill, orange) && same(strong.text, kWhite));
+    Colors soft = Resolve(kAccent, false, orange);
+    Check(L"highlight: the soft accent is tinted, with dark text", same(soft.fill, { 249, 212, 199 }) && same(soft.text, Bar::kText));
+    Check(L"highlight: dark text on a yellow accent", same(Resolve(kAccent, true, Bar::Color{ 255, 185, 0 }).text, Bar::kText));
+    Check(L"highlight: white text on Windows' blue", same(TextOn({ 0, 120, 212 }), kWhite));
+    Check(L"highlight: white text on a dark accent", same(TextOn({ 76, 74, 72 }), kWhite));
+    Check(L"highlight: without an accent its own blue", same(Resolve(kAccent, true, std::nullopt).fill, kPresets[kAccent].strong));
+    Check(L"highlight: a preset ignores the accent", same(Resolve(1, true, orange).fill, kPresets[1].strong));
+    Check(L"highlight: white has no strong version", same(Resolve(0, true, orange).fill, kWhite) && same(Resolve(0, true, orange).text, Bar::kText));
+    Check(L"highlight: an unknown one is white", same(Resolve(kCount, true, orange).fill, kWhite) && same(Resolve(-1, true, orange).fill, kWhite));
+}
 
 void RunBarChecks()
 {
+    CheckHighlightPalette();
+
     // Scaling rounds as Windows' MulDiv: 14 at 144 DPI is 21, 10 at 120 is
     // 12.5 -> 13, the font 11pt at 96 DPI is 15 pixels.
     Check(L"bar: scale at 96 DPI unchanged", Bar::Scale(52, 96) == 52);

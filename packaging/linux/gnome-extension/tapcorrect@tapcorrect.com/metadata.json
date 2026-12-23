@@ -1,0 +1,7 @@
+{
+  "uuid": "tapcorrect@tapcorrect.com",
+  "name": "TapCorrect bar",
+  "description": "Shows TapCorrect's suggestions as one bar centered above the cursor, as on Windows. Needs the TapCorrect input method.",
+  "shell-version": ["45", "46", "47", "48", "49"],
+  "url": "https://tapcorrect.com"
+}

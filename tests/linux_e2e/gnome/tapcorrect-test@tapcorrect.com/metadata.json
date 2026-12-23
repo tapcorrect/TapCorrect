@@ -1,0 +1,6 @@
+{
+  "uuid": "tapcorrect-test@tapcorrect.com",
+  "name": "TapCorrect test helper",
+  "description": "Only for the GNOME typing tests: keys from a virtual keyboard, where the bar and the cursor are, a picture of an area. Never shipped.",
+  "shell-version": ["45", "46", "47", "48", "49"]
+}

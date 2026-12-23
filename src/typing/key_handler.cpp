@@ -315,6 +315,28 @@ void KeyHandler::OnCaretMoved()
     _session.SelectionOnly(std::wstring());
 }
 
+bool KeyHandler::DecidesOnText(const KeyEvent &key) const
+{
+    switch (key.kind)
+    {
+    case KeyEvent::Kind::Space:
+    case KeyEvent::Kind::TakeRight:
+        return true;
+    case KeyEvent::Kind::Backspace:
+        return _session.LastCorrection().active;
+    case KeyEvent::Kind::Text:
+        return CorrectingMark(key) != 0;
+    default:
+        return false;
+    }
+}
+
+void KeyHandler::OnTextCaughtUp()
+{
+    if (_field.Active())
+        Refresh(0, {});
+}
+
 void KeyHandler::OnFocusChanged()
 {
     HideBar();

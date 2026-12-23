@@ -9,6 +9,7 @@
 
 #include "../src/prediction/utf8.h"
 #include "../src/typing/key_handler.h"
+#include "../src/typing/pending_text.h"
 #include "../src/typing/typing_session.h"
 
 #include <fstream>
@@ -369,6 +370,138 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
     t.Start(L"Das ist ein ");
     t.Type(L"haus ");
     CheckText(L"German \"haus\" + Space", t, L"Das ist ein Haus ");
+
+    // A field that reports late (GTK on Wayland): whether a report is still
+    // due for the keys passed on, and which keys wait for it.
+    {
+        PendingText pending;
+        pending.Passed(0, L"h");
+        Check(L"pending: nothing awaited before the first report", !pending.Due());
+        pending.Reported(L"1 te");
+        pending.Passed(0, L"h");
+        Check(L"pending: a letter passed on is awaited", pending.Due());
+        pending.Reported(L"1 te");
+        Check(L"pending: the same report again is still old", pending.Due());
+        pending.Reported(L"1 teh");
+        Check(L"pending: the report with the letter is up to date", !pending.Due());
+        pending.Passed(0, L"x");
+        pending.Passed(0, L"y");
+        pending.Reported(L"1 tehx");
+        Check(L"pending: a report with the first of two letters still awaits the second", pending.Due());
+        pending.Reported(L"1 tehxy");
+        Check(L"pending: then the second", !pending.Due());
+        pending.Passed(3, L"the ");
+        Check(L"pending: an edit sent is awaited", pending.Due());
+        pending.Reported(L"1 tehxy");
+        pending.Reported(L"1 te");
+        Check(L"pending: a report that matches nothing is taken as it is", !pending.Due());
+        pending.Passed(0, L"a");
+        pending.PassedBackspace();
+        pending.Reported(L"1 te");
+        Check(L"pending: a letter and its Backspace both done", !pending.Due());
+        const std::wstring pair = { L'a', static_cast<wchar_t>(0xD83D), static_cast<wchar_t>(0xDE00) };
+        pending.Reported(pair);
+        pending.PassedBackspace();
+        pending.Reported(L"a");
+        Check(L"pending: Backspace takes a surrogate pair as one character", !pending.Due());
+        pending.Reported(L"1 teh");
+        pending.Passed(3, {});
+        pending.Passed(0, L"the ");
+        pending.Reported(L"1 ");
+        Check(L"pending: a report between a replacement's deletion and its text still awaits the text", pending.Due());
+        pending.Reported(L"1 the ");
+        Check(L"pending: then the replacement is done", !pending.Due());
+        pending.Passed(0, L"b");
+        pending.Clear();
+        Check(L"pending: nothing awaited after Clear", !pending.Due());
+        // Whether a report is explained by what was passed on: a reset that
+        // comes with it moved nothing.
+        Check(L"pending: after Clear nothing is tracked", !pending.Tracking());
+        Check(L"pending: a first report starts over", !pending.Reported(L"1 te"));
+        pending.Passed(0, L"h");
+        Check(L"pending: a report with the letter passed on is explained", pending.Reported(L"1 teh"));
+        Check(L"pending: the same report again is explained", pending.Reported(L"1 teh"));
+        pending.Passed(3, {});
+        pending.Passed(0, L"the ");
+        Check(L"pending: a report with our replacement is explained", pending.Reported(L"1 the "));
+        Check(L"pending: text the keys don't explain (a click elsewhere) starts over", !pending.Reported(L"Hallo"));
+        // Inserting or overwriting: told by the text after the caret on the
+        // line once characters went in, and by the Insert key.
+        PendingText field;
+        Check(L"overwrite: a field inserts until something says otherwise", !field.MayOverwrite());
+        field.InsertKey();
+        Check(L"overwrite: after Insert it may overwrite", field.MayOverwrite());
+        field.Reported(L"1 ", std::wstring(L"abcdef"));
+        field.Passed(0, L"t");
+        field.Reported(L"1 t", std::wstring(L"abcdef"));
+        Check(L"overwrite: a letter that left the rest of the line alone was inserted", !field.MayOverwrite());
+        field.InsertKey();
+        field.Passed(0, L"e");
+        field.Reported(L"1 te", std::wstring(L"bcdef"));
+        Check(L"overwrite: a letter that took the next character was written over it", field.MayOverwrite());
+        field.Passed(0, L"h");
+        field.Reported(L"1 teh", std::wstring(L"bcdef"));
+        Check(L"overwrite: then inserting again", !field.MayOverwrite());
+        field.Passed(0, L"x");
+        field.Reported(L"1 tehx", std::wstring(L"cdef"));
+        Check(L"overwrite: switched by a menu, seen without the Insert key", field.MayOverwrite());
+        field.NewField();
+        Check(L"overwrite: another field after one that overwrote isn't known", field.MayOverwrite());
+        field.Reported(L"x", std::wstring());
+        field.Passed(0, L"y");
+        field.Reported(L"xy", std::wstring());
+        Check(L"overwrite: at the end of a line nothing tells", field.MayOverwrite());
+        field.Reported(L"xy", std::wstring(L" z"));
+        field.Passed(0, L"!");
+        field.Reported(L"xy!", std::wstring(L" z"));
+        Check(L"overwrite: text after the caret left alone tells it inserts", !field.MayOverwrite());
+        field.NewField();
+        Check(L"overwrite: another field after an inserting one inserts", !field.MayOverwrite());
+        // GTK's two reports for each character typed over, the second key
+        // passed on before the first one's reports.
+        field.InsertKey();
+        field.Reported(L"1 ", std::wstring(L"abcdef"));
+        field.Passed(0, L"t");
+        field.Passed(0, L"e");
+        field.Reported(L"1 ", std::wstring(L"bcdef"));
+        field.Reported(L"1 t", std::wstring(L"bcdef"));
+        Check(L"overwrite: the old character gone first, then the new one there", field.MayOverwrite());
+        field.Reported(L"1 t", std::wstring(L"cdef"));
+        field.Reported(L"1 te", std::wstring(L"cdef"));
+        Check(L"overwrite: still so once both letters are in", field.MayOverwrite());
+        field.Passed(0, L"h");
+        field.Reported(L"1 te", std::wstring(L"def"));
+        field.Reported(L"1 teh", std::wstring(L"def"));
+        Check(L"overwrite: and after the next one", field.MayOverwrite());
+        field.Passed(0, L"x");
+        field.Reported(L"1 tehx", std::wstring(L"def"));
+        Check(L"overwrite: until a letter leaves the rest alone", !field.MayOverwrite());
+    }
+    {
+        KeyEvent space;
+        space.kind = KeyEvent::Kind::Space;
+        KeyEvent letter;
+        letter.kind = KeyEvent::Kind::Text;
+        letter.ch = L'e';
+        KeyEvent comma = letter;
+        comma.ch = L',';
+        KeyEvent backspace;
+        backspace.kind = KeyEvent::Kind::Backspace;
+        KeyEvent take;
+        take.kind = KeyEvent::Kind::TakeRight;
+        t.Language(Languages::Language::English);
+        t.Start(L"1 ");
+        t.Type(L"w");
+        Check(L"decides: Space, a correcting mark and the right-word key wait for the text",
+            t.keys.DecidesOnText(space) && t.keys.DecidesOnText(comma) && t.keys.DecidesOnText(take));
+        Check(L"decides: a letter and a plain Backspace don't",
+            !t.keys.DecidesOnText(letter) && !t.keys.DecidesOnText(backspace));
+        t.Type(L"\b");
+        t.Type(L"teh ");
+        Check(L"decides: Backspace right after a correction does", t.keys.DecidesOnText(backspace));
+        t.Type(L"\b");
+        CheckText(L"Backspace right after a correction, asked first", t, L"1 teh");
+    }
 
     RunCasesThroughKeys(t, casesPath);
 }

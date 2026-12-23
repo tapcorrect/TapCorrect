@@ -7,6 +7,9 @@
 | `src/tip/` | `PredictiveInputTIP.dll`, the text service: a COM in-process server that Windows loads into every GUI app. It reads the text before the caret, shows the bar, and replaces the word. |
 | `src/ui/` | The bar (`CandidateWindow`): three segments, GDI, per-monitor DPI aware. |
 | `src/prediction/` | The suggestion engine, a static library with no Windows UI or COM in it: word lists, autocorrect, completions, casing, contractions, language detection, learned words, text shortcuts. The unit tests and tools link it directly. |
+| `src/typing/` | What a key does, on every system: `TypingSession` (state and decisions), `TypingHost` (what it needs from the system), `KeyHandler` (the key flow for input methods). |
+| `src/linux/` | The Linux front end: `ibus-engine-tapcorrect` (an IBus input method) and `tapcorrect-settings` (GTK 4). |
+| `packaging/linux/` | The Debian package and the GNOME Shell extension that draws the bar. |
 | `src/tray/` | `PredictiveInputTray.exe`: the notification-area app with the settings, global shortcuts, learned words, updates. |
 | `src/common/` | Code both sides share: the shared-memory state, excluded apps, the learned-words, shortcuts and diagnostics files. |
 | `src/test_app/` | Small diagnostic tools (`tsf_diag`, `dbgmon`, `predictor_bench`, `symresolve`). |
@@ -79,6 +82,28 @@ Safety checks on that path:
   restarts: no bar, no key taken.
 - **Fields it stays out of.** Passwords, PINs, URLs, e-mail and number
   fields (by their TSF input scope), excluded apps, and digits in a word.
+
+## On Linux
+
+The engine and the typing logic are the same code; only the front end
+differs. It is an IBus input method, one process for all apps, and sits next
+to the keyboard layout as an input source. The package adds it at the first
+login (`src/linux/desktop_setup.cpp`).
+
+- **The bar.** On GNOME a Shell extension draws it, centered above the
+  cursor, because on Wayland only the Shell knows where the cursor is. On
+  other X11 desktops the engine draws its own window (`x11_bar.cpp`) with
+  the sizes of the Windows bar (`src/ui/bar_geometry`).
+- **Text that arrives late.** Apps report the text around the cursor after
+  the key, on Wayland sometimes a key late. `PendingText` knows which keys
+  are still missing from the last report. A key that decides something
+  (Space, a mark, Backspace after a correction) waits for the report, 150 ms
+  at most. If the text still doesn't end in the letters typed, the word is
+  left alone.
+- **Overwrite mode.** There the inserted correction would take characters
+  after the cursor along, so inside a line nothing is corrected.
+- **Settings** are a text file under `~/.config/tapcorrect/`, learned words
+  one under `~/.local/share/tapcorrect/`.
 
 ## The suggestion engine
 
