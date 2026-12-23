@@ -16,6 +16,10 @@ engine=$build/bin/ibus-engine-tapcorrect
 [ -x "$engine" ] || { echo "no engine at $engine"; exit 1; }
 
 # Never the real screen or session.
+# No test moves a mouse pointer.
+if grep -nE 'mousemove|POINTER_DEVICE|xdotool.*click' "$(dirname "$0")"/*.py "$(dirname "$0")"/gnome/*/*.js; then
+    echo "these lines would move the mouse pointer"; exit 1
+fi
 unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR IBUS_ADDRESS
 work=$(mktemp -d)
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT

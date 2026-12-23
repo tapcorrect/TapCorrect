@@ -32,14 +32,6 @@ const IFACE = `
     <method name="Bar">
       <arg type="s" direction="out" name="json"/>
     </method>
-    <method name="Click">
-      <arg type="i" direction="in" name="x"/>
-      <arg type="i" direction="in" name="y"/>
-    </method>
-    <method name="Hover">
-      <arg type="i" direction="in" name="x"/>
-      <arg type="i" direction="in" name="y"/>
-    </method>
     <method name="Shot">
       <arg type="i" direction="in" name="x"/>
       <arg type="i" direction="in" name="y"/>
@@ -66,7 +58,6 @@ export default class TestHelper extends Extension {
             Main.overview.hide();
         const seat = Clutter.get_default_backend().get_default_seat();
         this._keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
-        this._pointer = seat.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
         this._object = Gio.DBusExportedObject.wrapJSObject(IFACE, this);
         this._object.export(Gio.DBus.session, PATH);
         this._owner = Gio.bus_own_name_on_connection(Gio.DBus.session, BUS_NAME,
@@ -81,7 +72,6 @@ export default class TestHelper extends Extension {
         this._object.unexport();
         this._object = null;
         this._keyboard = null;
-        this._pointer = null;
     }
 
     Key(keyval) {
@@ -103,19 +93,6 @@ export default class TestHelper extends Extension {
         const sources = Object.values(manager.inputSources);
         sources.find(source => source.id === id)?.activate(false);
         return sources.map(source => source.id).join(',');
-    }
-
-    // A click with the primary button, as a person moves the cursor in the
-    // text with the mouse.
-    Click(x, y) {
-        const time = GLib.get_monotonic_time();
-        this._pointer.notify_absolute_motion(time, x, y);
-        this._pointer.notify_button(time + 1000, Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
-        this._pointer.notify_button(time + 2000, Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
-    }
-
-    Hover(x, y) {
-        this._pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
     }
 
     Bar() {

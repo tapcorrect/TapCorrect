@@ -6,7 +6,7 @@
 # and a password field) and the IBus panel at once. Two ways the bar is
 # drawn, TC_BAR=panel or window: as IBus' candidate list (GNOME Shell draws
 # it on a desktop; here the panel only records and clicks it), or as the
-# engine's own X11 window, read back from it and clicked with the mouse.
+# engine's own X11 window, read back from it, clicks sent to it.
 #
 # Run by tests/linux_e2e/run.sh, which sets up the screen, the bus and the
 # engine. Exit code: the number of failures.
@@ -58,9 +58,20 @@ class Panel:
         self.service.candidate_clicked(index, 1, 0)
 
 
+class MouseEvent(ctypes.Structure):
+    """XButtonEvent, padded to the size of an XEvent; XMotionEvent and
+    XCrossingEvent begin the same way."""
+    _fields_ = [('type', ctypes.c_int), ('serial', ctypes.c_ulong), ('send_event', ctypes.c_int),
+                ('display', ctypes.c_void_p), ('window', ctypes.c_ulong), ('root', ctypes.c_ulong),
+                ('subwindow', ctypes.c_ulong), ('time', ctypes.c_ulong), ('x', ctypes.c_int), ('y', ctypes.c_int),
+                ('x_root', ctypes.c_int), ('y_root', ctypes.c_int), ('state', ctypes.c_uint),
+                ('detail', ctypes.c_uint), ('same_screen', ctypes.c_int), ('pad', ctypes.c_long * 12)]
+
+
 class WindowBar:
     """The engine's own bar window: what it shows (a property the engine
-    publishes for tests), where it is, and real mouse clicks on it."""
+    publishes for tests), where it is, and clicks on it, sent to the window
+    itself: no test moves a mouse pointer."""
 
     def __init__(self):
         self.x = ctypes.cdll.LoadLibrary('libX11.so.6')
@@ -73,6 +84,8 @@ class WindowBar:
             ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_ulong),
             ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.POINTER(ctypes.c_ubyte))]
         self.x.XFree.argtypes = [ctypes.c_void_p]
+        self.x.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
+        self.x.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
         self.display = self.x.XOpenDisplay(None)
         self.atom = self.x.XInternAtom(self.display, b'_TAPCORRECT_BAR', 0)
         self.id = None
@@ -123,21 +136,33 @@ class WindowBar:
             return None, False
         return state['slots'], state['active'] == '1'
 
-    def point(self, index):
+    def middle(self, index):
+        """The middle of a word, inside the bar's window."""
         box, state = self.geometry(), self.state()
         if box is None or state is None:
             return None
-        x, y, _, height = box
         left, right = state['segments'][index]
-        return x + (left + right) // 2, y + height // 2
+        return (left + right) // 2, box[3] // 2
+
+    def send(self, kind, mask, x, y, button=0):
+        """A mouse event (XButtonEvent and its kin) to the window itself."""
+        event = MouseEvent(type=kind, display=self.display, window=self.id, x=x, y=y, detail=button, same_screen=1)
+        self.x.XSendEvent(self.display, self.id, 0, mask, ctypes.byref(event))
+        self.x.XSync(self.display, 0)
 
     def click(self, index):
-        """A real click; nothing when the bar isn't there (the check fails)."""
-        point = self.point(index)
-        if point is None:
-            return
-        x, y = point
-        subprocess.run(['xdotool', 'mousemove', str(x), str(y), 'click', '1', 'mousemove', '0', '0'], check=True)
+        """Nothing when the bar isn't there (the check fails)."""
+        point = self.middle(index)
+        if point is not None:
+            self.send(4, 1 << 2, *point, button=1)
+
+    def hover(self, index):
+        point = self.middle(index)
+        if point is not None:
+            self.send(6, 1 << 6, *point)
+
+    def leave(self):
+        self.send(8, 1 << 5, 0, 0)
 
 
 class App:
@@ -425,13 +450,12 @@ def window_bar(d):
         os.makedirs(shots, exist_ok=True)
         crop = f'{width + 40}x{height + 40}+{x - 20}+{y - 20}'
         subprocess.run(['import', '-window', 'root', '-crop', crop, os.path.join(shots, 'x11-bar.png')], check=True)
-    px, py = d.window.point(2) or (0, 0)
-    subprocess.run(['xdotool', 'mousemove', str(px), str(py)], check=True)
+    d.window.hover(2)
     time.sleep(0.2)
     hover = d.window.state()['hover']
     if shots:
         subprocess.run(['import', '-window', 'root', '-crop', crop, os.path.join(shots, 'x11-bar-hover.png')], check=True)
-    subprocess.run(['xdotool', 'mousemove', '0', '0'], check=True)
+    d.window.leave()
     time.sleep(0.2)
     d.check('own bar: hover on the right word', hover == '2', '2', hover)
     d.check('own bar: hover gone when the mouse leaves', d.window.state()['hover'] == '-1', '-1', d.window.state()['hover'])

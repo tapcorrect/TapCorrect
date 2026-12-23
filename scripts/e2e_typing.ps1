@@ -112,7 +112,7 @@ public static class PiE2E
     [StructLayout(LayoutKind.Sequential)]
     struct INPUT { public uint type; public INPUTUNION u; }
 
-    const uint INPUT_MOUSE = 0, INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 2, MOUSEEVENTF_MOVE = 1;
+    const uint INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 2;
 
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
     [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint mapType);
@@ -298,47 +298,26 @@ public static class PiE2E
         }
     }
 
-    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
-
-    // A left click at this share of the test window's size (0 to 1), which
-    // has to be in front like for keys.
-    public static void ClickWindow(double xShare, double yShare)
+    // A left click as messages to the window itself, at this point in it.
+    // Never the real way (SetCursorPos, SendInput): Windows Sandbox moves
+    // the pointer of the PC it runs on along with its own.
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")] static extern bool PostClickMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+    static void ClickAt(IntPtr hwnd, int x, int y)
     {
-        RECT r;
-        GetWindowRect(Target, out r);
-        ClickAt(r.Left + (int)((r.Right - r.Left) * xShare), r.Top + (int)((r.Bottom - r.Top) * yShare));
-    }
-
-    // The same, this many pixels from the test window's top left corner.
-    public static void ClickWindowPixels(int x, int y)
-    {
-        RECT r;
-        GetWindowRect(Target, out r);
-        ClickAt(r.Left + x, r.Top + y);
-    }
-
-    static void ClickAt(int x, int y)
-    {
-        SetCursorPos(x, y);
-        Thread.Sleep(50);
-        foreach (uint flags in new uint[] { 2, 4 }) // MOUSEEVENTF_LEFTDOWN, LEFTUP
-        {
-            INPUT click = new INPUT();
-            click.type = INPUT_MOUSE;
-            click.u.mi.dwFlags = flags;
-            Send(click);
-            Thread.Sleep(30);
-        }
+        IntPtr at = (IntPtr)((y << 16) | (x & 0xFFFF));
+        PostClickMessage(hwnd, 0x0201, (IntPtr)1, at); // WM_LBUTTONDOWN
+        PostClickMessage(hwnd, 0x0202, IntPtr.Zero, at); // WM_LBUTTONUP
     }
 
     // Windows only lets a process take the foreground if it produced the
-    // most recent input event; a zero-distance mouse move satisfies that
-    // without clicking or typing anything.
+    // most recent input event; letting go of a key code no key has
+    // (0xE8, unassigned) satisfies that without typing anything.
     public static bool Focus(IntPtr hwnd)
     {
         INPUT nudge = new INPUT();
-        nudge.type = INPUT_MOUSE;
-        nudge.u.mi.dwFlags = MOUSEEVENTF_MOVE;
+        nudge.type = INPUT_KEYBOARD;
+        nudge.u.ki.wVk = 0xE8;
+        nudge.u.ki.dwFlags = KEYEVENTF_KEYUP;
         INPUT[] batch = { nudge };
         SendInput(1, batch, Marshal.SizeOf(typeof(INPUT)));
         SetForegroundWindow(hwnd);
@@ -454,7 +433,7 @@ public static class PiE2E
         if (right <= left) return false;
         RECT r;
         GetWindowRect(hwnd, out r);
-        ClickAt(r.Left + (left + right) / 2, r.Top + (r.Bottom - r.Top) / 2);
+        ClickAt(hwnd, (left + right) / 2, (r.Bottom - r.Top) / 2);
         return true;
     }
 
@@ -769,13 +748,13 @@ try {
         $rest = $word.Substring(1)
         $autocomplete = "<script>document.addEventListener('keydown',function(ev){if(ev.key==='F8'){ev.preventDefault();document.execCommand('insertText',false,'$rest');}});</script>"
         # Leaving a page in a web app (Next.js and the like): the field goes
-        # and the next page appears, with nothing loaded. The left half of
-        # the page is a button that takes the focus, the right half one that
-        # doesn't and leaves a new field; Enter in such a field does the same
-        # as a form would.
-        $navigation = "<button onclick='go(false)' style='position:fixed;left:0;width:50%;top:60%;bottom:0'>no field</button>" +
-            "<button onmousedown='event.preventDefault()' onclick='go(true)' style='position:fixed;right:0;width:50%;top:60%;bottom:0'>new field</button>" +
-            "<script>function go(field){document.querySelectorAll('textarea,[contenteditable]').forEach(function(x){x.remove();});" +
+        # and the next page appears, with nothing loaded. F2 starts the next
+        # step, three seconds later so a word can be typed before it: the
+        # field loses the focus, a new field twice, then no field. Enter in
+        # such a new field does the same as a form would.
+        $navigation = "<script>var steps=[function(){document.activeElement.blur();},function(){go(true);},function(){go(true);},function(){go(false);}];" +
+            "document.addEventListener('keydown',function(ev){if(ev.key==='F2'){ev.preventDefault();var s=steps.shift();if(s)setTimeout(s,3000);}},true);" +
+            "function go(field){document.querySelectorAll('textarea,[contenteditable]').forEach(function(x){x.remove();});" +
             "if(field){var t=document.createElement('textarea');t.addEventListener('keydown',function(ev){if(ev.key==='Enter'){ev.preventDefault();go(true);}});" +
             "document.body.appendChild(t);t.focus();}}</script>"
         # For the editor pages: window.__title(text) puts the text in the
@@ -1791,42 +1770,29 @@ try {
     # popup must not stay in the air). These change the page, so they come last. Each one first
     # checks there is a popup to get rid of.
     if ($isBrowser) {
-        # A click into text that's already there: no popup until something
-        # is typed. The textarea sits under the browser's
-        # toolbars; a click right of the text puts the caret after the word.
-        if ($Field -eq "textarea") {
-            Clear-Field
-            [PiE2E]::TypeText("1 $word"); [PiE2E]::Tap(0x1B); Settle 300
-            [PiE2E]::ClickWindow(0.95, 0.45); Settle 400
-            [PiE2E]::ClickWindowPixels(300, 190); Settle 700
-            Check-PopupHidden "click into a word: no popup"
-            [PiE2E]::TypeText("s"); Settle 500
-            Check-PopupShown "click into a word, then typing: popup"
-        }
-
-        # A click on an empty spot of the page: the form stays, the popup
-        # goes.
+        # The field goes by itself, with no key and no click (F2 above; it
+        # comes before the word, so the popup is up when it happens).
         Clear-Field
-        [PiE2E]::TypeText("1 $word"); Settle 500
-        Check-PopupShown "click on an empty spot: popup up"
-        [PiE2E]::ClickWindow(0.95, 0.45); Settle 600
-        Check-PopupHidden "click on an empty spot: popup gone"
-        [PiE2E]::ClickWindow(0.75, 0.85); Settle 300   # a new field to go on in
+        [PiE2E]::Tap(0x71); [PiE2E]::TypeText("1 $word"); Settle 500
+        Check-PopupShown "the field loses the focus: popup up"
+        Settle 3200
+        Check-PopupHidden "the field loses the focus: popup gone"
+        [PiE2E]::Tap(0x71); Settle 3300   # a new field to go on in
 
-        [PiE2E]::TypeText("1 $word"); Settle 500
-        Check-PopupShown "next page by a button keeping the focus: popup up"
-        [PiE2E]::ClickWindow(0.75, 0.85); Settle 600
-        Check-PopupHidden "next page by a button keeping the focus: popup gone"
+        [PiE2E]::Tap(0x71); [PiE2E]::TypeText("1 $word"); Settle 500
+        Check-PopupShown "next page with a new field: popup up"
+        Settle 3200
+        Check-PopupHidden "next page with a new field: popup gone"
 
         [PiE2E]::TypeText("1 $word"); Settle 500
         Check-PopupShown "next page by Enter: popup up"
         [PiE2E]::Tap(0x0D); Settle 600
         Check-PopupHidden "next page by Enter: popup gone"
 
-        [PiE2E]::TypeText("1 $word"); Settle 500
-        Check-PopupShown "next page by a button, no field: popup up"
-        [PiE2E]::ClickWindow(0.25, 0.85); Settle 600
-        Check-PopupHidden "next page by a button, no field: popup gone"
+        [PiE2E]::Tap(0x71); [PiE2E]::TypeText("1 $word"); Settle 500
+        Check-PopupShown "next page without a field: popup up"
+        Settle 3200
+        Check-PopupHidden "next page without a field: popup gone"
     }
 
     Clear-Field

@@ -53,8 +53,6 @@ class Helper:
         self.call('Press', GLib.Variant('(ub)', (keyval, down)))
         time.sleep(0.03)
 
-    def click(self, x, y):
-        self.call('Click', GLib.Variant('(ii)', (int(x), int(y))))
         time.sleep(0.06)
 
     def bar(self):
@@ -394,27 +392,6 @@ def typing(run):
             time.sleep(1)
         h.type('teh '); h.key(BACKSPACE); h.key(INSERT)
         run.expect('en: overwrite mode: the keys alone change the line', '1 tehef')
-    # A click further left in the line: the bar goes at once, and Space
-    # there corrects nothing (the word it showed is no longer at the cursor).
-    line = '1 we want to go on teh'
-    run.clear(); h.type(line)
-    bar = run.settled_bar()
-    if bar is None:
-        run.check('en: a click elsewhere: the bar before it', False, 'a bar', None)
-    else:
-        cursor = bar['cursor']
-        h.click(cursor['x'] - 90, cursor['y'] + cursor['height'] / 2)
-        # LibreOffice on X11 doesn't tell the input method about a click: the
-        # bar stays until the next key, which then reads the new place.
-        if run.app == 'writer' and os.environ.get('XDG_SESSION_TYPE') == 'x11':
-            print('NOTE  writer: on X11 the bar stays after a click until the next key')
-        else:
-            run.check('en: a click elsewhere hides the bar', run.no_bar(), 'no bar', run.helper.bar()['slots'])
-        h.type(' ')
-        actual = run.settle(None, 1)
-        ok = actual is not None and len(actual) == len(line) + 1 and actual.endswith(' teh') and actual != line + ' '
-        run.check('en: a click elsewhere: Space there corrects nothing', ok, 'a space inside, "teh" kept', actual)
-
     run.language('de')
     run.clear(); h.type('1 ich habe gewchselt und das funktioneirt ')
     run.expect('de: a sentence typed fast', '1 ich habe gewechselt und das funktioniert ')

@@ -3,8 +3,8 @@
     Checks sandbox_focus.ps1: does a sandbox window stay behind?
 
 .DESCRIPTION
-    Runs inside Windows Sandbox, because it brings windows to the front and
-    clicks: never on this PC's desktop. A stand-in program whose name begins
+    Runs inside Windows Sandbox, because it brings windows to the front:
+    never on this PC's desktop. A stand-in program whose name begins
     like the real one shows a window there, next to two ordinary windows,
     and each case tries to get it to the front, first without the guard and
     then with it. Results: build\sandbox\focus-<time>\result.txt.
@@ -51,7 +51,7 @@ if (-not $Inside) {
     exit $(if (Select-String -Path (Join-Path $results "result.txt") -Pattern "FAIL|ABORTED" -Quiet) { 1 } else { 0 })
 }
 
-# It clicks and switches off a protection: only in the throwaway Windows.
+# It takes the focus and switches off a protection: only in the throwaway Windows.
 if ($env:USERNAME -ne "WDAGUtilityAccount") { throw "-Inside is for the sandbox only." }
 $out = "C:\results\result.txt"
 function Say([string]$text) { Add-Content -Path $out -Value $text -Encoding UTF8 }
@@ -80,8 +80,6 @@ public static class T {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
     [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
-    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern IntPtr GetLong(IntPtr h, int i);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern IntPtr SetLong(IntPtr h, int i, IntPtr v);
     public static void Force(IntPtr h) {
@@ -90,7 +88,6 @@ public static class T {
     }
     // h right behind the window "after".
     public static void Behind(IntPtr h, IntPtr after) { SetWindowPos(h, after, 0, 0, 0, 0, 0x13); }
-    public static void Click(int x, int y) { SetCursorPos(x, y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
     static volatile bool on; static Thread t; public static double Ms;
     public static void Watch(IntPtr h) { Ms = 0; on = true; t = new Thread(delegate() {
         var c = Stopwatch.StartNew(); double last = 0;
@@ -132,10 +129,7 @@ public static class T {
     }
     $cases = @(
         @("front window minimized", { [T]::ShowWindow($front, 6) | Out-Null }, 5),
-        @("put in front by a program", { [T]::Force($box) }, 50),
-        @("clicked", { [T]::Click(650, 480) }, 5),
-        # Windows sends no event for this one.
-        @("put in front after a click", { [T]::Force($box) }, 50)
+        @("put in front by a program", { [T]::Force($box) }, 50)
     )
     foreach ($case in $cases) { Attempt $case[0] $case[1] -1 }
     [SandboxFocus]::Start("StandIn")

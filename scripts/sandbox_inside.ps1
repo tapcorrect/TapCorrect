@@ -645,13 +645,11 @@ using System.Runtime.InteropServices;
 public static class TrayMenuShot {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
-    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 }
 "@
         $trayWindow = [TrayMenuShot]::FindWindowW("PredictiveInputTrayWindow", $null)
-        [TrayMenuShot]::SetCursorPos(300, 120) | Out-Null
         [TrayMenuShot]::PostMessageW($trayWindow, 0x8001, [IntPtr]::Zero, [IntPtr]0x0205) | Out-Null
         $menuWindow = [IntPtr]::Zero
         for ($i = 0; $i -lt 20 -and $menuWindow -eq [IntPtr]::Zero; $i++) {
@@ -700,8 +698,7 @@ public static class SettingsUi {
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, EnumProc f, IntPtr l);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
-    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr GetText(IntPtr h, uint msg, IntPtr w, StringBuilder s);
     public static IntPtr Window() { return FindWindowW("TapCorrectSettings", null); }
@@ -725,12 +722,14 @@ public static class SettingsUi {
         }
         return false;
     }
+    // Clicks are messages to the window, never the pointer (e2e_sandbox.ps1).
     public static void Click(int id) {
         RECT r;
-        GetWindowRect(GetDlgItem(Window(), id), out r);
-        SetCursorPos((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
-        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
-        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+        IntPtr h = GetDlgItem(Window(), id);
+        GetWindowRect(h, out r);
+        IntPtr at = (IntPtr)(((r.Bottom - r.Top) / 2 << 16) | ((r.Right - r.Left) / 2));
+        PostMessageW(h, 0x0201, (IntPtr)1, at);
+        PostMessageW(h, 0x0202, IntPtr.Zero, at);
     }
 }
 "@
@@ -928,8 +927,13 @@ public static class SetupPageShot {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    // A click as messages to the window, never the pointer (e2e_sandbox.ps1).
+    public static void Click(IntPtr h, int x, int y) {
+        IntPtr at = (IntPtr)((y << 16) | (x & 0xFFFF));
+        PostMessageW(h, 0x0201, (IntPtr)1, at);
+        PostMessageW(h, 0x0202, IntPtr.Zero, at);
+    }
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     public static IntPtr FindChild(IntPtr parent, string cls) {
         IntPtr found = IntPtr.Zero;
@@ -1004,10 +1008,8 @@ public static class SetupPageShot {
                 $r = New-Object SetupPageShot+RECT
                 [SetupPageShot]::GetWindowRect($list, [ref]$r) | Out-Null
                 [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
-                [SetupPageShot]::SetCursorPos($r.Left + 60, $r.Top + 2 + $rowHeight + [int]($rowHeight / 2)) | Out-Null
                 Start-Sleep -Milliseconds 200
-                [SetupPageShot]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-                [SetupPageShot]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                [SetupPageShot]::Click($list, 60, 2 + $rowHeight + [int]($rowHeight / 2))
                 Start-Sleep -Milliseconds 500
                 try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-for-whom-clicked.png")) } catch { }
                 $forWhomList = $list
@@ -1029,10 +1031,8 @@ public static class SetupPageShot {
                 $r = New-Object SetupPageShot+RECT
                 [SetupPageShot]::GetWindowRect($list, [ref]$r) | Out-Null
                 [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
-                [SetupPageShot]::SetCursorPos($r.Left + 60, $r.Top + 2 + $rowHeight * $spanishRow + [int]($rowHeight / 2)) | Out-Null
                 Start-Sleep -Milliseconds 200
-                [SetupPageShot]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-                [SetupPageShot]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                [SetupPageShot]::Click($list, 60, 2 + $rowHeight * $spanishRow + [int]($rowHeight / 2))
                 Start-Sleep -Milliseconds 500
                 try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-languages-clicked.png")) } catch { }
                 # Next: the "Color" page. Two colors clicked, a picture of
@@ -1051,10 +1051,8 @@ public static class SetupPageShot {
                     if ($swatches.Count -le $pick) { continue }
                     [SetupPageShot]::GetWindowRect($swatches[$pick], [ref]$r) | Out-Null
                     [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
-                    [SetupPageShot]::SetCursorPos([int](($r.Left + $r.Right) / 2), [int](($r.Top + $r.Bottom) / 2)) | Out-Null
                     Start-Sleep -Milliseconds 200
-                    [SetupPageShot]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-                    [SetupPageShot]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                    [SetupPageShot]::Click($swatches[$pick], [int](($r.Right - $r.Left) / 2), [int](($r.Bottom - $r.Top) / 2))
                     Start-Sleep -Milliseconds 500
                     try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-color-$pick.png")) } catch { }
                 }

@@ -52,10 +52,6 @@ class Helper:
     def bar(self):
         return json.loads(self.call('Bar').unpack()[0])
 
-    def hover(self, x, y):
-        self.call('Hover', GLib.Variant('(ii)', (int(x), int(y))))
-        pump(0.3)
-
     def shot(self, area, path):
         self.call('Shot', GLib.Variant('(iiiis)', (*[int(v) for v in area], path)))
 
@@ -123,11 +119,6 @@ def main():
     check('the others stay gray', bar['colors'][0] == bar['colors'][2] == [gray, dark], bar['colors'])
     area = around(bar)
     helper.shot(area, os.path.join(out, 'bar.png'))
-
-    first = bar['slots'][0]
-    helper.hover(first['x'] + first['width'] / 2, first['y'] + first['height'] / 2)
-    helper.shot(area, os.path.join(out, 'bar-hover.png'))
-    helper.hover(5, 5)
 
     helper.type(' ')
     pump(0.6)

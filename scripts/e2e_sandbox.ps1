@@ -16,7 +16,8 @@
     to be turned on once). Only one sandbox can run at a time. The sandbox
     window appears while it runs but is kept inactive: Windows Sandbox
     moves this PC's mouse pointer wherever the guest moves its own while
-    its window is the active one, and the suites click inside the guest.
+    its window is the active one, so the tests never move the pointer or
+    click inside the guest: keys, and clicks as messages to a window.
     So while it starts, no program may bring a window to the front (the
     user's own clicks and Alt+Tab still work), and its window is marked so
     that Windows never activates it by itself or on a click; put in front
@@ -126,6 +127,11 @@ $useKept = $Keep -and (& $keptAlive)
 if (-not $Keep -and (& $keptAlive)) {
     throw "A kept sandbox is running (-Keep) - run with -Keep too, or close it first: .\scripts\e2e_sandbox.ps1 -StopKept"
 }
+
+# No test moves a mouse pointer (see the description): not started with a
+# script that would.
+$pointer = Select-String -Path (Join-Path $PSScriptRoot "e2e_typing.ps1"), (Join-Path $PSScriptRoot "sandbox_inside.ps1") -Pattern 'SetCursorPos\(', 'mouse_event\(', 'MOUSEEVENTF', 'INPUT_MOUSE'
+if ($pointer) { throw "This would move the mouse pointer: $(@($pointer | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')" }
 
 $sandboxExe = Join-Path $env:WINDIR "System32\WindowsSandbox.exe"
 if (-not (Test-Path $sandboxExe)) {
