@@ -4,10 +4,15 @@
 // bar: three segments in one rounded light bar, centered above the cursor
 // (below only when there is no room above), the middle highlighted when
 // Space takes it. Nothing changes for other input methods.
+//
+// It also tells the engine which app has the keyboard, for the apps
+// TapCorrect does nothing in: only the shell knows that, and only the
+// engine is told.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import IBus from 'gi://IBus';
 import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -22,6 +27,9 @@ const MIDDLE = 1;
 // How long after being switched on the shell's current source may still
 // catch up with the settings (see _catchUp).
 const CATCH_UP_SECONDS = 20;
+// The engine on the session bus (src/linux/focused_app.cpp).
+const ENGINE_BUS = 'com.tapcorrect.Engine';
+const ENGINE_PATH = '/com/tapcorrect/Engine';
 
 export default class TapCorrectBar extends Extension {
     enable() {
@@ -76,6 +84,44 @@ export default class TapCorrectBar extends Extension {
             return GLib.SOURCE_REMOVE;
         });
         this._catchUp();
+
+        this._tracker = Shell.WindowTracker.get_default();
+        this._focusApp = this._tracker.connect('notify::focus-app', () => this._tellFocus());
+        this._focusWindow = global.display.connect('notify::focus-window', () => this._tellFocus());
+        this._engineWatch = Gio.bus_watch_name(Gio.BusType.SESSION, ENGINE_BUS, Gio.BusNameWatcherFlags.NONE,
+            () => {
+                this._engineThere = true;
+                this._told = null;
+                this._tellFocus();
+            },
+            () => (this._engineThere = false));
+    }
+
+    // Every name the app with the keyboard goes by: its desktop file, its
+    // window's class. None: the shell itself has it.
+    _tellFocus() {
+        if (!this._engineThere)
+            return;
+        const window = global.display.focus_window;
+        const names = window ? [
+            this._tracker.focus_app?.get_id(),
+            window.get_wm_class(),
+            window.get_wm_class_instance(),
+            window.get_gtk_application_id(),
+            window.get_sandboxed_app_id(),
+        ].filter(name => name) : [];
+        const told = names.join('\n');
+        if (told === this._told)
+            return;
+        this._told = told;
+        Gio.DBus.session.call(ENGINE_BUS, ENGINE_PATH, ENGINE_BUS, 'AppFocused', new GLib.Variant('(as)', [names]),
+            null, Gio.DBusCallFlags.NO_AUTO_START, -1, null, (connection, result) => {
+                try {
+                    connection.call_finish(result);
+                } catch {
+                    // The engine has just gone; its successor is told anew.
+                }
+            });
     }
 
     _catchUp() {
@@ -102,6 +148,11 @@ export default class TapCorrectBar extends Extension {
 
     disable() {
         this._stopCatchingUp();
+        Gio.bus_unwatch_name(this._engineWatch);
+        this._engineThere = false;
+        this._tracker.disconnect(this._focusApp);
+        global.display.disconnect(this._focusWindow);
+        this._tracker = null;
         if (this._sourceChanged)
             this._sources.disconnect(this._sourceChanged);
         this._sourceChanged = null;

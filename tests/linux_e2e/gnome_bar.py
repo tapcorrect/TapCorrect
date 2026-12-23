@@ -160,6 +160,29 @@ def main():
               bar['colors'])
         helper.shot(around(bar), os.path.join(out, f'bar-{name}.png'))
 
+    # An excluded app: the shell extension tells the engine which app has
+    # the keyboard. This window goes by the script's name.
+    helper.key(Gdk.KEY_Escape)
+    view.get_buffer().set_text('')
+    pump(1.5)
+    apps = os.path.join(os.environ['XDG_CONFIG_HOME'], 'tapcorrect', 'excluded_apps.txt')
+    with open(apps, 'w') as file:
+        file.write(f'+{GLib.get_prgname().lower()}\tTest window\n')
+    helper.type('das funktioneirt')
+    pump(0.6)
+    check('excluded app: no bar', not helper.bar()['visible'])
+    helper.type(' ')
+    pump(0.6)
+    check('excluded app: left alone', text() == 'das funktioneirt ', repr(text()))
+    os.remove(apps)
+    # Longer than typed letters count as still on their way: nothing tells
+    # the engine that the program emptied the field.
+    view.get_buffer().set_text('')
+    pump(1.5)
+    helper.type('das funktioneirt ')
+    pump(0.6)
+    check('off the list: corrected again', text() == 'Das funktioniert ', repr(text()))
+
     print(f'{failures} failed', flush=True)
     return 1 if failures else 0
 

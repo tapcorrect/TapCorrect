@@ -28,6 +28,8 @@
 #include <string>
 
 #include "desktop_setup.h"
+#include "excluded_apps.h"
+#include "focused_app.h"
 #include "key_handler.h"
 #include "keyboard_rows.h"
 #include "linux_settings.h"
@@ -125,10 +127,37 @@ namespace
         LinuxHost host;
         TypingSession session{ host };
         KeyboardRows keyboard;
+        FocusedApp app;
         // The bar drawn here (nullptr: the panel draws it), and the engine
         // whose field has the focus, which owns it.
         std::unique_ptr<X11Bar> window = X11Bar::OpenIfWanted();
         Engine *focused = nullptr;
+
+        // Whether the app with the keyboard is one TapCorrect does nothing
+        // in. Asked at every key, so the answer is kept until the app or
+        // the list changes.
+        bool AppExcluded()
+        {
+            long long stamp = FileStamp(LinuxPaths::ExcludedAppsFile());
+            if (!_listLoaded || stamp != _listStamp)
+            {
+                _list = ExcludedApps::Load(LinuxPaths::ExcludedAppsFile());
+                _listStamp = stamp;
+            }
+            else if (app.Version() == _appVersion)
+                return _excluded;
+            _listLoaded = true;
+            _appVersion = app.Version();
+            _excluded = _list.Excludes(app.Ids());
+            return _excluded;
+        }
+
+    private:
+        ExcludedApps _list;
+        long long _listStamp = 0;
+        bool _listLoaded = false;
+        unsigned _appVersion = 0;
+        bool _excluded = false;
     };
     Shared &TheShared()
     {
@@ -186,7 +215,7 @@ public:
     // TextField
     bool Active() override
     {
-        return _proseField && TheShared().host.Settings().enabled;
+        return _proseField && TheShared().host.Settings().enabled && !TheShared().AppExcluded();
     }
 
     bool TextBeforeCaret(size_t chars, std::wstring &text, bool &reachesStart) override
@@ -678,6 +707,7 @@ public:
         _pending.NewField();
         _typedTail.clear();
         TheShared().focused = this;
+        TheShared().app.FieldFocused();
         _keys.OnFocusChanged();
         if (_properties == nullptr)
             BuildProperties();

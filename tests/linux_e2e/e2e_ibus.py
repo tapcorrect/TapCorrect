@@ -463,6 +463,29 @@ def window_bar(d):
     d.key('Escape')
 
 
+def excluded_app(d):
+    """Nothing happens in an excluded app, and it does again once the app is
+    off the list: the engine asks the X server for the window's class."""
+    d.language('en', 'us')  # on again: the tests before end with it off
+    d.start(); d.type('1 becuase '); d.expect('not excluded yet: corrected', '1 because ')
+    folder = os.path.join(os.environ['XDG_CONFIG_HOME'], 'tapcorrect')
+    path = os.path.join(folder, 'excluded_apps.txt')
+    names = subprocess.run(['xprop', '-name', 'tapcorrect-e2e', 'WM_CLASS'], capture_output=True, text=True).stdout
+    names = names.split('=')[1].replace('"', '').split(',')
+    os.makedirs(folder, exist_ok=True)
+    with open(path, 'w') as file:
+        file.write(f'+{names[1].strip()}\tTest app\n')
+    d.panel.slots = None
+    d.start(); d.type('1 becuase '); d.expect('excluded app: left alone', '1 becuase ')
+    d.start(); d.type('1 becuase'); d.settle('1 becuase')
+    slots, _ = d.bar()
+    d.check('excluded app: no bar', slots is None, None, slots)
+    with open(path, 'w') as file:
+        file.write('+some.other.app\tOther\n')
+    d.start(); d.type('1 becuase '); d.expect('off the list: corrected again', '1 because ')
+    os.remove(path)
+
+
 def slow_app(d):
     """An app that answers later than a key waits: words may stay as typed,
     but nothing else may change."""
@@ -541,6 +564,7 @@ def main():
             suites = sys.argv[1:] or ['en', 'de']
             if 'en' in suites:
                 english(driver)
+                excluded_app(driver)
                 if driver.window is not None:
                     window_bar(driver)
             if 'de' in suites:

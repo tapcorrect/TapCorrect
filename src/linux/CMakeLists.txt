@@ -6,7 +6,7 @@ if(PKG_CONFIG_FOUND)
     pkg_check_modules(IBUS IMPORTED_TARGET ibus-1.0)
     pkg_check_modules(XKBCOMMON IMPORTED_TARGET xkbcommon)
     pkg_check_modules(X11BAR IMPORTED_TARGET x11 xext xrandr cairo pangocairo)
-    pkg_check_modules(SETTINGSAPP IMPORTED_TARGET gtk4>=4.12 libadwaita-1>=1.5)
+    pkg_check_modules(SETTINGSAPP IMPORTED_TARGET gtk4>=4.12 libadwaita-1>=1.5 gio-unix-2.0)
 endif()
 if(NOT IBUS_FOUND)
     message(STATUS "IBus development files not found: the IBus engine is not built")
@@ -19,6 +19,8 @@ add_library(PredictiveInputLinux STATIC
     gnome_settings.h gnome_settings.cpp
     system_accent.h system_accent.cpp
     desktop_setup.h desktop_setup.cpp
+    excluded_apps.h excluded_apps.cpp
+    focused_app.h focused_app.cpp
     x11_bar.h x11_bar.cpp)
 target_include_directories(PredictiveInputLinux PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(PredictiveInputLinux PUBLIC PredictiveInputPrediction PredictiveInputBarGeometry PkgConfig::IBUS)

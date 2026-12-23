@@ -19,6 +19,16 @@ trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
 export HOME=$work/home XDG_CACHE_HOME=$work/home/.cache XDG_RUNTIME_DIR=$work/run
 export GSETTINGS_BACKEND=memory NO_AT_BRIDGE=1 GTK_A11Y=none GDK_DEBUG=no-portals GDK_BACKEND=x11 GSK_RENDERER=cairo
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+# Installed apps besides the machine's own: two for the self-test, a few
+# for the pictures.
+export XDG_DATA_DIRS=$work/share:/usr/share
+mkdir -p "$work/share/applications"
+app_file() { printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nIcon=%s\nStartupWMClass=%s\nCategories=%s\n' "$2" "$3" "$4" "$5" >"$work/share/applications/$1.desktop"; }
+app_file com.example.Fjord "Fjord Notes" accessories-text-editor fjord-notes "Utility;"
+app_file com.example.FjordTerminal "Fjord Terminal" utilities-terminal fjord-terminal "System;TerminalEmulator;"
+app_file org.keepassxc.KeePassXC KeePassXC dialog-password keepassxc "Utility;"
+app_file code "Visual Studio Code" text-x-script Code "Development;IDE;"
+app_file firefox_firefox Firefox web-browser firefox "Network;WebBrowser;"
 
 display=:$((90 + RANDOM % 100))
 Xvfb "$display" -screen 0 1600x1000x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &

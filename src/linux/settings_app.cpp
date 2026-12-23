@@ -1,7 +1,8 @@
 // tapcorrect-settings: the settings window on Linux, in the desktop's own
 // style (GTK 4 and libadwaita). The same pages and words as the Windows
 // settings window, where they apply: General, Language, Appearance,
-// Shortcuts, Learned words. It writes the files the engine reads (linux_settings.h); the
+// Excluded apps, Shortcuts, Learned words. It writes the files the engine
+// reads (linux_settings.h, excluded_apps.h); the
 // engine picks a change up at its next key. Opened from the input source
 // menu ("Settings...") or the app list.
 //
@@ -11,14 +12,17 @@
 //        tapcorrect-settings --self-test      (works the controls, checks
 //                                              the files; for the tests)
 #include <adwaita.h>
+#include <gio/gdesktopappinfo.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
+#include "excluded_apps.h"
 #include "languages.h"
 #include "learned_words.h"
 #include "list_search.h"
@@ -46,6 +50,7 @@ namespace
         kGeneral,
         kLanguage,
         kAppearance,
+        kApps,
         kShortcuts,
         kWords,
         kPageCount,
@@ -53,7 +58,7 @@ namespace
 
     const char *PageId(int page)
     {
-        static const char *ids[] = { "general", "language", "appearance", "shortcuts", "words" };
+        static const char *ids[] = { "general", "language", "appearance", "apps", "shortcuts", "words" };
         return ids[page];
     }
     const char *PageName(int page)
@@ -63,6 +68,7 @@ namespace
         case kGeneral: return T("General", "Allgemein");
         case kLanguage: return T("Language", "Sprache");
         case kAppearance: return T("Appearance", "Aussehen");
+        case kApps: return T("Excluded apps", "Ausgeschlossene Apps");
         case kShortcuts: return T("Shortcuts", "K\xC3\xBCrzel");
         default: return T("Learned words", "Gelernte W\xC3\xB6rter");
         }
@@ -90,6 +96,73 @@ namespace
         std::wstring expansion;
         int kind = 0; // 0: the user's own; else 1 + the shipped list's language
     };
+
+    struct InstalledApp
+    {
+        ExcludedApp app;
+        GIcon *icon = nullptr; // the caller's to release; may be none
+    };
+
+    // The apps the desktop shows, A to Z, without terminals (always left
+    // out) and this window.
+    std::vector<InstalledApp> InstalledApps()
+    {
+        std::vector<InstalledApp> apps;
+        std::map<std::string, int> perProgram;
+        GList *all = g_app_info_get_all();
+        auto program = [](GAppInfo *info) {
+            const char *executable = g_app_info_get_executable(info);
+            gchar *base = g_path_get_basename(executable != nullptr ? executable : "");
+            std::string name = base;
+            g_free(base);
+            return name;
+        };
+        for (GList *one = all; one != nullptr; one = one->next)
+            if (g_app_info_should_show(G_APP_INFO(one->data)))
+                ++perProgram[program(G_APP_INFO(one->data))];
+        for (GList *one = all; one != nullptr; one = one->next)
+        {
+            GAppInfo *info = G_APP_INFO(one->data);
+            const char *id = g_app_info_get_id(info);
+            if (!g_app_info_should_show(info) || id == nullptr)
+                continue;
+            InstalledApp app;
+            app.app.name = g_app_info_get_display_name(info);
+            app.app.ids.push_back(ExcludedApps::Normalized(id));
+            const char *categories = nullptr;
+            const char *windowClass = nullptr;
+            if (G_IS_DESKTOP_APP_INFO(info))
+            {
+                categories = g_desktop_app_info_get_categories(G_DESKTOP_APP_INFO(info));
+                windowClass = g_desktop_app_info_get_startup_wm_class(G_DESKTOP_APP_INFO(info));
+            }
+            if (windowClass != nullptr && *windowClass != '\0')
+                app.app.ids.push_back(ExcludedApps::Normalized(windowClass));
+            else
+            {
+                // Without a class of its own a window mostly has the
+                // program's name; not one several apps start with, or one
+                // that runs others.
+                static const char *runners[] = { "", "env", "sh", "bash", "flatpak", "snap", "java", "python3", "python", "gjs", "wine" };
+                std::string name = program(info);
+                if (perProgram[name] == 1 && std::find(std::begin(runners), std::end(runners), name) == std::end(runners))
+                    app.app.ids.push_back(ExcludedApps::Normalized(name));
+            }
+            bool terminal = ExcludedApps::IsTerminal(app.app.ids) ||
+                            (categories != nullptr && std::strstr(categories, "TerminalEmulator") != nullptr);
+            if (terminal || app.app.ids[0] == "com.tapcorrect.settings")
+                continue;
+            app.icon = g_app_info_get_icon(info);
+            if (app.icon != nullptr)
+                g_object_ref(app.icon);
+            apps.push_back(std::move(app));
+        }
+        g_list_free_full(all, g_object_unref);
+        std::sort(apps.begin(), apps.end(), [](const InstalledApp &a, const InstalledApp &b) {
+            return g_utf8_collate(a.app.name.c_str(), b.app.name.c_str()) < 0;
+        });
+        return apps;
+    }
 }
 
 class SettingsWindow
@@ -111,6 +184,7 @@ public:
         BuildGeneral();
         BuildLanguage();
         BuildAppearance();
+        BuildApps();
         BuildShortcuts();
         BuildWords();
 
@@ -174,6 +248,11 @@ public:
     void ShowPage(int page)
     {
         // A search is for one visit to the page.
+        if (page == kApps)
+        {
+            SearchApps("");
+            FillApps();
+        }
         if (page == kShortcuts)
             SearchShortcuts("");
         if (page == kWords)
@@ -201,6 +280,7 @@ public:
         gtk_toggle_button_set_active(_swatches[_settings.color], TRUE);
         ShowColor();
         _filling = false;
+        FillApps();
         FillShortcuts();
         FillWords();
     }
@@ -225,6 +305,9 @@ public:
         gtk_editable_set_text(GTK_EDITABLE(_shortcutExpansion), expansion);
         g_signal_emit_by_name(_shortcutAdd, "clicked");
     }
+    void SearchApps(const char *text) { gtk_editable_set_text(GTK_EDITABLE(_appSearch), text); }
+    const std::vector<ExcludedApp> &ListedApps() const { return _listedApps; }
+    GtkCheckButton *AppCheck(size_t index) const { return _appChecks[index]; }
     void SearchShortcuts(const char *text) { gtk_editable_set_text(GTK_EDITABLE(_shortcutSearch), text); }
     void SearchWords(const char *text) { gtk_editable_set_text(GTK_EDITABLE(_wordSearch), text); }
     const std::vector<Listed> &ListedShortcuts() const { return _listedShortcuts; }
@@ -544,6 +627,107 @@ private:
             return;
         _settings.language = _languageChoices[selected];
         Save();
+    }
+
+    void BuildApps()
+    {
+        AdwPreferencesGroup *head = Group(kApps, nullptr, T("TapCorrect does nothing in checked apps. Terminals and password fields are always left out.",
+            "In abgehakten Apps macht TapCorrect nichts. Terminals und Passwortfelder sind immer ausgenommen."));
+        _appSearch = SearchField(&SettingsWindow::FillApps);
+        adw_preferences_group_add(head, _appSearch);
+        _appGroup = Group(kApps, nullptr, nullptr);
+    }
+
+    GtkWidget *AppRow(const ExcludedApp &app, GIcon *icon, bool excluded)
+    {
+        GtkWidget *row = adw_action_row_new();
+        gchar *title = g_markup_escape_text(app.name.c_str(), -1);
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), title);
+        g_free(title);
+        if (icon != nullptr)
+        {
+            GtkWidget *image = gtk_image_new_from_gicon(icon);
+            gtk_image_set_pixel_size(GTK_IMAGE(image), 32);
+            adw_action_row_add_prefix(ADW_ACTION_ROW(row), image);
+        }
+        GtkWidget *check = gtk_check_button_new();
+        gtk_check_button_set_active(GTK_CHECK_BUTTON(check), excluded);
+        // Prefixes go in front of those already there.
+        adw_action_row_add_prefix(ADW_ACTION_ROW(row), check);
+        adw_action_row_set_activatable_widget(ADW_ACTION_ROW(row), check);
+        g_object_set_data(G_OBJECT(check), "index", GSIZE_TO_POINTER(_listedApps.size()));
+        g_signal_connect(check, "toggled", G_CALLBACK(+[](GtkCheckButton *button, gpointer self) {
+            static_cast<SettingsWindow *>(self)->AppToggled(button);
+        }), this);
+        _listedApps.push_back(app);
+        _appChecks.push_back(GTK_CHECK_BUTTON(check));
+        return row;
+    }
+
+    // The installed apps, the excluded ones first; the excluded ones this
+    // PC doesn't have folded away below.
+    void FillApps()
+    {
+        Clear(_appGroup, _appRows);
+        _listedApps.clear();
+        _appChecks.clear();
+        ExcludedApps excluded = ExcludedApps::Load(LinuxPaths::ExcludedAppsFile());
+        std::wstring search = SearchOf(_appSearch);
+        auto found = [&](const std::string &name) { return ListSearch::Matches(search, Utf8ToWide(name)); };
+        std::vector<InstalledApp> installed = InstalledApps();
+        std::vector<ExcludedApp> missing;
+        auto addMissing = [&](const std::vector<ExcludedApp> &apps) {
+            for (const ExcludedApp &app : apps)
+            {
+                bool here = std::any_of(installed.begin(), installed.end(), [&](const InstalledApp &one) {
+                    return std::any_of(one.app.ids.begin(), one.app.ids.end(), [&](const std::string &id) {
+                        return std::find(app.ids.begin(), app.ids.end(), id) != app.ids.end();
+                    });
+                });
+                if (!here && found(app.name))
+                    missing.push_back(app);
+            }
+        };
+        addMissing(ExcludedApps::Defaults());
+        addMissing(excluded.Added());
+        for (bool first : { true, false })
+        {
+            for (const InstalledApp &one : installed)
+            {
+                if (excluded.Excludes(one.app.ids) != first || !found(one.app.name))
+                    continue;
+                GtkWidget *row = AppRow(one.app, one.icon, first);
+                adw_preferences_group_add(_appGroup, row);
+                _appRows.push_back(row);
+            }
+        }
+        for (const InstalledApp &one : installed)
+            if (one.icon != nullptr)
+                g_object_unref(one.icon);
+        if (!missing.empty())
+        {
+            GtkWidget *more = adw_expander_row_new();
+            std::string title = std::string(T("Not installed", "Nicht installiert")) + " (" + std::to_string(missing.size()) + ")";
+            adw_preferences_row_set_title(ADW_PREFERENCES_ROW(more), title.c_str());
+            for (const ExcludedApp &app : missing)
+                adw_expander_row_add_row(ADW_EXPANDER_ROW(more), AppRow(app, nullptr, excluded.Excludes(app.ids)));
+            adw_expander_row_set_expanded(ADW_EXPANDER_ROW(more), !search.empty());
+            adw_preferences_group_add(_appGroup, more);
+            _appRows.push_back(more);
+        }
+        if (_listedApps.empty())
+            AddNoneFound(_appGroup, _appRows, T("No app found.", "Keine App gefunden."));
+    }
+
+    // The list keeps its order until the page is opened again, so a row
+    // doesn't jump away under the mouse.
+    void AppToggled(GtkCheckButton *button)
+    {
+        const ExcludedApp &app = _listedApps[GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(button), "index"))];
+        ExcludedApps apps = ExcludedApps::Load(LinuxPaths::ExcludedAppsFile());
+        apps.Set(app, gtk_check_button_get_active(button));
+        if (!apps.Save(LinuxPaths::ExcludedAppsFile()))
+            g_warning("tapcorrect-settings: the list of excluded apps couldn't be written");
     }
 
     void BuildShortcuts()
@@ -872,6 +1056,12 @@ private:
     GtkLabel *_colorName = nullptr;
     GtkCssProvider *_colorCss = nullptr;
 
+    GtkWidget *_appSearch = nullptr;
+    AdwPreferencesGroup *_appGroup = nullptr;
+    std::vector<GtkWidget *> _appRows;
+    std::vector<ExcludedApp> _listedApps; // as shown, with their ticks
+    std::vector<GtkCheckButton *> _appChecks;
+
     AdwSwitchRow *_shortcutsOn = nullptr;
     AdwEntryRow *_shortcutTyped = nullptr;
     AdwEntryRow *_shortcutExpansion = nullptr;
@@ -990,6 +1180,48 @@ namespace
         Check("Ubuntu's dark blue theme is blue", accentIs("Yaru-blue-dark", "", { 0, 115, 229 }));
         Check("GNOME's accent by its name", accentIs("Adwaita", "green", { 58, 148, 74 }));
         Check("GNOME without a choice is blue", accentIs("Adwaita", "", { 53, 132, 228 }));
+
+        // Excluded apps: the names an app goes by, then the page.
+        ExcludedApps none;
+        Check("a browser isn't excluded", !none.Excludes({ "firefox_firefox.desktop", "firefox_firefox" }));
+        Check("nothing known: not excluded", !none.Excludes({}));
+        Check("VS Code is, by its window class", none.Excludes({ "Code" }));
+        Check("a password manager is, by its desktop file", none.Excludes({ "org.keepassxc.KeePassXC.desktop" }));
+        Check("a terminal always is", none.Excludes({ "org.gnome.Terminal.desktop" }));
+        for (const ExcludedApp &app : ExcludedApps::Defaults())
+            for (const std::string &id : app.ids)
+                if (ExcludedApps::Normalized(id) != id || ExcludedApps::IsTerminal({ id }))
+                    Check("the default's name is stored as compared", false, id);
+        auto listOnDisk = [] { return ReadWholeFile(LinuxPaths::ExcludedAppsFile()); };
+        auto tick = [&](const char *name, bool on) {
+            window.SearchApps(name);
+            const auto &apps = window.ListedApps();
+            for (size_t i = 0; i < apps.size(); ++i)
+                if (apps[i].name == name)
+                {
+                    bool was = gtk_check_button_get_active(window.AppCheck(i));
+                    gtk_check_button_set_active(window.AppCheck(i), on);
+                    return was != on;
+                }
+            return false;
+        };
+        Check("Bitwarden is ticked, and can be unticked", tick("Bitwarden", false), listOnDisk());
+        Check("the engine's list follows", !ExcludedApps::Load(LinuxPaths::ExcludedAppsFile()).Excludes({ "Bitwarden" })
+            && ExcludedApps::Load(LinuxPaths::ExcludedAppsFile()).Excludes({ "keepassxc" }), listOnDisk());
+        Check("ticked again, nothing differs from the defaults", tick("Bitwarden", true) && listOnDisk().empty(), listOnDisk());
+        // Installed for the test by settings.sh.
+        Check("an installed app can be ticked", tick("Fjord Notes", true), std::to_string(window.ListedApps().size()));
+        ExcludedApps stored = ExcludedApps::Load(LinuxPaths::ExcludedAppsFile());
+        Check("it is excluded by its desktop file and its window class", stored.Excludes({ "com.example.Fjord.desktop" })
+            && stored.Excludes({ "fjord-notes" }) && !stored.Excludes({ "com.example.Other" }), listOnDisk());
+        window.SearchApps("");
+        window.ShowPage(kApps);
+        Check("excluded ones come first", !window.ListedApps().empty() && window.ListedApps()[0].name == "Fjord Notes");
+        window.SearchApps("Fjord Terminal");
+        Check("terminals aren't offered", window.ListedApps().empty());
+        Check("and unticked again", tick("Fjord Notes", false) && listOnDisk().empty(), listOnDisk());
+        window.SearchApps("");
+        window.ShowPage(kGeneral);
 
         window.TypeShortcut("x1", "nope");
         Check("a shortcut with a digit is refused", !window.ShortcutMessage().empty(), window.ShortcutMessage());

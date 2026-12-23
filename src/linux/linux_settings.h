@@ -11,6 +11,7 @@
 // process for every app, so no shared memory is needed as on Windows.
 //
 //   ~/.config/tapcorrect/settings.conf     enabled=1, language=de, ...
+//   ~/.config/tapcorrect/excluded_apps.txt (see excluded_apps.h)
 //   ~/.local/share/tapcorrect/learned_words.txt, shortcuts.txt
 //
 // (XDG_CONFIG_HOME and XDG_DATA_HOME are followed.)
@@ -42,6 +43,7 @@ namespace LinuxPaths
     std::filesystem::path DataFolder();
     inline std::filesystem::path SettingsFile() { return ConfigFolder() / "settings.conf"; }
     inline std::filesystem::path LearnedWordsFile() { return DataFolder() / "learned_words.txt"; }
+    inline std::filesystem::path ExcludedAppsFile() { return ConfigFolder() / "excluded_apps.txt"; }
     inline std::filesystem::path ShortcutsFile() { return DataFolder() / "shortcuts.txt"; }
     // The word lists: next to the program (a build), else where the
     // package puts them.

@@ -8,7 +8,8 @@ place next to the cursor and saves pictures of it.
     real_session.py <app> <picture folder>
 
 app: editor (GNOME Text Editor), firefox, writer (LibreOffice), terminal
-(must stay untouched: excluded). The app is started by the script and
+(must stay untouched: excluded), editor-excluded and firefox-excluded (the
+same apps on the user's list of excluded apps, for this run only). The app is started by the script and
 closed afterwards. Needs the helper extension (tests/linux_e2e/gnome)
 enabled in that session, gir1.2-atspi-2.0, and the session's environment
 (DBUS_SESSION_BUS_ADDRESS, WAYLAND_DISPLAY, XDG_RUNTIME_DIR).
@@ -438,7 +439,7 @@ def typing(run):
 
 
 def excluded(run):
-    """A terminal is on the excluded list: no bar, nothing changed."""
+    """An excluded app: no bar, nothing changed."""
     h = run.helper
     run.language('en', warm_up=False)
     time.sleep(1)
@@ -458,16 +459,29 @@ class NotAnswering(Exception):
 
 def main():
     app, shots = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else None)
+    app, _, listed = app.partition('-')
     if shots:
         os.makedirs(shots, exist_ok=True)
     print('input sources:', Helper().source('tapcorrect'))
-    run = Run(app, shots)
+    apps = os.path.expanduser('~/.config/tapcorrect/excluded_apps.txt')
+    before = open(apps).read() if os.path.exists(apps) else None
+    if listed:
+        with open(apps, 'w') as file:
+            file.write({'editor': '+org.gnome.texteditor\tText Editor\n', 'firefox': '+firefox_firefox\tFirefox\n'}[app])
+    run = None
     try:
-        (excluded if app == 'terminal' else typing)(run)
+        run = Run(app, shots)
+        (excluded if listed or app == 'terminal' else typing)(run)
     except NotAnswering:
         pass
     finally:
-        run.close()
+        if run is not None:
+            run.close()
+        if listed and before is None:
+            os.remove(apps)
+        elif listed:
+            with open(apps, 'w') as file:
+                file.write(before)
     print(f'{run.passed} passed, {run.failed} failed')
     sys.exit(1 if run.failed else 0)
 
