@@ -68,7 +68,10 @@ param(
     # range once kept the first letter of a correction ("ggewechselt").
     # "atlaskit": Atlassian's comment editor (Jira, Confluence), a ProseMirror
     # editor with many plugins of its own, built by tools\e2e\atlaskit\build.ps1.
-    [ValidateSet("textarea", "rich", "prosemirror", "atlaskit", "slate", "lexical", "quill", "password", "email", "url")]
+    # "input": a one-line text field; "react": the same, its text written back
+    # by React after every change (a title field on GitHub). Both a short
+    # suite of their own, with a file dialog opened from the page.
+    [ValidateSet("textarea", "rich", "prosemirror", "atlaskit", "slate", "lexical", "quill", "input", "react", "password", "email", "url")]
     [string]$Field = "textarea",
 
     # The text service DLL that counts as the current build (default: this
@@ -350,6 +353,38 @@ public static class PiE2E
         return title.ToString();
     }
 
+
+    // Presses a dialog's Cancel button (WM_COMMAND, IDCANCEL).
+    public static void Cancel(IntPtr dialog) { SendMessageW(dialog, 0x0111, (IntPtr)2, IntPtr.Zero); }
+
+    public static string ClassOf(IntPtr hwnd)
+    {
+        StringBuilder cls = new StringBuilder(256);
+        GetClassNameW(hwnd, cls, cls.Capacity);
+        return cls.ToString();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct GUITHREADINFO { public int cbSize; public int flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public RECT rcCaret; }
+    [DllImport("user32.dll")] static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr SendMessageText(IntPtr hwnd, uint msg, IntPtr w, StringBuilder text);
+
+    // The control with the focus in the target window, or zero.
+    public static IntPtr FocusedControl()
+    {
+        GUITHREADINFO info = new GUITHREADINFO();
+        info.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+        return GetGUIThreadInfo(TargetThread, ref info) ? info.hwndFocus : IntPtr.Zero;
+    }
+
+    public static string FocusedControlText()
+    {
+        IntPtr focus = FocusedControl();
+        if (focus == IntPtr.Zero) return "";
+        StringBuilder text = new StringBuilder(512);
+        SendMessageText(focus, 0x000D, (IntPtr)text.Capacity, text); // WM_GETTEXT
+        return text.ToString();
+    }
 
     public static IntPtr FindWindowByTitle(string fragment)
     {
@@ -789,7 +824,7 @@ try {
         } elseif ($Field -eq "prosemirror") {
             Set-Content -Path $page -Encoding ASCII -Value ("<!doctype html><title>$marker</title><div id=e style='width:600px;min-height:200px;border:1px solid #888'></div>$eventLog" +
                 "<script type=module>import {Editor} from 'https://cdn.jsdelivr.net/npm/@tiptap/core@2.1.13/+esm';import StarterKit from 'https://cdn.jsdelivr.net/npm/@tiptap/starter-kit@2.1.13/+esm';" +
-                "const ed=new Editor({element:document.getElementById('e'),extensions:[StarterKit],autofocus:true,onCreate:()=>{window.__title('');},onUpdate:({editor})=>{window.__title(editor.getText());}});" +
+                "const ed=new Editor({element:document.getElementById('e'),extensions:[StarterKit],autofocus:true,onCreate:()=>{requestIdleCallback(()=>window.__title(''));},onUpdate:({editor})=>{window.__title(editor.getText());}});" +
                 "document.addEventListener('keydown',ev=>{if(ev.key==='F8'){ev.preventDefault();ed.commands.insertContent('$rest');}});</script>$navigation")
             $script:ReadText = $titleReader
             $script:ReadLog = $eventReader
@@ -838,12 +873,31 @@ try {
             $script:ReadLog = $eventReader
         } elseif ($Field -eq "quill") {
             # A Quill editor (2.x, no toolbar), from esm.sh. Its text always
-            # ends in a newline of its own.
-            Set-Content -Path $page -Encoding ASCII -Value ("<!doctype html><title>$marker</title><div id=e style='width:600px;min-height:200px;border:1px solid #888'></div>$eventLog" +
+            # ends in a newline of its own. Its style sheet keeps spaces as
+            # they are; without that rule Firefox drops one at the end.
+            Set-Content -Path $page -Encoding ASCII -Value ("<!doctype html><title>$marker</title><style>.ql-editor{white-space:pre-wrap}</style><div id=e style='width:600px;min-height:200px;border:1px solid #888'></div>$eventLog" +
                 "<script type=module>import Quill from 'https://esm.sh/quill@2.0.2';const q=new Quill('#e',{});" +
                 "q.on('text-change',()=>{window.__title(q.getText().replace(/\n`$/,''));});" +
                 "setTimeout(()=>{window.__title('');q.focus();},300);" +
                 "document.addEventListener('keydown',ev=>{if(ev.key==='F8'){ev.preventDefault();const r=q.getSelection(true);q.insertText(r.index,'$rest','user');q.setSelection(r.index+'$rest'.length,0,'user');}});</script>$navigation")
+            $script:ReadText = $titleReader
+            $script:ReadLog = $eventReader
+        } elseif ($Field -eq "input" -or $Field -eq "react") {
+            # F9 opens a file dialog, for typing a name there. F8 makes the
+            # page slow: busy for a while after every key.
+            $picker = "<input type=file id=f style='position:fixed;top:300px'><script>document.addEventListener('keyup',function(ev){if(ev.key==='F9')document.getElementById('f').click();});" +
+                "var slow=false;document.addEventListener('keydown',function(ev){if(ev.key==='F8'){ev.preventDefault();slow=!slow;}});" +
+                "document.addEventListener('input',function(){if(slow){var until=performance.now()+150;while(performance.now()<until);}},true);</script>"
+            if ($Field -eq "input") {
+                Set-Content -Path $page -Encoding ASCII -Value ("<!doctype html><title>$marker</title><input id=t type=text style='width:600px'>$eventLog" +
+                    "<script>var t=document.getElementById('t');t.addEventListener('input',function(){window.__title(t.value);});window.__title('');t.focus();</script>$picker")
+            } else {
+                Set-Content -Path $page -Encoding ASCII -Value ("<!doctype html><title>$marker</title><div id=e></div>$eventLog" +
+                    "<script type=module>import React from 'https://esm.sh/react@18.3.1';import {createRoot} from 'https://esm.sh/react-dom@18.3.1/client';" +
+                    "function F(){const [v,set]=React.useState('');React.useEffect(()=>{window.__title(v);},[v]);" +
+                    "return React.createElement('input',{type:'text',autoFocus:true,style:{width:'600px'},value:v,onChange:e=>set(e.target.value)});}" +
+                    "createRoot(document.getElementById('e')).render(React.createElement(F));</script>$picker")
+            }
             $script:ReadText = $titleReader
             $script:ReadLog = $eventReader
         } else {
@@ -920,7 +974,7 @@ try {
     }
 
     # An Electron app takes a while to its first window.
-    $windowTries = if ($App -eq "marktext") { 300 } else { 50 }
+    $windowTries = if ($App -eq "marktext" -or $App -eq "firefox") { 300 } else { 50 }
     for ($i = 0; $i -lt $windowTries -and $hwnd -eq [IntPtr]::Zero; $i++) {
         Start-Sleep -Milliseconds 200
         $hwnd = [PiE2E]::FindWindowByTitle($marker)
@@ -981,7 +1035,7 @@ try {
     }
     Start-Sleep -Milliseconds $(if ($App -eq "marktext") { 4000 } else { 1500 })  # page load + autofocus
     # This editor comes over the network, and keys before it's there are lost.
-    if ($Field -eq "prosemirror" -or $Field -eq "atlaskit" -or $Field -eq "slate" -or $Field -eq "lexical" -or $Field -eq "quill" -or $App -eq "firefox") {
+    if ($Field -eq "prosemirror" -or $Field -eq "atlaskit" -or $Field -eq "slate" -or $Field -eq "lexical" -or $Field -eq "quill" -or $Field -eq "react" -or $App -eq "firefox") {
         for ($i = 0; $i -lt 150 -and [PiE2E]::WindowTitle($hwnd) -notmatch '\|'; $i++) { Start-Sleep -Milliseconds 200 }
         if ([PiE2E]::WindowTitle($hwnd) -notmatch '\|') { throw "The editor didn't load." }
         Start-Sleep -Milliseconds 300
@@ -1056,6 +1110,90 @@ try {
         Write-Host ""
         Write-Host "App: $App, Spanish (pid $targetPid) - DLL: $build" -ForegroundColor Cyan
         Write-Host "Popup visible while typing 'tambien': $popupSeen" -ForegroundColor Cyan
+        $results | Format-Table -AutoSize | Out-String -Width 400 | Write-Host
+        return
+    }
+
+    # One-line fields: corrected as in a text area, at three typing speeds,
+    # taken back by Backspace; then a name typed into a file dialog the page
+    # opens, where every letter has to arrive.
+    if ($Field -eq "input" -or $Field -eq "react") {
+        $lineCases = if ($languageValue -eq 1) { @(@("vieleicht", "vielleicht"), @("nciht", "nicht"), @("haus", "Haus")) }
+            else { @(@("teh", "the"), @("sone", "some"), @("wnat", "want"), @("didn", "didn't")) }
+        foreach ($speed in @(@(20, 40), @(20, 120), @(8, 12))) {
+            foreach ($case in $lineCases) {
+                Clear-Field; Settle 400
+                [PiE2E]::HoldMs = $speed[0]; [PiE2E]::GapMs = $speed[1]
+                try { [PiE2E]::TypeText("1 " + $case[0]); [PiE2E]::Tap(0x20) }
+                finally { [PiE2E]::HoldMs = 20; [PiE2E]::GapMs = 40 }
+                Settle 900
+                Check "one line: $($case[0]) + Space ($($speed[0])/$($speed[1]) ms)" ("1 " + $case[1] + " ")
+            }
+        }
+        $case = $lineCases[0]
+        Clear-Field; Settle 400
+        [PiE2E]::TypeText("1 " + $case[0]); Settle 500
+        $popupSeen = [PiE2E]::IsPopupVisible($targetPid)
+        [PiE2E]::Tap(0x20); Settle 700
+        [PiE2E]::Tap(0x08); Settle 700
+        Check "one line: then Backspace -> as typed" ("1 " + $case[0])
+        Clear-Field; Settle 400
+        [PiE2E]::TypeText("1 " + $case[0] + " 2 " + $case[0] + ","); Settle 900
+        Check "one line: two in a row, the second by a comma" ("1 " + $case[1] + " 2 " + $case[1] + ",")
+
+        $page0 = [PiE2E]::Target; $thread0 = [PiE2E]::TargetThread
+        # A page that can't keep up reports its text several keys late. Each
+        # word may stay as typed there, but nothing else may change.
+        Clear-Field; Settle 400
+        [PiE2E]::Tap(0x77)   # F8
+        foreach ($sentence in @("teh wnat didn't sone", "didn't teh glaube das teh")) {
+            $accepted = @("1 ")
+            foreach ($part in $sentence.Split(" ")) {
+                $ways = @($part)
+                foreach ($case in $lineCases) { if ($case[0] -ceq $part) { $ways += $case[1] } }
+                $accepted = @(foreach ($start in $accepted) { foreach ($way in $ways) { "$start$way " } })
+            }
+            [PiE2E]::TypeText("1 $sentence "); Start-Sleep -Milliseconds 5000
+            Check-Any "slow page: no word damaged ($sentence)" $accepted
+            Clear-Field; Start-Sleep -Milliseconds 1500
+        }
+        [PiE2E]::Tap(0x77); Settle 400
+
+        # The page's own file dialog, then the browser's Save As dialog.
+        foreach ($kind in @("file dialog", "save dialog")) {
+            if ($kind -eq "file dialog") { [PiE2E]::Tap(0x78) } else { [PiE2E]::Chord(0x11, 0x53) }   # F9, Ctrl+S
+            $dialog = [IntPtr]::Zero
+            for ($i = 0; $i -lt 60 -and $dialog -eq [IntPtr]::Zero; $i++) {
+                Start-Sleep -Milliseconds 250
+                $front = [PiE2E]::GetForegroundWindow()
+                if ($front -ne $page0 -and [PiE2E]::ClassOf($front) -eq "#32770") { $dialog = $front }
+            }
+            if ($dialog -eq [IntPtr]::Zero) {
+                $results.Add([pscustomobject]@{ Case = "${kind}: opens"; Result = "FAIL"; Expected = "a dialog in front"; Actual = "none"; Polls = $i })
+            } else {
+                Start-Sleep -Milliseconds 1500
+                $dialogPid = [uint32]0
+                [PiE2E]::Target = $dialog
+                [PiE2E]::TargetThread = [PiE2E]::GetWindowThreadProcessId($dialog, [ref]$dialogPid)
+                # The name field gets the focus only once the dialog is complete.
+                for ($i = 0; $i -lt 40 -and [PiE2E]::ClassOf([PiE2E]::FocusedControl()) -ne "Edit"; $i++) { Start-Sleep -Milliseconds 250 }
+                Start-Sleep -Milliseconds 300
+                Write-Host "${kind}: focus on '$([PiE2E]::ClassOf([PiE2E]::FocusedControl()))', process $((Get-Process -Id $dialogPid).ProcessName) $dialogPid (the page: $targetPid)"
+                $typed = "teh sone vieleicht2"
+                [PiE2E]::TypeText($typed)
+                Start-Sleep -Milliseconds 700
+                $name = [PiE2E]::FocusedControlText()
+                $results.Add([pscustomobject]@{ Case = "${kind}: every letter arrives"; Result = $(if ($name.Length -ge $typed.Length -and $name.EndsWith("2")) { "PASS" } else { "FAIL" });
+                    Expected = (Show $typed); Actual = (Show $name); Polls = 1 })
+                [PiE2E]::Cancel($dialog)
+                Start-Sleep -Milliseconds 700
+                [PiE2E]::Target = $page0; [PiE2E]::TargetThread = $thread0
+                [void][PiE2E]::Focus($page0)
+            }
+        }
+        Write-Host ""
+        Write-Host "App: $App, $Field field (pid $targetPid) - DLL: $build" -ForegroundColor Cyan
+        Write-Host "Popup visible while typing: $popupSeen" -ForegroundColor Cyan
         $results | Format-Table -AutoSize | Out-String -Width 400 | Write-Host
         return
     }

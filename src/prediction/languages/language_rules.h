@@ -137,6 +137,16 @@ public:
         (void)lowerRest;
         return false;
     }
+    // The right spelling of a word typed with letters that stand in for one
+    // the keyboard may lack, empty if it's fine: German "gross", with ss
+    // for the sharp s. Lowercase; capitalized: typed with a capital, so
+    // it may be a name.
+    virtual std::wstring StandardSpellingOf(const std::wstring &lowerWord, bool capitalized) const
+    {
+        (void)lowerWord;
+        (void)capitalized;
+        return {};
+    }
     // A borrowed word with this language's ending: the best count the
     // borrowed language has for a stem of the word (German "switch-en",
     // "ge-merged"), 0 if the language doesn't put its endings on borrowed

@@ -73,8 +73,18 @@ namespace
                 lowerRest == L"lern" || lowerRest == L"lers";
         }
         float BorrowedStemCount(const std::wstring &lowerWord, const Dictionary &other, const WordCounts &otherCounts) const override;
+        std::wstring StandardSpellingOf(const std::wstring &lowerWord, bool capitalized) const override;
 
     private:
+        // How much more common the spelling with the sharp s has to be. The
+        // list has plenty of "gross" and "weiss", all far rarer; real pairs
+        // ("Masse", "Busse", "schoss") are about as common as each other.
+        static constexpr int kSharpSRatio = 4;
+        // A capital the list doesn't have with ss may be a name or a town
+        // ("Strauss", "Assen"): the counts have to prefer the sharp s.
+        static constexpr float kSharpSNameRatio = 2.0f;
+        // A word only the counts know.
+        static constexpr float kSharpSMinCount = 50.0f;
         bool IsKnownSmall(const std::wstring &lowerWord) const;
         bool IsInfinitive(const std::wstring &lowerWord) const;
         bool IsParticiple(const std::wstring &lowerWord) const;
@@ -559,6 +569,29 @@ namespace
             return true;
         return lowerStem.size() >= kSpokenSMinStemLength && !dictionary.IsValidCasing(Capitalize(lowerStem)) &&
             !_nounMarkers.contains(lowerStem);
+    }
+
+    std::wstring GermanRules::StandardSpellingOf(const std::wstring &lowerWord, bool capitalized) const
+    {
+        std::wstring best;
+        int bestFrequency = -1;
+        for (size_t at = lowerWord.find(L"ss", 1); at != std::wstring::npos; at = lowerWord.find(L"ss", at + 1))
+        {
+            std::wstring sharp = lowerWord.substr(0, at) + wchar_t(0x00DF) + lowerWord.substr(at + 2);
+            int frequency = _words.FrequencyOf(sharp);
+            int typed = _words.FrequencyOf(lowerWord);
+            float count = _counts ? _counts->CountOf(sharp) : 0.0f;
+            float typedCount = _counts ? _counts->CountOf(lowerWord) : 0.0f;
+            bool better = typed > 0 ? frequency >= typed * kSharpSRatio
+                : frequency > 0 ? !capitalized || count >= typedCount * kSharpSNameRatio
+                : count >= kSharpSMinCount && count >= typedCount * kSharpSRatio;
+            if (better && frequency > bestFrequency)
+            {
+                best = sharp;
+                bestFrequency = frequency;
+            }
+        }
+        return best;
     }
 
     float GermanRules::BorrowedStemCount(const std::wstring &lowerWord, const Dictionary &other, const WordCounts &otherCounts) const

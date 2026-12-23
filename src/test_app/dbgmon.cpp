@@ -32,6 +32,6 @@ int wmain()
 
         DWORD pid = *reinterpret_cast<DWORD *>(view);
         const char *text = reinterpret_cast<const char *>(view) + sizeof(DWORD);
-        printf("[pid %lu] %s", pid, text);
+        printf("%7llu.%03llu [pid %lu] %s", GetTickCount64() / 1000 % 10000000, GetTickCount64() % 1000, pid, text);
     }
 }

@@ -391,6 +391,7 @@ private:
     std::unordered_set<std::wstring> _abbreviations;
     // What this language does differently (languages/language_rules.h);
     // none until Load.
+    bool _writesSharpS = true; // KeyboardLayout::WritesSharpS
     std::unique_ptr<LanguageRules> _rules = std::make_unique<LanguageRules>();
     // Optional, see WordCounts; shared with every engine of the process that
     // loads the same file (WordCounts::Shared).

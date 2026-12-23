@@ -99,6 +99,10 @@ $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
 # Called with -File, "a,b" arrives as one suite; it's two.
 $Suites = @($Suites | ForEach-Object { $_ -split "," } | Where-Object { $_ })
+# Firefox belongs to the default suites where there is one to copy.
+if (-not $PSBoundParameters.ContainsKey("Suites") -and (Test-Path (Join-Path (Split-Path -Parent $PSScriptRoot) "build\firefox\firefox.exe"))) {
+    $Suites += "firefox:en:slate", "firefox:en:lexical", "firefox:en:input"
+}
 
 # The kept sandbox (-Keep): build\sandbox\kept is mapped read-write at
 # C:\kept; it touches "alive" every two seconds and takes each run from a
@@ -259,7 +263,7 @@ if ($Keep) {
     else { Remove-Item (Join-Path $keptDir "alive"), (Join-Path $keptDir "stop") -ErrorAction SilentlyContinue }
 }
 else {
-    $networking = if ($Suites | Where-Object { $_ -like "*:prosemirror" -or $_ -like "*:slate" -or $_ -like "*:lexical" -or $_ -like "*:quill" }) { "Enable" } else { "Disable" }
+    $networking = if ($Suites | Where-Object { $_ -like "*:prosemirror" -or $_ -like "*:slate" -or $_ -like "*:lexical" -or $_ -like "*:quill" -or $_ -like "*:react" }) { "Enable" } else { "Disable" }
     $suiteArgs = ($Suites | ForEach-Object { "'$_'" }) -join ","
     $command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command `"& 'C:\pi\scripts\sandbox_inside.ps1' -Suites $suiteArgs$setupArg$insideArgs`""
     $resultsMount = $resultsDir

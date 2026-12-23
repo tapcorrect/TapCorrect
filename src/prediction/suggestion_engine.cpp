@@ -1062,6 +1062,24 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     {
         contraction = sStem + L"'s";
     }
+    // "gross", "strasse" typed with ss for the sharp s
+    // (LanguageRules::StandardSpellingOf). Not in capitals, where ss is
+    // right, nor for a learned word.
+    auto standardSpelling = [&](const std::wstring &text)
+    {
+        std::wstring spelling = _writesSharpS && !allCapitals
+            ? _rules->StandardSpellingOf(ToLower(text), CharClasses::IsUpper(text[0])) : std::wstring();
+        return spelling.empty() ? spelling : MatchLeadingCase(text, dictionary.CanonicalCasingOf(spelling));
+    };
+    bool sharpS = false;
+    if (!contraction && !isLearned && !isExtraAsTyped)
+    {
+        if (std::wstring spelling = standardSpelling(word); !spelling.empty())
+        {
+            contraction = spelling;
+            sharpS = true;
+        }
+    }
 
     // Middle is whatever Space will do. Priority, highest first:
     // 0. The contraction override above, if any.
@@ -1399,6 +1417,19 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     // whatever wins the middle, the right slot shows the best other
     // candidate.
     auto completions = SuggestCompletions(word);
+    // Offered in the standard spelling too, once.
+    for (Candidate &c : completions)
+    {
+        if (std::wstring spelling = standardSpelling(c.text); !spelling.empty())
+            c.text = spelling;
+    }
+    if (completions.size() == 2 && ToLower(completions[0].text) == ToLower(completions[1].text))
+        completions.pop_back();
+    if (wordCorrection)
+    {
+        if (std::wstring spelling = standardSpelling(wordCorrection->text); !spelling.empty())
+            wordCorrection->text = spelling;
+    }
     std::vector<Candidate> alternatives = completions;
     if (contraction || capitalized || nameWins)
         completions.clear();
@@ -1505,7 +1536,7 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     {
         middle = *contraction;
         middleIsActive = true;
-        why = L"contraction";
+        why = sharpS ? L"sharp s" : L"contraction";
         right = otherThan(middle);
     }
     else if (capitalized)
@@ -1670,6 +1701,7 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
 
 void SuggestionEngine::SetKeyboardLayout(const KeyboardLayout &keyboard)
 {
+    _writesSharpS = keyboard.WritesSharpS();
     _autocorrector.SetKeyboardLayout(keyboard);
     _nameCorrector.SetKeyboardLayout(keyboard);
     _learnedCorrector.SetKeyboardLayout(keyboard);

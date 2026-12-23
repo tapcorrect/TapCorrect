@@ -17,6 +17,7 @@
 #include "../src/common/update_key.h"
 #include "../src/common/update_manifest.h"
 #include "../src/tip/brake.h"
+#include "../src/tip/typed_keys.h"
 #include "../src/tray/installer_file.h"
 #include "../src/tray/last_check.h"
 
@@ -378,6 +379,22 @@ static void TestBackgroundWriter()
     Check(L"background writer: not on the caller's thread", otherThread);
 }
 
+// Whether a page has caught up with the keys.
+void TestTypedKeys()
+{
+    Check(L"typed keys: the page has them all", TextHasTypedKeys(L"1 teh ", L"teh "));
+    Check(L"typed keys: nothing typed, nothing missing", TextHasTypedKeys(L"", L""));
+    Check(L"typed keys: the page is a key behind", !TextHasTypedKeys(L"1 te", L"teh"));
+    Check(L"typed keys: the space is missing", !TextHasTypedKeys(L"1 teh", L"teh "));
+    Check(L"typed keys: an empty field", !TextHasTypedKeys(L"", L"t"));
+    Check(L"typed keys: another mark is another text", !TextHasTypedKeys(L"1 teh \"", L"1 teh ?"));
+    Check(L"typed keys: a comma is no period", !TextHasTypedKeys(L"teh,", L"teh."));
+    Check(L"typed keys: the page capitalized", TextHasTypedKeys(L"Teh ", L"teh "));
+    Check(L"typed keys: a no-break space", TextHasTypedKeys(std::wstring(L"teh") + wchar_t(0x00A0), L"teh "));
+    Check(L"typed keys: a typographic quote", TextHasTypedKeys(std::wstring(1, wchar_t(0x201C)) + L"teh", L"\"teh"));
+    Check(L"typed keys: a typographic apostrophe", TextHasTypedKeys(std::wstring(L"don") + wchar_t(0x2019) + L"t", L"don't"));
+}
+
 // Last of all: once engaged, the brake stays engaged for the process.
 static void TestBrake()
 {
@@ -460,5 +477,6 @@ void RunWindowsChecks()
     TestLogText();
     TestDiagnostics();
     TestBackgroundWriter();
+    TestTypedKeys();
     TestBrake();
 }

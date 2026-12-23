@@ -200,7 +200,15 @@ KeyboardLayout SpanishKeyboard()
     return KeyboardLayout(L"qwertyuiop", middle, L"zxcvbnm");
 }
 
+KeyboardLayout SwissKeyboard()
+{
+    KeyboardLayout keyboard = KeyboardLayout::Qwertz();
+    keyboard.SetWritesSharpS(false);
+    return keyboard;
+}
+
 KeyboardLayout KeyboardNamed(const std::wstring &name)
 {
-    return name == L"qwertz" ? KeyboardLayout::Qwertz() : name == L"es" ? SpanishKeyboard() : KeyboardLayout::Qwerty();
+    return name == L"qwertz" ? KeyboardLayout::Qwertz() : name == L"es" ? SpanishKeyboard()
+        : name == L"swiss" ? SwissKeyboard() : KeyboardLayout::Qwerty();
 }

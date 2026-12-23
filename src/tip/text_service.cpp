@@ -1,4 +1,5 @@
 #include "text_service.h"
+#include "typed_keys.h"
 #include "dllmain.h"
 #include "edit_session.h"
 #include "guids.h"
@@ -126,7 +127,16 @@ namespace
             }
             return keys;
         };
-        return KeyboardLayout(row(0x10, 0x1B), row(0x1E, 0x28), row(0x2C, 0x35));
+        KeyboardLayout keyboard(row(0x10, 0x1B), row(0x1E, 0x28), row(0x2C, 0x35));
+        // The low word is the input language, the high word the keyboard.
+        auto isSwiss = [](WORD language)
+        {
+            return language == MAKELANGID(LANG_GERMAN, SUBLANG_GERMAN_SWISS) ||
+                language == MAKELANGID(LANG_GERMAN, SUBLANG_GERMAN_LIECHTENSTEIN);
+        };
+        ULONG_PTR handle = reinterpret_cast<ULONG_PTR>(layout);
+        keyboard.SetWritesSharpS(!isSwiss(LOWORD(handle)) && !isSwiss(HIWORD(handle)));
+        return keyboard;
     }
 
     // Owns a COM reference for as long as an edit session's callback might
@@ -181,8 +191,26 @@ namespace
         caret->Release();
     }
 
+    // The same text, a no-break space (0x00A0) counting as a space: that's
+    // what a web page's editor makes of one at the end of a line. The
+    // invisible characters an editor puts into an empty line don't count.
+    bool SameText(const std::wstring &a, const std::wstring &b)
+    {
+        auto visible = [](const std::wstring &text)
+        {
+            std::wstring out;
+            for (wchar_t c : text)
+            {
+                if (c != 0xFEFF && c != 0x200B)
+                    out += c == 0x00A0 ? L' ' : c;
+            }
+            return out;
+        };
+        return visible(a) == visible(b);
+    }
+
     // The range of the text right before the caret, if that text is exactly
-    // text; otherwise null (a selection, or something else there). The
+    // text (SameText); otherwise null (a selection, or something else there). The
     // caller owns it. Ranges held across edits drift in a browser, which
     // replays our own steps after the fact, so
     // what we wrote is found again by its text, at the moment it's needed.
@@ -204,7 +232,7 @@ namespace
                 SUCCEEDED(range->ShiftStart(ec, -static_cast<LONG>(text.size()), &shifted, nullptr)) &&
                 shifted == -static_cast<LONG>(text.size()) &&
                 SUCCEEDED(range->GetText(ec, 0, &there[0], static_cast<ULONG>(text.size()), &read)) &&
-                read == text.size() && there == text;
+                read == text.size() && SameText(there, text);
         }
         sel.range->Release();
         if (!found && range != nullptr)
@@ -583,41 +611,37 @@ void TextService::UnadviseThreadMgrSink()
     _threadMgrEventSinkCookie = TF_INVALID_COOKIE;
 }
 
-// Firefox, Thunderbird and the other Gecko programs (see
-// _keyDownOnlyWhenTestEats): known by the program's name from the first key
-// on, or else by Gecko's window class on the context's window or its
-// top-level window (a fork not named here).
+// Whether this window, or the top-level window it sits in, is one of Gecko's
+// own (MozillaWindowClass, MozillaDialogClass and the like).
+static bool IsMozillaWindow(HWND hwnd)
+{
+    for (HWND window : { hwnd, GetAncestor(hwnd, GA_ROOT) })
+    {
+        wchar_t className[64] = {};
+        if (window != nullptr && GetClassNameW(window, className, 64) > 0 && wcsncmp(className, L"Mozilla", 7) == 0)
+            return true;
+    }
+    return false;
+}
+
+// A field of Firefox, Thunderbird or another Gecko program (see
+// _keyDownOnlyWhenTestEats). Known by its window, never by the program: a
+// file dialog runs in the program too, and its fields are ordinary Windows
+// controls that would lose every claimed key. A view that has no window yet
+// has the one with the thread's focus.
 static bool IsMozillaContext(ITfContext *context)
 {
-    static const bool s_geckoExe = []
-    {
-        const std::wstring exe = AppExclusions::CurrentExe();
-        for (const wchar_t *gecko : { L"firefox.exe", L"librewolf.exe", L"waterfox.exe",
-                 L"floorp.exe", L"zen.exe", L"thunderbird.exe" })
-        {
-            if (exe == gecko)
-                return true;
-        }
-        return false;
-    }();
-    if (s_geckoExe)
-        return true;
-    bool mozilla = false;
+    HWND hwnd = nullptr;
     ITfContextView *view = nullptr;
     if (context != nullptr && SUCCEEDED(context->GetActiveView(&view)) && view != nullptr)
     {
-        HWND hwnd = nullptr;
-        if (SUCCEEDED(view->GetWnd(&hwnd)) && hwnd != nullptr)
-        {
-            wchar_t className[64] = {};
-            mozilla = GetClassNameW(hwnd, className, 64) > 0 && wcscmp(className, L"MozillaWindowClass") == 0;
-            HWND root = GetAncestor(hwnd, GA_ROOT);
-            if (!mozilla && root != nullptr && GetClassNameW(root, className, 64) > 0)
-                mozilla = wcscmp(className, L"MozillaWindowClass") == 0;
-        }
+        if (FAILED(view->GetWnd(&hwnd)))
+            hwnd = nullptr;
         view->Release();
     }
-    return mozilla;
+    if (hwnd == nullptr)
+        hwnd = GetFocus();
+    return hwnd != nullptr && IsMozillaWindow(hwnd);
 }
 
 void TextService::SetFocusedContext(ITfContext *context)
@@ -706,6 +730,10 @@ try
         _currentWordRange = nullptr;
     }
     _session.FocusChanged();
+    _typedTail.clear();
+    _seenBefore.clear();
+    _lateKeys.clear();
+    _typedTailBeforeKey.clear();
     _typing = false;
 
     SetFocusedContext(context);
@@ -1001,6 +1029,7 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
     WordAtCaret at;
     if (collapsed && ReadWordAtCaret(ec, sel.range, at))
     {
+        _seenBefore = at.before;
         // An echo of our own stepwise edit (see _ownEditStates): the host
         // reporting a state we left behind a moment ago. Nothing happened.
         if (!_ownEditStates.empty())
@@ -1020,6 +1049,19 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
             if (!echo)
                 _ownEditStates.clear();
         }
+        if (ApplyLateKeys(at))
+        {
+            if (at.wordRange != nullptr)
+                at.wordRange->Release();
+            sel.range->Release();
+            view->Release();
+            return;
+        }
+        // The page is still reporting a word that was typed before the Space
+        // or mark behind it: several letters at once here are typed, not
+        // pasted, whatever the count of keys since that Space says.
+        if (!_lateKeys.empty() && !at.suggestions.word.empty())
+            _session.KeyFollows();
         suggestions = _session.Refresh(at);
         wordRange = at.wordRange; // released below unless kept
         at.wordRange = nullptr;
@@ -1125,6 +1167,12 @@ struct TextService::StepwiseReplace
     // The app types a key after the last step (Space, a mark): the word is
     // finished then, not before - see _keyFollows.
     bool keyFollows = false;
+    // Set in Mozilla windows: the text isn't edited but typed, by this
+    // service (TypeInstead), all in the first step.
+    TextService *typist = nullptr;
+    // What we wrote a moment ago and replace now: with typist, it may still
+    // be on its way to the app, and then no range can be found for it.
+    std::wstring written;
     // Runs first, in the first step's session, before the plan is made from
     // the range's text: to widen the range, or to settle text and
     // keyFollows once chained is known.
@@ -1140,6 +1188,12 @@ struct TextService::StepwiseReplace
 
     // Before the plan, before() may still provide the range.
     bool HasSteps() const { return !finished && (range != nullptr || !_planned); }
+    // The caret after the new text; typed keys take it there themselves.
+    void PlaceCaret(TfEditCookie ec) const
+    {
+        if (typist == nullptr)
+            PlaceCaretAfter(ec, pic.get(), range.get());
+    }
     // Done and right, or still to come in queued sessions.
     bool Succeeded(bool queued) const { return finished ? succeeded : queued; }
 
@@ -1149,7 +1203,13 @@ struct TextService::StepwiseReplace
     {
         if (!_planned)
             Plan(ec);
-        if (!_failed && _toDelete > 0)
+        if (!_failed && typist != nullptr)
+        {
+            _failed = !typist->TypeInstead(ec, *this, _toDelete, _toInsert);
+            _toDelete = 0;
+            _toInsert.clear();
+        }
+        else if (!_failed && _toDelete > 0)
         {
             DeleteLast(ec);
             --_toDelete;
@@ -1188,19 +1248,23 @@ private:
         _planned = true;
         if (before)
             before(ec, *this);
-        if (range == nullptr)
+        std::wstring current;
+        if (typist != nullptr && !written.empty() && typist->OwnKeysOnTheirWay(ec, pic.get()))
         {
-            _failed = true;
-            return;
+            current = written;
+            range = nullptr;
         }
-        wchar_t buf[kMaxLength + 1];
-        ULONG read = 0;
-        if (FAILED(range->GetText(ec, 0, buf, kMaxLength + 1, &read)) || read > kMaxLength)
+        else
         {
-            _failed = true;
-            return;
+            wchar_t buf[kMaxLength + 1];
+            ULONG read = 0;
+            if (range == nullptr || FAILED(range->GetText(ec, 0, buf, kMaxLength + 1, &read)) || read > kMaxLength)
+            {
+                _failed = true;
+                return;
+            }
+            current.assign(buf, read);
         }
-        std::wstring current(buf, read);
         size_t common = 0;
         while (common < current.size() && common < text.size() && current[common] == text[common])
             ++common;
@@ -1299,12 +1363,231 @@ bool TextService::OwnEditWindowOpen() const
 
 bool TextService::IsOwnEditEcho(const std::wstring &before) const
 {
-    return OwnEditWindowOpen() &&
-        std::find(_ownEditStates.begin(), _ownEditStates.end(), before) != _ownEditStates.end();
+    if (!OwnEditWindowOpen())
+        return false;
+    auto same = [this, &before](const std::wstring &state)
+    {
+        if (_ownEditStatesAreEnds && before.size() == kContextWindow && state.size() < before.size())
+            return SameText(before.substr(before.size() - state.size()), state);
+        return SameText(before, state);
+    };
+    if (_ownEditTyped && !_keySinceOwnEdit)
+        return !same(_ownEditFinal);
+    return std::any_of(_ownEditStates.begin(), _ownEditStates.end(), same);
+}
+
+void TextService::NoteTypedCharacter(WPARAM vk, LPARAM lParam, bool types)
+{
+    // A click may have moved the caret: what was typed before is elsewhere.
+    if (_clickedSinceKey)
+    {
+        _typedTail.clear();
+        _lateKeys.clear();
+    }
+    _typedTailBeforeKey = _typedTail;
+    _keySinceOwnEdit = true;
+    if (vk == VK_BACK && types && GetKeyState(VK_CONTROL) >= 0)
+    {
+        if (!_typedTail.empty())
+            _typedTail.pop_back();
+        _lateKeys.clear();
+        return;
+    }
+    BYTE state[256];
+    wchar_t typed[8] = {};
+    constexpr UINT kLeaveKeyboardState = 4; // a dead key stays pending for the app
+    int count = types && vk != VK_PACKET && vk != VK_RETURN && GetKeyboardState(state)
+        ? ToUnicodeEx(static_cast<UINT>(vk), static_cast<UINT>((lParam >> 16) & 0xFF), state, typed, 8, kLeaveKeyboardState, GetKeyboardLayout(0))
+        : 0;
+    if (count != 1 || typed[0] < 0x20)
+    {
+        // Not certain what it puts in, or a key that moves the caret.
+        _typedTail.clear();
+        _lateKeys.clear();
+        return;
+    }
+    constexpr size_t kTypedTailMax = 32;
+    _typedTail += typed[0];
+    for (LateKey &late : _lateKeys)
+        ++late.typedAfter;
+    if (_typedTail.size() > kTypedTailMax)
+        _typedTail.erase(0, _typedTail.size() - kTypedTailMax);
+}
+
+bool TextService::CanTypeInstead()
+{
+    return GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0;
+}
+
+bool TextService::OwnKeysOnTheirWay(TfEditCookie ec, ITfContext *pic)
+{
+    if (!OwnEditWindowOpen())
+        return false;
+    TF_SELECTION sel{};
+    ULONG fetched = 0;
+    if (FAILED(pic->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &sel, &fetched)) || fetched != 1)
+        return false;
+    WordAtCaret at;
+    bool echo = ReadWordAtCaret(ec, sel.range, at) && IsOwnEditEcho(at.before);
+    if (at.wordRange != nullptr)
+        at.wordRange->Release();
+    sel.range->Release();
+    return echo;
+}
+
+bool TextService::TypeInstead(TfEditCookie ec, const StepwiseReplace &steps, size_t backspaces, const std::wstring &text)
+{
+    HWND hwnd = GetFocus();
+    if (hwnd == nullptr || !IsMozillaWindow(hwnd))
+        return false;
+
+    // The text the keys start from: what's before the caret now, or what
+    // our last ones leave once they have arrived.
+    std::wstring state = _ownEditFinal;
+    bool wholeWindow = _ownEditStatesAreEnds;
+    if (steps.range != nullptr)
+    {
+        TF_SELECTION sel{};
+        ULONG fetched = 0;
+        if (FAILED(steps.pic->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &sel, &fetched)) || fetched != 1)
+            return false;
+        // Keys go to the caret: the text has to end there.
+        BOOL isEmpty = FALSE;
+        LONG order = 1;
+        WordAtCaret at;
+        bool atCaret = SUCCEEDED(sel.range->IsEmpty(ec, &isEmpty)) && isEmpty &&
+            SUCCEEDED(steps.range->CompareEnd(ec, sel.range, TF_ANCHOR_END, &order)) && order == 0 &&
+            ReadWordAtCaret(ec, sel.range, at);
+        if (at.wordRange != nullptr)
+            at.wordRange->Release();
+        sel.range->Release();
+        if (!atCaret)
+            return false;
+        state = at.before;
+        wholeWindow = at.before.size() == kContextWindow;
+    }
+    return PostTyping(std::move(state), wholeWindow, backspaces, text);
+}
+
+bool TextService::PostTyping(std::wstring state, bool wholeWindow, size_t backspaces, const std::wstring &text)
+{
+    HWND hwnd = GetFocus();
+    if (hwnd == nullptr || !IsMozillaWindow(hwnd) || state.size() < backspaces)
+        return false;
+
+    // The app reports every key back a moment later: all states on the way
+    // are echoes, the last one is news (RefreshSuggestions).
+    std::vector<std::wstring> states;
+    for (size_t i = 0; i < backspaces; ++i)
+    {
+        states.push_back(state);
+        state.pop_back();
+    }
+    for (wchar_t c : text)
+    {
+        states.push_back(state);
+        state += c;
+        if (state.size() > static_cast<size_t>(kContextWindow))
+            state.erase(0, 1);
+    }
+
+    const LPARAM down = 1 | (static_cast<LPARAM>(MapVirtualKeyW(VK_BACK, MAPVK_VK_TO_VSC)) << 16) | kOwnKeyMark;
+    const LPARAM up = down | (static_cast<LPARAM>(3) << 30);
+    bool posted = true;
+    for (size_t i = 0; i < backspaces && posted; ++i)
+        posted = PostMessageW(hwnd, WM_KEYDOWN, VK_BACK, down) && PostMessageW(hwnd, WM_KEYUP, VK_BACK, up);
+    for (size_t i = 0; i < text.size() && posted; ++i)
+        posted = PostMessageW(hwnd, WM_CHAR, text[i], 1) != FALSE;
+    Logging::Debug(L"typed instead: " + std::to_wstring(backspaces) + L" Backspaces, [" + Logging::Text(text) + L"] posted=" + (posted ? L"1" : L"0"));
+    if (!posted)
+        return false;
+
+    _ownEditStates = std::move(states);
+    _ownEditStatesAreEnds = wholeWindow;
+    _ownEditFinal = state;
+    _ownEditTyped = true;
+    _keySinceOwnEdit = false;
+    // What's typed in a row now: the key that caused this is part of text.
+    if (_typedTailBeforeKey.size() >= backspaces)
+        _typedTail = _typedTailBeforeKey.substr(0, _typedTailBeforeKey.size() - backspaces) + text;
+    else
+        _typedTail = text;
+    _typedTailBeforeKey = _typedTail;
+    _ownEditTick = GetTickCount64();
+    _ownEditSync = false;
+    _session.ClearBar();
+    _caretOverlay.Hide();
+    return true;
+}
+
+void TextService::NoteLateKey(KeyAction action, wchar_t trailing, int lettersTyped)
+{
+    if (!_mozillaHost || TextHasTypedKeys(_seenBefore, _typedTailBeforeKey))
+        return;
+    Logging::Debug(L"key: the page's text is behind what was typed - decided later");
+    _lateKeys.push_back({ action, trailing, lettersTyped, 0, GetTickCount64() });
+}
+
+bool TextService::ApplyLateKeys(const WordAtCaret &at)
+{
+    if (_lateKeys.empty() || !TextHasTypedKeys(at.before, _typedTail))
+        return false;
+    std::vector<LateKey> keys = std::move(_lateKeys);
+    _lateKeys.clear();
+    // A page can hang for seconds while it loads and then show everything at
+    // once. Later than this the word is no longer what is being typed.
+    constexpr ULONGLONG kLateKeyMaxMs = 5000;
+    constexpr size_t kLateKeysPostedMax = 32;
+    if (!CanTypeInstead() || GetTickCount64() - keys.front().since > kLateKeyMaxMs)
+        return false;
+
+    std::wstring text = at.before;
+    std::vector<std::pair<TypingSession::KeyPlan, const LateKey *>> applied;
+    for (const LateKey &key : keys)
+    {
+        // Up to the word: without the key's character and what follows it.
+        // Only a word typed whole since the tail began.
+        if (text.size() < key.typedAfter + 1 || _typedTail.size() < key.typedAfter + 1)
+            continue;
+        size_t wordEnd = text.size() - key.typedAfter - 1;
+        size_t typedBefore = _typedTail.size() - key.typedAfter - 1;
+        TypingSession::WordAtCaret word = _session.Read(text.substr(0, wordEnd), at.reachesStart);
+        if (word.suggestions.word.empty() || word.suggestions.word.size() > typedBefore)
+            continue;
+        TypingSession::KeyPlan plan = _session.PlanKey(key.action, key.trailing, key.lettersTyped, word);
+        if (!plan.apply)
+            continue;
+        // A mark right after it takes the place of the space
+        // (PunctuationAfterCorrection).
+        size_t rest = wordEnd;
+        if (key.trailing == L' ' && key.typedAfter > 0 && SuggestionEngine::ReplacesSpaceAfterCorrection(text[wordEnd + 1]))
+            ++rest;
+        text = text.substr(0, wordEnd - plan.word.size()) + plan.chosen + text.substr(rest);
+        applied.emplace_back(plan, &key);
+    }
+    if (applied.empty())
+        return false;
+    size_t same = std::mismatch(at.before.begin(), at.before.end(), text.begin(), text.end()).first - at.before.begin();
+    size_t backspaces = at.before.size() - same;
+    if (backspaces + text.size() - same > kLateKeysPostedMax)
+        return false;
+    _typedTailBeforeKey = _typedTail;
+    if (!PostTyping(at.before, at.before.size() == kContextWindow, backspaces, text.substr(same)))
+        return false;
+    for (const auto &[plan, key] : applied)
+        _session.KeyApplied(plan, key->trailing, false);
+    // Typed on since: Backspace is the app's again.
+    if (applied.back().second->typedAfter > 0)
+        _session.ClearPendingCorrection();
+    return true;
 }
 
 void TextService::NoteOwnEdit(TfEditCookie ec, const StepwiseReplace &steps)
 {
+    if (steps.typist != nullptr)
+        return; // TypeInstead noted them
+    _ownEditStatesAreEnds = false;
+    _ownEditTyped = false;
     ITfRange *caret = nullptr;
     if (steps.range == nullptr || FAILED(steps.range->Clone(&caret)) || caret == nullptr)
         return;
@@ -1329,17 +1612,21 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
     auto self = HoldRef(this);
     auto pic = HoldRef(_focusedContext);
     auto queued = std::make_shared<bool>(false);
-    // A host that calls OnKeyDown only for keys its test ate (Firefox) also
-    // drops the key when the text changed while handling it: there the key
-    // is eaten and its character written with the word, as for a queued
-    // edit.
-    bool hostDropsKey = _keyDownOnlyWhenTestEats;
+    // In a Mozilla window the word is typed (TypeInstead), and the key's
+    // character has to come after it: there the key is eaten and its
+    // character typed with the word, as it's written with it for a queued
+    // edit. Not with Ctrl or Alt held (AltGr), which would turn our
+    // Backspaces into others.
+    if (_mozillaHost && action != KeyAction::TakeRight && !CanTypeInstead())
+        return false;
+    bool hostDropsKey = _mozillaHost;
     auto ateKey = std::make_shared<bool>(false);
     auto steps = std::make_shared<StepwiseReplace>();
+    steps->typist = _mozillaHost ? this : nullptr;
     steps->pic = pic;
 
     CallbackEditSession *session = new (std::nothrow) CallbackEditSession(
-        [self, pic, action, trailing, queued, steps, lettersTyped, hostDropsKey, ateKey](TfEditCookie ec)
+        [self, pic, action, trailing, queued, steps, lettersTyped, hostDropsKey, ateKey, typed = _typedTailBeforeKey](TfEditCookie ec)
         {
             TF_SELECTION sel{};
             ULONG fetched = 0;
@@ -1351,10 +1638,19 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
             bool collapsed = SUCCEEDED(sel.range->IsEmpty(ec, &isEmpty)) && isEmpty;
             if (collapsed)
                 self->ReadWordAtCaret(ec, sel.range, at);
+            self->_seenBefore = at.before;
 
             // What the key does: decided from the text as it is now.
             TypingSession::KeyPlan plan = self->_session.PlanKey(action, trailing, lettersTyped, at);
-            bool apply = plan.apply && at.wordRange != nullptr;
+            bool apply = plan.apply && at.wordRange != nullptr && !(hostDropsKey && self->IsOwnEditEcho(at.before));
+            if (apply && hostDropsKey && !TextHasTypedKeys(at.before, typed))
+            {
+                // The page is behind the keys: the word stays as typed. (Or
+                // the page changed the text itself: forgotten once enough
+                // was typed since, see kTypedTailMax.)
+                Logging::Debug(L"key: the page's text is behind what was typed - left alone");
+                apply = false;
+            }
             // Space or a mark in a session that ran at once: the app types
             // the key's character after our edit, whatever became of it.
             bool keyPasses = action != KeyAction::TakeRight && !*queued;
@@ -1407,7 +1703,7 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
                     }
                     return;
                 }
-                PlaceCaretAfter(ec, st.pic.get(), st.range.get());
+                st.PlaceCaret(ec);
                 // The undo record (an immediate Backspace reverts it), and
                 // what the word became.
                 self->_session.KeyApplied(plan, trailing, keyPasses);
@@ -1443,6 +1739,8 @@ bool TextService::PunctuationAfterCorrection(wchar_t mark, bool &eatKey)
     const std::wstring &replacement = correction.replacement;
     if (!correction.active || _focusedContext == nullptr || replacement.empty() || replacement.back() != L' ')
         return false;
+    if (_mozillaHost && !CanTypeInstead())
+        return false;
     // "the " becomes "the,": the space Space added goes, the mark takes its
     // place. Still one correction - Backspace right after gives back the
     // typed word, as it would have before the mark.
@@ -1451,7 +1749,10 @@ bool TextService::PunctuationAfterCorrection(wchar_t mark, bool &eatKey)
     std::wstring text = replacement.substr(0, replacement.size() - 1) + mark;
     wchar_t typedSpace = correction.typedKey;
     auto steps = std::make_shared<StepwiseReplace>();
+    steps->typist = _mozillaHost ? this : nullptr;
     steps->pic = HoldRef(_focusedContext);
+    steps->written = written;
+    steps->text = text;
     // What we wrote and the space the app typed, found by their text. If
     // the app types the mark as well (the key passes: not queued), only
     // that space goes.
@@ -1482,7 +1783,7 @@ bool TextService::PunctuationAfterCorrection(wchar_t mark, bool &eatKey)
             }
             return;
         }
-        PlaceCaretAfter(ec, st.pic.get(), st.range.get());
+        st.PlaceCaret(ec);
         self->_session.PunctuationAfterCorrectionDone(text, st.keyFollows ? mark : 0);
     };
     _keyFollows = true;
@@ -1540,6 +1841,7 @@ bool TextService::AcceptCandidate(int index, wchar_t trailing)
     auto self = HoldRef(this);
     auto stored = HoldRef(_currentWordRange);
     auto steps = std::make_shared<StepwiseReplace>();
+    steps->typist = _mozillaHost ? this : nullptr;
     steps->pic = HoldRef(_focusedContext);
     steps->text = plan.replacement;
     // The word by its text right before the caret, as a key would find it
@@ -1554,7 +1856,7 @@ bool TextService::AcceptCandidate(int index, wchar_t trailing)
     {
         if (!ok)
             return;
-        PlaceCaretAfter(ec, st.pic.get(), st.range.get());
+        st.PlaceCaret(ec);
         self->_session.Accepted(plan);
     };
 
@@ -1582,8 +1884,10 @@ bool TextService::RevertLastCorrection()
     std::wstring original = correction.original;
     std::wstring written = correction.replacement;
     auto steps = std::make_shared<StepwiseReplace>();
+    steps->typist = _mozillaHost ? this : nullptr;
     steps->pic = HoldRef(_focusedContext);
     steps->text = original;
+    steps->written = written;
     // What we wrote, found by its text right before the caret: with the
     // key's character typed after it, or without it, if the app hasn't
     // reported that key yet.
@@ -1598,7 +1902,7 @@ bool TextService::RevertLastCorrection()
     steps->done = [](TfEditCookie ec, StepwiseReplace &st, bool ok)
     {
         if (ok)
-            PlaceCaretAfter(ec, st.pic.get(), st.range.get());
+            st.PlaceCaret(ec);
     };
 
     // Before the steps run: when they run synchronously, the refresh they
@@ -1668,6 +1972,8 @@ try
     if (pfEaten == nullptr)
         return E_INVALIDARG;
     *pfEaten = FALSE;
+    if ((lParam & kOwnKeyMark) != 0)
+        return S_OK; // our own Backspace (TypeInstead)
 
     Brake::Timer timer(L"key test");
     if (pic != _focusedContext || Brake::Engaged() || !KeysAreOurs())
@@ -1677,9 +1983,8 @@ try
     // _keyDownOnlyWhenTestEats). A second test of the same message (a
     // peek before the message is removed) isn't a new key. Only Mozilla
     // windows: anywhere else a claimed key would lose its character. (Asked
-    // again until it's one: a view may have no window yet on focus.)
-    if (!_mozillaHost)
-        _mozillaHost = IsMozillaContext(pic);
+    // for every key: a view may have no window yet on focus.)
+    _mozillaHost = IsMozillaContext(pic);
     if (_mozillaHost && !_keyDownOnlyWhenTestEats)
     {
         bool sameMessage = wParam == _testedVk && lParam == _testedLParam;
@@ -1743,6 +2048,8 @@ try
     if (pfEaten == nullptr)
         return E_INVALIDARG;
     *pfEaten = FALSE;
+    if ((lParam & kOwnKeyMark) != 0)
+        return S_OK; // our own Backspace (TypeInstead)
 
     Brake::Timer timer(L"key");
     // The key its test announced arrived (_keyDownOnlyWhenTestEats).
@@ -1780,6 +2087,7 @@ try
     key.undo = wParam == 'Z' && ctrl && !shift && !alt;
     key.paste = (wParam == 'V' && ctrl && !alt) || (wParam == VK_INSERT && shift && !ctrl && !alt);
     key.kind = CharacterKind(wParam, ctrl, alt);
+    NoteTypedCharacter(wParam, lParam, key.kind != 0);
     // And whether a layout refresh may open the bar: a key that types says so,
     // one that doesn't (arrows, Home, shortcuts) ends it, like a click.
     _typing = key.kind != 0;
@@ -1891,6 +2199,10 @@ try
         _pendingEatenVk = wParam;
         *pfEaten = TRUE;
     }
+    else if (wParam == VK_SPACE)
+        NoteLateKey(KeyAction::Space, L' ', lettersBefore);
+    else if (wchar_t mark = CorrectingPunctuationFor(wParam))
+        NoteLateKey(KeyAction::Punctuation, mark, lettersBefore);
     // Otherwise the key passes through, and the app types its character.
     return S_OK;
 }
@@ -1935,6 +2247,7 @@ void TextService::TapReleased(ITfContext *pic, WPARAM vk)
     LanguageState::BarKeys keys = LanguageState::ReadBarKeys();
     Shortcuts::Key tap{ tapKey, 0 };
     const TypingSession::Bar &bar = _session.CurrentBar();
+    _typedTailBeforeKey = _typedTail;
     if (keys.takeRight == tap && _caretOverlay.IsVisible() && !bar.right.empty())
         ApplyKeyAtCaret(KeyAction::TakeRight, L' ', _session.LettersInARow());
     else if (keys.keep == tap && (bar.Shown() || _caretOverlay.IsVisible()))
@@ -1960,11 +2273,14 @@ bool TextService::KeepTypedWord()
     return shown;
 }
 
-STDMETHODIMP TextService::OnTestKeyUp(ITfContext *pic, WPARAM wParam, LPARAM /*lParam*/, BOOL *pfEaten)
+STDMETHODIMP TextService::OnTestKeyUp(ITfContext *pic, WPARAM wParam, LPARAM lParam, BOOL *pfEaten)
 try
 {
     if (pfEaten == nullptr)
         return E_INVALIDARG;
+    *pfEaten = FALSE;
+    if ((lParam & kOwnKeyMark) != 0)
+        return S_OK; // our own Backspace (TypeInstead)
     *pfEaten = (wParam != 0 && wParam == _pendingEatenVk) ? TRUE : FALSE;
     // Here too: a key nobody eats may not reach OnKeyUp. Only the first call
     // finds the tap.
@@ -1978,12 +2294,14 @@ catch (...)
     return S_OK;
 }
 
-STDMETHODIMP TextService::OnKeyUp(ITfContext *pic, WPARAM wParam, LPARAM /*lParam*/, BOOL *pfEaten)
+STDMETHODIMP TextService::OnKeyUp(ITfContext *pic, WPARAM wParam, LPARAM lParam, BOOL *pfEaten)
 try
 {
     if (pfEaten == nullptr)
         return E_INVALIDARG;
     *pfEaten = FALSE;
+    if ((lParam & kOwnKeyMark) != 0)
+        return S_OK; // our own Backspace (TypeInstead)
     TapReleased(pic, wParam);
     if (wParam != 0 && wParam == _pendingEatenVk)
     {

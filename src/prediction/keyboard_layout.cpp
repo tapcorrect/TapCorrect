@@ -112,5 +112,6 @@ std::wstring KeyboardLayout::Keys() const
 
 bool KeyboardLayout::operator==(const KeyboardLayout &other) const
 {
-    return _rows[0] == other._rows[0] && _rows[1] == other._rows[1] && _rows[2] == other._rows[2];
+    return _rows[0] == other._rows[0] && _rows[1] == other._rows[1] && _rows[2] == other._rows[2] &&
+        _writesSharpS == other._writesSharpS;
 }

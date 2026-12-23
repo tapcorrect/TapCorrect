@@ -837,7 +837,7 @@ de | 1 warms | 1 warm's
 de | die mods | die Mods
 de | Wenns | Wenn's
 # An adjective's -es is no spoken 's ("grosse's" was offered).
-de | 1 grosses | 1 grosses
+de | 1 grosses | 1 großes
 de | 1 bewegtes | 1 bewegtes
 # A t missing after an e is the du form: "solltes" is "solltest".
 de | 1 solltes | 1 solltest
@@ -1059,3 +1059,36 @@ de/qwertz | Er 1 tankte | Er 1 tankte
 de/qwertz | Das Feld ist 1 bebaut | Das Feld ist 1 bebaut
 # ... but none that sits one slip from a far more common word.
 de/qwertz | Es ist 1 hetzt | Es ist 1 jetzt
+# ss typed for the sharp s ...
+de/qwertz | 1 süss | 1 süß
+de/qwertz | 1 Süss | 1 Süß
+de/qwertz | Süss | Süß
+de/qwertz | 1 süsse | 1 süße
+de/qwertz | 1 gross | 1 groß
+de/qwertz | 1 heisst | 1 heißt
+de/qwertz | 1 weiss | 1 weiß
+de/qwertz | 1 strasse | 1 Straße
+de/qwertz | 1 Strasse | 1 Straße
+de/qwertz | 1 spass | 1 Spaß
+de/qwertz | 1 schliessen | 1 schließen
+de/qwertz | 1 fliessend | 1 fließend
+de/qwertz | 1 süsslich | 1 süßlich
+de/qwertz | 1 süssigkeiten | 1 Süßigkeiten
+de/qwertz | 1 reissen | 1 reißen
+de/qwertz | 1 fussballspiel | 1 Fußballspiel
+# ... not in capitals, and not where ss is right.
+de/qwertz | 1 SÜSS | 1 SÜSS
+de/qwertz | 1 STRASSE | 1 STRASSE
+de/qwertz | 1 dass | 1 dass
+de/qwertz | 1 muss | 1 muss
+de/qwertz | 1 bisschen | 1 bisschen
+de/qwertz | 1 wusste | 1 wusste
+de/qwertz | 1 passt | 1 passt
+de/qwertz | 1 Masse | 1 Masse
+de/qwertz | 1 Busse | 1 Busse
+de/qwertz | 1 Strauss | 1 Strauss
+de/qwertz | 1 schoss | 1 schoss
+de/qwertz | 1 wüsst | 1 wüsst
+# ... and a Swiss keyboard writes ss.
+de/swiss | 1 süss | 1 süss
+de/swiss | 1 Strasse | 1 Strasse

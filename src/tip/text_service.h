@@ -191,6 +191,46 @@ private:
     // own, so they still run in order. Returns whether a step was queued.
     bool RunSteps(const std::shared_ptr<StepwiseReplace> &steps);
 
+    // Mozilla windows: the replacement as keys, Backspaces and characters,
+    // posted to the window. Gecko hands an edit from a text service to the
+    // page as a composition, even a bare deletion, and the editors there each
+    // get those wrong in a way of their own: Slate keeps parts of the old
+    // word, Lexical loses the new one. Keys they all get right. Posted
+    // messages come before keys still waiting in the queue, so nothing typed
+    // meanwhile gets in between.
+    bool TypeInstead(TfEditCookie ec, const StepwiseReplace &steps, size_t backspaces, const std::wstring &text);
+    static bool CanTypeInstead();
+    // The characters typed in a row, as far as they are certain: a page
+    // that is busy reports its text several keys late, and Backspaces sent
+    // for an old word would delete what was typed since. TextHasTypedKeys:
+    // the text before the caret already ends in them.
+    void NoteTypedCharacter(WPARAM vk, LPARAM lParam, bool types);
+    std::wstring _typedTail;
+    std::wstring _typedTailBeforeKey;
+    // What was before the caret when it was last read.
+    std::wstring _seenBefore;
+    // Posts the keys that turn state, the text before the caret, into state
+    // without its last backspaces characters plus text.
+    bool PostTyping(std::wstring state, bool wholeWindow, size_t backspaces, const std::wstring &text);
+    // Space or a mark typed while the page's text was behind: decided once
+    // the text has every typed key, together with what was typed after it.
+    struct LateKey
+    {
+        TypingSession::KeyAction action;
+        wchar_t trailing;
+        int lettersTyped;
+        size_t typedAfter;
+        ULONGLONG since;
+    };
+    std::vector<LateKey> _lateKeys;
+    void NoteLateKey(TypingSession::KeyAction action, wchar_t trailing, int lettersTyped);
+    // Returns whether keys were posted: the text is about to change again.
+    bool ApplyLateKeys(const WordAtCaret &at);
+    // The app hasn't reported all keys of the last TypeInstead yet.
+    bool OwnKeysOnTheirWay(TfEditCookie ec, ITfContext *pic);
+    // In the lParam of our own Backspaces: a bit Windows leaves unused.
+    static constexpr LPARAM kOwnKeyMark = 1 << 26;
+
     // TSF's OnLayoutChange fires for content-layout changes (scrolling,
     // reflow) but not for the host window itself moving on screen. We're
     // in-process with that window, so catching WM_WINDOWPOSCHANGED directly
@@ -276,6 +316,14 @@ private:
     // edit, not typing, and changes nothing. The last step's own refresh
     // is the one to act on (_ownEditSync).
     std::vector<std::wstring> _ownEditStates;
+    // From a text longer than the window read before the caret: the states
+    // are only its end. And the text once all typed keys have arrived.
+    bool _ownEditStatesAreEnds = false;
+    std::wstring _ownEditFinal;
+    // Typed (TypeInstead), and no key pressed since: every state but the
+    // last one is an echo, however the page shows an empty field.
+    bool _ownEditTyped = false;
+    bool _keySinceOwnEdit = false;
     ULONGLONG _ownEditTick = 0;
     bool _ownEditSync = false;
     static constexpr ULONGLONG kOwnEditEchoMs = 2000;

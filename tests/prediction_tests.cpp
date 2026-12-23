@@ -96,13 +96,13 @@ namespace
             std::wstring where = L"suggestion_cases.txt:" + std::to_wstring(lineNumber) + L": ";
             auto fields = Split(line, L" | ");
             // A short code from languages.h ("en", "de", "es"), or with the
-            // keyboard: "de/qwertz", "es/es" (default: US QWERTY).
+            // keyboard: "de/qwertz", "de/swiss", "es/es" (default: US QWERTY).
             std::optional<Languages::Language> language = fields.empty() ? std::nullopt
                 : Languages::FromShortCode(fields[0].substr(0, fields[0].find(L'/')));
             std::wstring keyboard = fields.empty() || fields[0].find(L'/') == std::wstring::npos
                 ? L"qwerty" : fields[0].substr(fields[0].find(L'/') + 1);
             if (fields.size() < 3 || fields.size() > 4 || !language ||
-                (keyboard != L"qwerty" && keyboard != L"qwertz" && keyboard != L"es"))
+                (keyboard != L"qwerty" && keyboard != L"qwertz" && keyboard != L"es" && keyboard != L"swiss"))
             {
                 Check(where + L"malformed line", false);
                 continue;

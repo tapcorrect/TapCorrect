@@ -34,11 +34,17 @@ public:
     // Every letter key of the layout, row by row (lowercase).
     std::wstring Keys() const;
 
-    // Same rows (lowercased) as another layout.
+    // Whether German is written with the sharp s on it: not on a Swiss
+    // keyboard, where ss is the right spelling.
+    bool WritesSharpS() const { return _writesSharpS; }
+    void SetWritesSharpS(bool writes) { _writesSharpS = writes; }
+
+    // Same rows (lowercased) and sharp s as another layout.
     bool operator==(const KeyboardLayout &other) const;
 
 private:
     std::wstring _rows[3];
+    bool _writesSharpS = true;
     std::unordered_map<wchar_t, std::wstring> _neighbors;
     // The same as bits (letter_mask.h), for AreAdjacent: autocorrect asks
     // it for every cell of every edit-distance table, and a hash lookup
