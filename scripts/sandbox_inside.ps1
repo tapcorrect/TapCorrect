@@ -399,14 +399,21 @@ try {
         $autostartBefore = (Get-ItemProperty -Path $runKey -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray
 
         # The watcher has to see a notification when there is one: a balloon
-        # from a throwaway process first.
+        # from a throwaway process first. Windows now and then drops one sent
+        # right after its icon was added, so it is sent up to four times; how
+        # often it took is in the report.
         $notices = Join-Path $results "notices.txt"
         $watcher = StartNoticeWatcher $notices
-        Start-Sleep -Seconds 3
-        Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile", "-Command",
-            "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$n = New-Object System.Windows.Forms.NotifyIcon; `$n.Icon = [System.Drawing.SystemIcons]::Information; `$n.Visible = `$true; `$n.ShowBalloonTip(5000, 'Control', 'The watcher has to see this.', 'Info'); for (`$i = 0; `$i -lt 80; `$i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }; `$n.Dispose()"
-        for ($i = 0; $i -lt 40 -and -not (Test-Path $notices); $i++) { Start-Sleep -Milliseconds 500 }
-        $control = if (Test-Path $notices) { @(Get-Content $notices) -join "; " } else { "" }
+        for ($i = 0; $i -lt 60 -and -not (Test-Path "$notices.baseline"); $i++) { Start-Sleep -Milliseconds 500 }
+        $sent = 0
+        while ($sent -lt 4 -and -not (Test-Path $notices)) {
+            $sent++
+            $balloon = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile", "-Command",
+                "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; `$n = New-Object System.Windows.Forms.NotifyIcon; `$n.Icon = [System.Drawing.SystemIcons]::Information; `$n.Visible = `$true; for (`$i = 0; `$i -lt 90; `$i++) { if (`$i -eq 10) { `$n.ShowBalloonTip(5000, 'Control', 'The watcher has to see this.', 'Info') }; [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }; `$n.Dispose()"
+            for ($i = 0; $i -lt 30 -and -not (Test-Path $notices); $i++) { Start-Sleep -Milliseconds 500 }
+        }
+        if (-not $balloon.HasExited) { $balloon.WaitForExit(15000) | Out-Null }
+        $control = if (Test-Path $notices) { "sent $sent time(s); " + (@(Get-Content $notices) -join "; ") } else { "" }
         Report "silent update: the watcher sees a test notification" ([bool]$control) $control
         Stop-Job $watcher; Remove-Job $watcher -Force
         Start-Sleep -Seconds 9

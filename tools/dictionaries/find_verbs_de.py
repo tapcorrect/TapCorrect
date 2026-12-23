@@ -67,6 +67,26 @@ def stem_of(infinitive):
     return infinitive[:-1] if re.search("e[rl]n$", infinitive) else infinitive[:-2]
 
 
+def one_slip(word):
+    words = set()
+    for i in range(len(word) + 1):
+        left, right = word[:i], word[i:]
+        if right:
+            words.add(left + right[1:])
+            words.update(left + c + right[1:] for c in LETTERS)
+        if len(right) > 1:
+            words.add(left + right[1] + right[0] + right[2:])
+        words.update(left + c + right for c in LETTERS)
+    return words
+
+
+def takes_the_slip(word, count, known, wiki):
+    """Whether a slip gives this word sooner than a form with this count."""
+    often = known.get(word, 0)
+    ratio = NEIGHBOUR_RATIO_EVERYDAY if often >= EVERYDAY_LIST_COUNT else NEIGHBOUR_RATIO
+    return often >= NEIGHBOUR_LIST_COUNT and wiki.get(word, 0) >= ratio * count
+
+
 def main():
     wiki = read_counts(sys.argv[1])
     with io.open(sys.argv[2], encoding="utf-8") as f:
@@ -93,18 +113,6 @@ def main():
             forms |= {form + ending for ending in ("", "e", "en", "er", "es", "em", "d")}
         return forms
 
-    def one_slip(word):
-        words = set()
-        for i in range(len(word) + 1):
-            left, right = word[:i], word[i:]
-            if right:
-                words.add(left + right[1:])
-                words.update(left + c + right[1:] for c in LETTERS)
-            if len(right) > 1:
-                words.add(left + right[1] + right[0] + right[2:])
-            words.update(left + c + right for c in LETTERS)
-        return words
-
     verbs_of = {}
     for word in dictionary:
         if re.fullmatch("[%s]+(en|ern|eln)" % LETTERS, word) and word + "d" in dictionary:
@@ -118,13 +126,8 @@ def main():
             continue
         if count < (MIN_COUNT_LONG if len(form) >= LONG_WORD else MIN_COUNT):
             continue
-        def takes_the_slip(word):
-            often = known.get(word, 0)
-            ratio = NEIGHBOUR_RATIO_EVERYDAY if often >= EVERYDAY_LIST_COUNT else NEIGHBOUR_RATIO
-            return often >= NEIGHBOUR_LIST_COUNT and wiki.get(word, 0) >= ratio * count
-
         same_verb = set().union(*(all_forms(verb) for verb in verbs))
-        if any(takes_the_slip(word) for word in one_slip(form) - same_verb):
+        if any(takes_the_slip(word, count, known, wiki) for word in one_slip(form) - same_verb):
             left_out += 1
             continue
         own = next(own for limit, own in COUNTS if limit is None or count < limit)

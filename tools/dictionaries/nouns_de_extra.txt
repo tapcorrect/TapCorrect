@@ -1,0 +1,19 @@
+# Noun forms added by hand: find_nouns_de.py leaves them out next to a more
+# common word, but they are everyday words and seldom a slip of it.
+Teige 30
+Ställe 30
+Ställen 30
+Theken 30
+Jachten 30
+Pokalen 30
+Rettern 30
+Gurte 30
+Taxen 30
+Schwüre 30
+Riegeln 30
+Zeigern 30
+Waagen 30
+Bußen 30
+Dolchen 30
+Spänen 30
+Kitteln 30

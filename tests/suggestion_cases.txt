@@ -967,7 +967,7 @@ de/qwertz | 1 wiederrufen | 1 widerrufen
 de/qwertz | 1 selbes | 1 selber
 # Swapped letters twice in a long word typed small are a slip.
 de/qwertz | 1 screenshtos | 1 Screenshots
-de/qwertz | 1 stichpuntken | 1 Stichpunkte
+de/qwertz | 1 stichpuntken | 1 Stichpunkten
 # ... the short ones stay words of their own.
 de/qwertz | 1 turso | 1 turso
 de/qwertz | 1 swipey | 1 swipey
@@ -1092,3 +1092,16 @@ de/qwertz | 1 wüsst | 1 wüsst
 # ... and a Swiss keyboard writes ss.
 de/swiss | 1 süss | 1 süss
 de/swiss | 1 Strasse | 1 Strasse
+# Plurals film subtitles hardly have: not a slip of a more common word.
+de/qwertz | in den 1 Foren | in den 1 Foren
+de/qwertz | 1 foren | 1 Foren
+de/qwertz | die 1 Froen | die 1 Foren
+de/qwertz | 1 Forum | 1 Forum
+de/qwertz | 1 Formen | 1 Formen
+de/qwertz | 1 Fomren | 1 Formen
+de/qwertz | 1 Biografen | 1 Biografen
+de/qwertz | 1 Düften | 1 Düften
+de/qwertz | 1 dürften | 1 dürften
+de/qwertz | 1 Politiken | 1 Politiken
+de/qwertz | 1 Radien | 1 Radien
+de/qwertz | 1 Ställe | 1 Ställe

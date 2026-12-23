@@ -1,5 +1,6 @@
-"""Puts the verb forms of verbs_de.txt and verbs_de_extra.txt into the German
-list. A form the list has already, in any casing, stays as it is there.
+"""Puts the verb forms of verbs_de.txt and verbs_de_extra.txt and the noun
+forms of nouns_de.txt and nouns_de_extra.txt into the German list. A form the
+list has already, in any casing, stays as it is there.
 
 Usage: python tools/dictionaries/add_verbs.py [--dry-run]
 
@@ -16,7 +17,7 @@ LIST = os.path.join(os.path.dirname(os.path.dirname(HERE)), "resources", "dictio
 
 def main():
     forms = {}
-    for name in ("verbs_de.txt", "verbs_de_extra.txt"):
+    for name in ("verbs_de.txt", "verbs_de_extra.txt", "nouns_de.txt", "nouns_de_extra.txt"):
         with io.open(os.path.join(HERE, name), encoding="utf-8") as f:
             for line in f:
                 if line.strip() and not line.startswith("#"):
@@ -36,7 +37,7 @@ def main():
     for word in sorted(forms):
         if word not in known:
             missing.setdefault(forms[word], []).append(word)
-    print("%d verb forms added" % sum(len(words) for words in missing.values()))
+    print("%d forms added" % sum(len(words) for words in missing.values()))
     if "--dry-run" in sys.argv:
         return
     # From the end, so the places before stay right.

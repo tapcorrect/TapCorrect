@@ -18,12 +18,11 @@
     moves this PC's mouse pointer wherever the guest moves its own while
     its window is the active one, and the suites click inside the guest.
     So while it starts, no program may bring a window to the front (the
-    user's own clicks and Alt+Tab still work), and whenever the sandbox
-    window comes to the front anyway during a run, it is sent behind again
-    and the window in front before gets the focus back: the keyboard focus
-    stays where it was and the mouse pointer stays put. To watch a run,
-    look at the window; clicking it makes it active (and the run takes the
-    focus back from it). A kept sandbox's window is left alone between runs.
+    user's own clicks and Alt+Tab still work), and its window is marked so
+    that Windows never activates it by itself or on a click; put in front
+    by a program anyway, it is sent behind again within about 15 ms
+    (sandbox_focus.ps1). To watch a run, look at the window. A kept
+    sandbox's window keeps the mark between runs.
 
     The sandbox has Edge, not Chrome, and Windows 11's own Notepad (a Store
     app) isn't available there - so the default suites use Edge. The
@@ -270,51 +269,11 @@ else {
     $resultsAt = "C:\results"
     $wsb = Join-Path $resultsDir "run.wsb"
 }
-# The sandbox window never becomes the active one (see the description).
-# While it starts, no program may bring a window to the front
-# (LockSetForegroundWindow; the user's own clicks and Alt+Tab still work);
-# after that it is polled four times a second and sent behind if it got
-# there anyway (a click on it, or the lock not holding).
-Add-Type @"
-using System;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-public static class SandboxFocus {
-    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int command);
-    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-    [DllImport("user32.dll")] static extern bool LockSetForegroundWindow(uint code);
-    public static bool Lock() { return LockSetForegroundWindow(1); }
-    public static void Unlock() { LockSetForegroundWindow(2); }
-    public static bool HasWindow() {
-        foreach (var p in Process.GetProcesses())
-            if (p.ProcessName.StartsWith("WindowsSandboxRemoteSession", StringComparison.OrdinalIgnoreCase) && p.MainWindowHandle != IntPtr.Zero) return true;
-        return false;
-    }
-    static IntPtr previous = IntPtr.Zero;
-    public static int Times = 0;
-    static bool IsSandbox(IntPtr h) {
-        if (h == IntPtr.Zero) return false;
-        uint pid;
-        GetWindowThreadProcessId(h, out pid);
-        try { return Process.GetProcessById((int)pid).ProcessName.StartsWith("WindowsSandbox", StringComparison.OrdinalIgnoreCase); }
-        catch { return false; }
-    }
-    public static void KeepBehind() {
-        IntPtr h = GetForegroundWindow();
-        if (!IsSandbox(h)) {
-            if (h != IntPtr.Zero) previous = h;
-            return;
-        }
-        Times++;
-        ShowWindow(h, 6);  // SW_MINIMIZE: gives up the activation
-        if (previous != IntPtr.Zero && IsWindow(previous)) SetForegroundWindow(previous);
-        ShowWindow(h, 4);  // SW_SHOWNOACTIVATE: shown again, inactive
-    }
-}
-"@
+# The sandbox window never becomes the active one (sandbox_focus.ps1).
+# While it starts, no program may bring a window to the front either
+# (LockSetForegroundWindow; the user's own clicks and Alt+Tab still work).
+. (Join-Path $PSScriptRoot "sandbox_focus.ps1")
+[SandboxFocus]::Start("WindowsSandbox")
 if (-not $useKept) {
     $xml = @"
 <Configuration>
@@ -341,20 +300,15 @@ if (-not $useKept) {
 "@
     Set-Content -Path $wsb -Value $xml -Encoding UTF8
     Write-Host "Starting Windows Sandbox ($($Suites -join ', '))$(if ($Keep) { ', kept open afterwards' })..." -ForegroundColor Cyan
-    [SandboxFocus]::KeepBehind()   # notes the window in front now
     $locked = [SandboxFocus]::Lock()
     try {
         Start-Process -FilePath $sandboxExe -ArgumentList "`"$wsb`""
         # Until its session window is there and has settled.
         $until = (Get-Date).AddSeconds(90)
         while (-not [SandboxFocus]::HasWindow() -and (Get-Date) -lt $until) {
-            [SandboxFocus]::KeepBehind()
             Start-Sleep -Milliseconds 100
         }
-        for ($i = 0; $i -lt 100; $i++) {
-            [SandboxFocus]::KeepBehind()
-            Start-Sleep -Milliseconds 100
-        }
+        Start-Sleep -Seconds 10
     }
     finally { if ($locked) { [SandboxFocus]::Unlock() } }
 }
@@ -370,14 +324,12 @@ while (-not (Test-Path $done)) {
             wsb list 2>$null | ForEach-Object { if ($_ -match '[0-9a-f]{8}-[0-9a-f-]{27}') { wsb stop --id $Matches[0] 2>$null | Out-Null } }
         }
         Stop-Process -Name WindowsSandboxClient, WindowsSandboxRemoteSession -Force -ErrorAction SilentlyContinue
+        [SandboxFocus]::Stop()
         throw "Timed out after $TimeoutMinutes minutes - see $resultsDir"
     }
-    for ($i = 0; $i -lt 8; $i++) {
-        [SandboxFocus]::KeepBehind()
-        Start-Sleep -Milliseconds 250
-    }
+    Start-Sleep -Seconds 1
 }
-if ([SandboxFocus]::Times -gt 0) { Write-Host "The sandbox window came to the front $([SandboxFocus]::Times) time(s) and was sent behind again." }
+if ([SandboxFocus]::Times -gt 0) { Write-Host "The sandbox window came to the front $([SandboxFocus]::Times) time(s) and was sent behind again within $([SandboxFocus]::LongestMs) ms." }
 
 Write-Host ""
 Get-Content (Join-Path $resultsDir "inside.log") | Where-Object { $_ -match "regsvr32|===|exit code|FAILED" } | Out-Host
@@ -407,5 +359,8 @@ foreach ($suite in $reports) {
     if ($fail.Count -gt 0 -or $pass -eq 0 -or $retried) { $failures++ }
 }
 Write-Host "Logs: $resultsDir"
+# It closes a few seconds after "done": guarded until then.
+if (-not $Keep) { for ($i = 0; $i -lt 40 -and [SandboxFocus]::HasWindow(); $i++) { Start-Sleep -Milliseconds 500 } }
+[SandboxFocus]::Stop()
 if ($DebugBuild) { Write-Host "Text service log (dbgmon): $resultsDir\dbgmon.txt" }
 exit $failures
