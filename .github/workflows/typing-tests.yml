@@ -1,0 +1,117 @@
+# The typing tests: real keys into real apps, on throwaway machines. On
+# Windows in Edge and Firefox and through the installer, on Linux through
+# IBus on an invisible screen.
+name: Typing tests
+
+# Started by hand only ("Run workflow"): a browser that hangs on a hosted
+# machine can turn a check red without a fault of ours, so the result is
+# read, not shown as the state of every push.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: pwsh
+        # Newer than any release: the installed copy would update itself to
+        # the published version in the middle of the tests.
+        run: .\scripts\installer.ps1 -Version 2099.1.1.1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-build
+          path: |
+            build-release/bin
+            dist/TapCorrect-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  windows:
+    needs: windows-build
+    continue-on-error: true
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each suite once, on a machine of its own.
+        suite: ["edge:en:textarea", "edge:de:textarea", "edge:es:textarea", "edge:en:slate", "edge:de:slate", "edge:en:lexical", "edge:de:lexical",
+          "edge:de:quill", "edge:de:react", "edge:de:rich", "edge:de:prosemirror", "edge:en:password", "firefox:en:input", "firefox:de:textarea",
+          "firefox:en:slate", "firefox:en:lexical"]
+        setup: [""]
+        include:
+          - { suite: "edge:de:textarea", setup: "installer" }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-build
+      - name: Type
+        shell: pwsh
+        env:
+          SUITE: ${{ matrix.suite }}
+          SETUP: ${{ matrix.setup }}
+        run: .\scripts\typing_on_ci.ps1 -Suites $env:SUITE -Installer:($env:SETUP -eq "installer")
+      - name: Name of the logs
+        if: always()
+        id: name
+        shell: pwsh
+        env:
+          SUITE: ${{ matrix.suite }}
+          SETUP: ${{ matrix.setup }}
+        run: '"name=windows-$($env:SUITE.Replace(":", "-"))$env:SETUP" >> $env:GITHUB_OUTPUT'
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: C:\results
+          retention-days: 7
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq cmake ninja-build pkg-config dpkg-dev libibus-1.0-dev libgtk-4-dev libadwaita-1-dev libgtk-3-dev \
+            ibus gnome-shell gir1.2-gtk-3.0 gir1.2-ibus-1.0 python3-gi xvfb xdotool x11-utils imagemagick dbus-x11
+          # The tests make private namespaces of their own.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build and unit tests
+        run: |
+          cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-linux
+          build-linux/bin/prediction_tests | tail -3
+          packaging/linux/build_deb.sh build-linux dist/linux 2026.1.1.1
+      - name: Type
+        run: |
+          mkdir -p logs; code=0
+          run() { name=$1; shift; "$@" > "logs/$name.log" 2>&1 || true
+            echo "$name: PASS $(grep -c PASS "logs/$name.log") FAIL $(grep -c FAIL "logs/$name.log")"; grep FAIL "logs/$name.log" || true
+            if ! grep -q PASS "logs/$name.log" || grep -q FAIL "logs/$name.log"; then code=1; tail -15 "logs/$name.log"; fi; }
+          for bar in panel window; do for language in en de; do
+            run "$bar-$language" env TC_BAR=$bar tests/linux_e2e/run.sh build-linux $language
+          done; done
+          run installed tests/linux_e2e/installed.sh dist/linux/*.deb logs/pictures
+          run settings tests/linux_e2e/settings.sh build-linux
+          exit $code
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux
+          path: logs
+          retention-days: 7
