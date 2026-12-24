@@ -90,6 +90,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+& (Join-Path $PSScriptRoot "no_mouse.ps1")
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $tipDll = if ($TipDll) { $TipDll } else { Join-Path $repoRoot "build\bin\PredictiveInputTIP.dll" }
 $isBrowser = $App -eq "chrome" -or $App -eq "edge" -or $App -eq "firefox"
@@ -513,13 +514,18 @@ $results = New-Object System.Collections.Generic.List[object]
 # model for Word (exact, and immune to accessibility-tree lag).
 $script:ReadText = { Get-FocusedText }
 
-# Polls the field for up to ~2 s instead of reading once: Chrome's
-# accessibility tree can lag a moment behind the actual edit (seen as
-# an empty read right after a correction that demonstrably happened).
-# Reports the last value read on failure.
+# How long a check waits for its text, in steps of 50 ms. In Firefox a word
+# typed while the page was behind is corrected once it has caught up, up to
+# 5 s after its key: a check there has to wait that long before it says no.
+$script:CheckPolls = if ($App -eq "firefox") { 130 } else { 40 }
+
+# Polls the field for up to ~2 s (longer in Firefox, see above) instead of
+# reading once: Chrome's accessibility tree can lag a moment behind the
+# actual edit (seen as an empty read right after a correction that
+# demonstrably happened). Reports the last value read on failure.
 function Check([string]$name, [string]$expected) {
     $actual = $null
-    for ($i = 0; $i -lt 40; $i++) {
+    for ($i = 0; $i -lt $script:CheckPolls; $i++) {
         $actual = & $script:ReadText
         if ($actual -ceq $expected) { break }
         Start-Sleep -Milliseconds 50
@@ -531,9 +537,9 @@ function Check([string]$name, [string]$expected) {
 
 # The same, passing on any of several texts - where an editor's timing
 # allows more than one right outcome (see "mark goes in" below).
-function Check-Any([string]$name, [string[]]$accepted) {
+function Check-Any([string]$name, [string[]]$accepted, [int]$polls = $script:CheckPolls) {
     $actual = $null
-    for ($i = 0; $i -lt 40; $i++) {
+    for ($i = 0; $i -lt $polls; $i++) {
         $actual = & $script:ReadText
         if ($accepted -ccontains $actual) { break }
         Start-Sleep -Milliseconds 50
@@ -544,10 +550,19 @@ function Check-Any([string]$name, [string[]]$accepted) {
         Expected = (($accepted | ForEach-Object { Show $_ }) -join " or "); Actual = (Show $actual); Polls = $i + 1 })
 }
 
+# Polls like Check: the bar follows the app's report of its text, and that
+# can come a moment after the text itself is on the page (a browser that
+# hung over the keys reported the page's own "eh" 50 ms after the field
+# showed it).
 function Check-PopupHidden([string]$name) {
-    $shown = [PiE2E]::IsPopupVisible($targetPid)
+    $shown = $true
+    for ($i = 0; $i -lt 40; $i++) {
+        $shown = [PiE2E]::IsPopupVisible($targetPid)
+        if (-not $shown) { break }
+        Start-Sleep -Milliseconds 50
+    }
     $results.Add([pscustomobject]@{ Case = $name; Result = $(if ($shown) { "FAIL" } else { "PASS" });
-        Expected = "hidden"; Actual = $(if ($shown) { "visible" } else { "hidden" }); Polls = 1 })
+        Expected = "hidden"; Actual = $(if ($shown) { "visible" } else { "hidden" }); Polls = [Math]::Min($i + 1, 40) })
 }
 
 function Check-PopupShown([string]$name) {
@@ -595,7 +610,12 @@ function Check-Kept([string]$name, [string]$word, [int]$expected) {
 # whether the bar shows have stayed the same for a few reads (at least
 # 150 ms in all), at most $max ms - the pause it replaces. Most keys settle
 # in a fraction of that.
-function Settle([int]$max) {
+# An app that hangs for a moment looks settled too, before it has handled the
+# key. So where no Check follows that waits for the text, $until names it: the
+# field has to show it first (a few seconds at most, the checks then say
+# what's wrong).
+function Settle([int]$max, [string]$until) {
+    for ($i = 0; $until -and $i -lt 60 -and "$(& $script:ReadText)" -cne $until; $i++) { Start-Sleep -Milliseconds 50 }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $last = $null
     $stable = 0
@@ -610,13 +630,15 @@ function Settle([int]$max) {
 # The diagnostics file (src/common/diagnostics.h) got a line with these
 # tab-separated fields, in this order, since the test turned recording on:
 # "correct", the typed word and its correction, say. Polls like Check: the
-# text service writes the line inside the edit that made it.
-function Check-Recorded([string]$name, [string[]]$fields) {
+# text service writes the line inside the edit that made it. $after: only
+# lines behind that many (Count-Recorded), for a line the file may have had
+# before.
+function Check-Recorded([string]$name, [string[]]$fields, [int]$after = $diagnosticsLinesBefore) {
     $expected = $fields -join "`t"
     $found = $null
     for ($i = 0; $i -lt 10; $i++) {
         if (Test-Path $diagnosticsPath) {
-            $lines = [IO.File]::ReadAllLines($diagnosticsPath, [Text.Encoding]::UTF8) | Select-Object -Skip $diagnosticsLinesBefore
+            $lines = [IO.File]::ReadAllLines($diagnosticsPath, [Text.Encoding]::UTF8) | Select-Object -Skip $after
             $found = $lines | Where-Object { $_ -clike "*`t$expected*" } | Select-Object -First 1
             if ($found) { break }
         }
@@ -863,10 +885,12 @@ try {
             $script:ReadLog = $eventReader
         } elseif ($Field -eq "input" -or $Field -eq "react") {
             # F9 opens a file dialog, for typing a name there. F8 makes the
-            # page slow: busy for a while after every key.
+            # page slow: busy for a while after every key. F13 makes it hang
+            # once, for 3 s, from 1.5 s after the key.
             $picker = "<input type=file id=f style='position:fixed;top:300px'><script>document.addEventListener('keyup',function(ev){if(ev.key==='F9')document.getElementById('f').click();});" +
                 "var slow=false;document.addEventListener('keydown',function(ev){if(ev.key==='F8'){ev.preventDefault();slow=!slow;}});" +
-                "document.addEventListener('input',function(){if(slow){var until=performance.now()+150;while(performance.now()<until);}},true);</script>"
+                "document.addEventListener('input',function(){if(slow){var until=performance.now()+150;while(performance.now()<until);}},true);" +
+                "document.addEventListener('keydown',function(ev){if(ev.key==='F13'){ev.preventDefault();setTimeout(function(){var until=performance.now()+3000;while(performance.now()<until);},1500);}});</script>"
             if ($Field -eq "input") {
                 Set-Content -Path $page -Encoding ASCII -Value ("<!doctype html><title>$marker</title><input id=t type=text style='width:600px'>$eventLog" +
                     "<script>var t=document.getElementById('t');t.addEventListener('input',function(){window.__title(t.value);});window.__title('');t.focus();</script>$picker")
@@ -952,8 +976,10 @@ try {
         $script:ReadText = { $wordDoc.Content.Text.TrimEnd("`r").Replace([char]0x2019, [char]0x27) }
     }
 
-    # An Electron app takes a while to its first window.
-    $windowTries = if ($App -eq "marktext" -or $App -eq "firefox") { 300 } else { 50 }
+    # The first window can take a while: an Electron app, a browser with a
+    # fresh profile, any of them on a slow machine.
+    $sinceStart = [Diagnostics.Stopwatch]::StartNew()
+    $windowTries = if ($App -in @("marktext", "firefox", "edge", "chrome")) { 300 } else { 50 }
     for ($i = 0; $i -lt $windowTries -and $hwnd -eq [IntPtr]::Zero; $i++) {
         Start-Sleep -Milliseconds 200
         $hwnd = [PiE2E]::FindWindowByTitle($marker)
@@ -963,6 +989,8 @@ try {
         # (next to the popup picture when one was asked for).
         $titles = @(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "$($_.ProcessName): '$($_.MainWindowTitle)'" })
         Write-Host "Windows on screen: $($titles -join '; ')"
+        $started = @(Get-Process msedge, chrome, firefox -ErrorAction SilentlyContinue | ForEach-Object { "$($_.ProcessName) $($_.Id), $([int]$_.TotalProcessorTime.TotalSeconds) s of processor time" })
+        Write-Host "Browser processes: $(if ($started) { $started -join '; ' } else { 'none' })"
         $shotPath = if ($PopupScreenshot) { [IO.Path]::ChangeExtension($PopupScreenshot, ".nowindow.png") } else { Join-Path $WorkDir "nowindow.png" }
         try {
             Add-Type -AssemblyName System.Drawing, System.Windows.Forms
@@ -976,6 +1004,7 @@ try {
         } catch { Write-Host "No screenshot: $_" }
         throw "Test window didn't appear."
     }
+    if ($sinceStart.ElapsedMilliseconds -gt 5000) { Write-Host "The test window took $([int]$sinceStart.Elapsed.TotalSeconds) s to appear." }
     $targetPid = [uint32]0
     [PiE2E]::TargetThread = [PiE2E]::GetWindowThreadProcessId($hwnd, [ref]$targetPid)
     $ownerName = (Get-Process -Id $targetPid).ProcessName
@@ -1099,6 +1128,11 @@ try {
     if ($Field -eq "input" -or $Field -eq "react") {
         $lineCases = if ($languageValue -eq 1) { @(@("vieleicht", "vielleicht"), @("nciht", "nicht"), @("haus", "Haus")) }
             else { @(@("teh", "the"), @("sone", "some"), @("wnat", "want"), @("didn", "didn't")) }
+        # A browser just started can hang for seconds on its first letters, and
+        # the cases below send Space right after the word: the field takes a
+        # first word before them.
+        Clear-Field; [PiE2E]::TypeText("1 ja")
+        for ($i = 0; $i -lt 200 -and "$(& $script:ReadText)" -cne "1 ja"; $i++) { Start-Sleep -Milliseconds 50 }
         foreach ($speed in @(@(20, 40), @(20, 120), @(8, 12))) {
             foreach ($case in $lineCases) {
                 Clear-Field; Settle 400
@@ -1132,11 +1166,58 @@ try {
                 foreach ($case in $lineCases) { if ($case[0] -ceq $part) { $ways += $case[1] } }
                 $accepted = @(foreach ($start in $accepted) { foreach ($way in $ways) { "$start$way " } })
             }
+            # The short wait, in Firefox too: by now the page has to be done.
+            # Typing the whole sentence again would keep this page busy for
+            # six seconds; a late correction here is a few keys.
             [PiE2E]::TypeText("1 $sentence "); Start-Sleep -Milliseconds 5000
-            Check-Any "slow page: no word damaged ($sentence)" $accepted
+            Check-Any "slow page: no word damaged ($sentence)" $accepted 40
             Clear-Field; Start-Sleep -Milliseconds 1500
         }
         [PiE2E]::Tap(0x77); Settle 400
+
+        # A page that hangs keeps reporting the text it had: here "1 teh",
+        # while the rest is typed. The word at the end of that text reads like
+        # the one Space ends, but it is an earlier one and stays as it is.
+        # (The apostrophe after it corrects nothing; the last word may be
+        # corrected where the page was back in time.)
+        Clear-Field; Settle 400
+        $recordedBeforeHang = Count-Recorded
+        [PiE2E]::Tap(0x7C)   # F13
+        $sinceHangKey = [Diagnostics.Stopwatch]::StartNew()
+        [PiE2E]::TypeText("1 $($lineCases[0][0])")
+        for ($i = 0; $i -lt 20 -and "$(& $script:ReadText)" -cne "1 $($lineCases[0][0])"; $i++) { Start-Sleep -Milliseconds 50 }
+        if ($sinceHangKey.ElapsedMilliseconds -lt 1800) { Start-Sleep -Milliseconds (1800 - $sinceHangKey.ElapsedMilliseconds) }
+        [PiE2E]::TypeText("'ja das $($lineCases[0][0]) "); Start-Sleep -Milliseconds 5000
+        Check-Any "page hangs: an earlier word isn't taken for the last" @("1 $($lineCases[0][0])'ja das $($lineCases[0][0]) ", "1 $($lineCases[0][0])'ja das $($lineCases[0][1]) ")
+        Clear-Field; Start-Sleep -Milliseconds 1500
+
+        # Two words with a slip typed into the hang. A window that decides
+        # such words once the page has caught up (Firefox) corrects both
+        # then, though the text is typed again from the first of them on;
+        # anywhere else each may stay as typed, and nothing else may change.
+        # The diagnostics file gets the wait: the page's doing, not ours (one
+        # line for both hangs is enough: a second wait so soon after the
+        # first is only written when it was longer).
+        $lateWords = if ($languageValue -eq 1) { @(@("vieleicht", "vielleicht"), @("nciht", "nicht"), "so da") }
+            else { @(@("teh", "the"), @("weahter", "weather"), "is nice") }
+        $recordedBeforeLate = Count-Recorded
+        [PiE2E]::Tap(0x7C)   # F13
+        $sinceHangKey = [Diagnostics.Stopwatch]::StartNew()
+        [PiE2E]::TypeText("1 $($lineCases[0][0])")
+        for ($i = 0; $i -lt 20 -and "$(& $script:ReadText)" -cne "1 $($lineCases[0][0])"; $i++) { Start-Sleep -Milliseconds 50 }
+        if ($sinceHangKey.ElapsedMilliseconds -lt 1800) { Start-Sleep -Milliseconds (1800 - $sinceHangKey.ElapsedMilliseconds) }
+        [PiE2E]::TypeText("'ja $($lateWords[0][0]) $($lateWords[1][0]) $($lateWords[2]) "); Start-Sleep -Milliseconds 5000
+        $hangStart = "1 $($lineCases[0][0])'ja"
+        if ($App -eq "firefox") {
+            Check "page hangs: the words typed meanwhile are corrected after it" "$hangStart $($lateWords[0][1]) $($lateWords[1][1]) $($lateWords[2]) "
+        } else {
+            Check-Any "page hangs: the words typed meanwhile stay or are corrected" @(foreach ($first in $lateWords[0]) { foreach ($second in $lateWords[1]) { "$hangStart $first $second $($lateWords[2]) " } })
+        }
+        if ($diagnosticsBuild) {
+            Check-Recorded "diagnostics: the page's wait recorded" @("textwait") $recordedBeforeHang
+            if ($App -eq "firefox") { Check-Recorded "diagnostics: the words decided late recorded" @("late", "2", "2") $recordedBeforeLate }
+        }
+        Clear-Field; Start-Sleep -Milliseconds 1500
 
         # The page's own file dialog, then the browser's Save As dialog.
         foreach ($kind in @("file dialog", "save dialog")) {
@@ -1181,6 +1262,10 @@ try {
     Clear-Field
     if ($prefix) { [PiE2E]::TypeWord($prefixWord); [PiE2E]::Tap(0x20) }
     [PiE2E]::TypeWord($word)
+    # A browser just started can hang for seconds on its first letters. A
+    # Space in that time leaves the word alone on purpose (the text is behind
+    # the keys), so the field has to show the word first.
+    for ($i = 0; $i -lt 200 -and "$(& $script:ReadText)" -cnotlike "*$word*"; $i++) { Start-Sleep -Milliseconds 50 }
     Settle 500
     $popupSeen = [PiE2E]::IsPopupVisible($targetPid)
     if ($PopupScreenshot -and $popupSeen) {
@@ -1237,15 +1322,15 @@ try {
     [PiE2E]::Tap(0x20)
     Settle 700
     Check "typed again -> still corrected" "$prefix$word $corrected "
-    [PiE2E]::Tap(0x08); Settle 700
-    [PiE2E]::Tap(0x20); Settle 700
+    [PiE2E]::Tap(0x08); Settle 700 "$prefix$word $word"
+    [PiE2E]::Tap(0x20); Settle 700 "$prefix$word $word "
     Check-Kept "undone and kept again -> not learned yet" $word 2
     [PiE2E]::TypeWord($word)
     [PiE2E]::Tap(0x20)
     Settle 700
     Check "typed a third time -> still corrected" "$prefix$word $word $corrected "
-    [PiE2E]::Tap(0x08); Settle 700
-    [PiE2E]::Tap(0x20); Settle 700
+    [PiE2E]::Tap(0x08); Settle 700 "$prefix$word $word $word"
+    [PiE2E]::Tap(0x20); Settle 700 "$prefix$word $word $word "
     Check-Kept "undone and kept a third time -> learned" $word 3
     [PiE2E]::TypeWord($word)
     [PiE2E]::Tap(0x20)
@@ -1556,16 +1641,18 @@ try {
     # (kTimesTypedToLearn), and each keep counts as one of those, as do its
     # earlier uses in this run - it may be learned at the second keep.
     Clear-Field
-    [PiE2E]::TypeText("1 $word"); [PiE2E]::Tap(0x20); Settle 700
-    [PiE2E]::Tap(0x08); Settle 700
-    [PiE2E]::Tap(0x20); Settle 400
+    [PiE2E]::TypeText("1 $word"); [PiE2E]::Tap(0x20); Settle 700 "1 $corrected "
+    [PiE2E]::Tap(0x08); Settle 700 "1 $word"
+    [PiE2E]::Tap(0x20); Settle 400 "1 $word "
+    $textBefore = "1 $word "
     for ($round = 2; $round -le 3 -and (Get-Kept $word) -lt 3; $round++) {
         # The file is written a moment after the key (BackgroundWriter).
         Start-Sleep -Milliseconds 300
         if ((Get-Kept $word) -ge 3) { break }
-        [PiE2E]::TypeWord($word); [PiE2E]::Tap(0x20); Settle 700
-        [PiE2E]::Tap(0x08); Settle 700
-        [PiE2E]::Tap(0x20); Settle 400
+        [PiE2E]::TypeWord($word); [PiE2E]::Tap(0x20); Settle 700 "$textBefore$corrected "
+        [PiE2E]::Tap(0x08); Settle 700 "$textBefore$word"
+        [PiE2E]::Tap(0x20); Settle 400 "$textBefore$word "
+        $textBefore += "$word "
     }
     Check-Kept "undone and kept until learned" $word 3
     [PiE2E]::Chord(0x11, 0x5A); Settle 400   # Ctrl+Z
@@ -1755,6 +1842,11 @@ try {
         Clear-Field
         [PiE2E]::TypeText("1 $word"); [PiE2E]::Tap(0x0D); Settle 700
         $text = "$(& $script:ReadText)"
+        # The line break can take a moment, see Settle.
+        for ($i = 0; $i -lt 40 -and $Field -eq "textarea" -and -not $text.Contains("`n"); $i++) {
+            Start-Sleep -Milliseconds 50
+            $text = "$(& $script:ReadText)"
+        }
         $ok = ($text.TrimEnd() -ceq "1 $word")
         if ($Field -eq "textarea") { $ok = $ok -and $text.Contains("`n") }
         $results.Add([pscustomobject]@{ Case = "Enter: word stays, and the line break goes in"; Result = $(if ($ok) { "PASS" } else { "FAIL" });
@@ -1771,17 +1863,19 @@ try {
     # checks there is a popup to get rid of.
     if ($isBrowser) {
         # The field goes by itself, with no key and no click (F2 above; it
-        # comes before the word, so the popup is up when it happens).
+        # comes before the word, so the popup is up when it happens). Real
+        # pauses here: Settle ends as soon as nothing changes, long before
+        # the step runs.
         Clear-Field
         [PiE2E]::Tap(0x71); [PiE2E]::TypeText("1 $word"); Settle 500
         Check-PopupShown "the field loses the focus: popup up"
-        Settle 3200
+        Start-Sleep -Milliseconds 3200
         Check-PopupHidden "the field loses the focus: popup gone"
-        [PiE2E]::Tap(0x71); Settle 3300   # a new field to go on in
+        [PiE2E]::Tap(0x71); Start-Sleep -Milliseconds 3300   # a new field to go on in
 
         [PiE2E]::Tap(0x71); [PiE2E]::TypeText("1 $word"); Settle 500
         Check-PopupShown "next page with a new field: popup up"
-        Settle 3200
+        Start-Sleep -Milliseconds 3200
         Check-PopupHidden "next page with a new field: popup gone"
 
         [PiE2E]::TypeText("1 $word"); Settle 500
@@ -1791,7 +1885,7 @@ try {
 
         [PiE2E]::Tap(0x71); [PiE2E]::TypeText("1 $word"); Settle 500
         Check-PopupShown "next page without a field: popup up"
-        Settle 3200
+        Start-Sleep -Milliseconds 3200
         Check-PopupHidden "next page without a field: popup gone"
     }
 

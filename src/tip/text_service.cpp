@@ -1,5 +1,6 @@
 #include "text_service.h"
 #include "typed_keys.h"
+#include "late_changes.h"
 #include "dllmain.h"
 #include "edit_session.h"
 #include "guids.h"
@@ -731,6 +732,8 @@ try
     }
     _session.FocusChanged();
     _typedTail.clear();
+    _unreported.Forget();
+    _pace = AppLag::Pace();
     _seenBefore.clear();
     _lateKeys.clear();
     _typedTailBeforeKey.clear();
@@ -1029,6 +1032,8 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
     WordAtCaret at;
     if (collapsed && ReadWordAtCaret(ec, sel.range, at))
     {
+        if (at.before != _seenBefore)
+            NoteTextReported(at.before);
         _seenBefore = at.before;
         // An echo of our own stepwise edit (see _ownEditStates): the host
         // reporting a state we left behind a moment ago. Nothing happened.
@@ -1047,7 +1052,10 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
             }
             _ownEditSync = false;
             if (!echo)
+            {
+                NoteOwnKeysShown(at.before);
                 _ownEditStates.clear();
+            }
         }
         if (ApplyLateKeys(at))
         {
@@ -1365,15 +1373,29 @@ bool TextService::IsOwnEditEcho(const std::wstring &before) const
 {
     if (!OwnEditWindowOpen())
         return false;
-    auto same = [this, &before](const std::wstring &state)
-    {
-        if (_ownEditStatesAreEnds && before.size() == kContextWindow && state.size() < before.size())
-            return SameText(before.substr(before.size() - state.size()), state);
-        return SameText(before, state);
-    };
+    auto same = [this, &before](const std::wstring &state) { return IsOwnEditState(before, state); };
     if (_ownEditTyped && !_keySinceOwnEdit)
         return !same(_ownEditFinal);
     return std::any_of(_ownEditStates.begin(), _ownEditStates.end(), same);
+}
+
+bool TextService::IsOwnEditState(const std::wstring &before, const std::wstring &state) const
+{
+    if (_ownEditStatesAreEnds && before.size() == kContextWindow && state.size() < before.size())
+        return SameText(before.substr(before.size() - state.size()), state);
+    return SameText(before, state);
+}
+
+void TextService::NoteOwnKeysShown(const std::wstring &before)
+{
+    size_t keys = _ownEditKeys;
+    _ownEditKeys = 0;
+    if (!_ownEditTyped || keys == 0)
+        return;
+    // Only when the text is what they leave: a key typed meanwhile, or a
+    // report long after them, says nothing about how long they took.
+    if (IsOwnEditState(before, _ownEditFinal))
+        _pace.OwnKeys(keys, GetTickCount64() - _ownEditTick);
 }
 
 void TextService::NoteTypedCharacter(WPARAM vk, LPARAM lParam, bool types)
@@ -1383,6 +1405,8 @@ void TextService::NoteTypedCharacter(WPARAM vk, LPARAM lParam, bool types)
     {
         _typedTail.clear();
         _lateKeys.clear();
+        _unreported.Forget();
+        _pace.Forget();
     }
     _typedTailBeforeKey = _typedTail;
     _keySinceOwnEdit = true;
@@ -1391,6 +1415,7 @@ void TextService::NoteTypedCharacter(WPARAM vk, LPARAM lParam, bool types)
         if (!_typedTail.empty())
             _typedTail.pop_back();
         _lateKeys.clear();
+        _pace.Forget();
         return;
     }
     BYTE state[256];
@@ -1404,14 +1429,48 @@ void TextService::NoteTypedCharacter(WPARAM vk, LPARAM lParam, bool types)
         // Not certain what it puts in, or a key that moves the caret.
         _typedTail.clear();
         _lateKeys.clear();
+        _unreported.Forget();
+        _pace.Forget();
         return;
     }
     constexpr size_t kTypedTailMax = 32;
     _typedTail += typed[0];
+    _unreported.KeyTyped(GetTickCount64());
+    _pace.KeyTyped(GetTickCount64());
     for (LateKey &late : _lateKeys)
         ++late.typedAfter;
     if (_typedTail.size() > kTypedTailMax)
         _typedTail.erase(0, _typedTail.size() - kTypedTailMax);
+}
+
+void TextService::NoteKeyWait()
+{
+    if (!Diagnostics::IsAvailableInThisBuild())
+        return;
+    // The key's own time against now: how long it sat in the app's queue.
+    DWORD waited = GetTickCount() - static_cast<DWORD>(GetMessageTime());
+    if (!_keyWaitLines.Worth(GetTickCount64(), waited))
+        return;
+    std::wstring took = std::to_wstring(waited) + L" ms";
+    Diagnostics::Record(L"-", L"keywait", { std::wstring_view(took) });
+}
+
+void TextService::NoteTextReported(const std::wstring &before)
+{
+    int keys = 0;
+    ULONGLONG now = GetTickCount64();
+    // The pace only where it is asked for, and not from the states our own
+    // keys leave on their way (NoteOwnKeysShown has those). Two typed
+    // characters in common are enough here: a wrong guess is one time among
+    // five.
+    if (_mozillaHost && _ownEditStates.empty())
+        _pace.Reported(now, TypedKeysMissing(before, _typedTail, 2));
+    uint64_t waited = _unreported.Reported(now, keys);
+    if (!Diagnostics::IsAvailableInThisBuild() || !_textWaitLines.Worth(now, waited))
+        return;
+    std::wstring took = std::to_wstring(waited) + L" ms";
+    std::wstring typed = std::to_wstring(keys);
+    Diagnostics::Record(L"-", L"textwait", { std::wstring_view(took), std::wstring_view(typed) });
 }
 
 bool TextService::CanTypeInstead()
@@ -1502,6 +1561,10 @@ bool TextService::PostTyping(std::wstring state, bool wholeWindow, size_t backsp
     if (!posted)
         return false;
 
+    // Their pace is taken once they have all arrived; not with keys of an
+    // earlier call still on their way.
+    _ownEditKeys = _ownEditStates.empty() ? backspaces + text.size() : 0;
+    _pace.Forget();
     _ownEditStates = std::move(states);
     _ownEditStatesAreEnds = wholeWindow;
     _ownEditFinal = state;
@@ -1520,6 +1583,21 @@ bool TextService::PostTyping(std::wstring state, bool wholeWindow, size_t backsp
     return true;
 }
 
+void TextService::NoteTypedWordReplaced(const std::wstring &word, const std::wstring &chosen, bool keyTyped, wchar_t trailing)
+{
+    // Not certain where the word stands in them: nothing known, no check.
+    size_t after = keyTyped ? 1 : 0;
+    if (_typedTail.size() < word.size() + after ||
+        !TextHasTypedKeys(_typedTail.substr(0, _typedTail.size() - after), word))
+    {
+        _typedTail.clear();
+        return;
+    }
+    _typedTail.replace(_typedTail.size() - after - word.size(), word.size(), chosen);
+    if (!keyTyped)
+        _typedTail += trailing;
+}
+
 void TextService::NoteLateKey(KeyAction action, wchar_t trailing, int lettersTyped)
 {
     if (!_mozillaHost || TextHasTypedKeys(_seenBefore, _typedTailBeforeKey))
@@ -1535,16 +1613,22 @@ bool TextService::ApplyLateKeys(const WordAtCaret &at)
     std::vector<LateKey> keys = std::move(_lateKeys);
     _lateKeys.clear();
     // A page can hang for seconds while it loads and then show everything at
-    // once. Later than this the word is no longer what is being typed.
+    // once. A word ended longer ago than this is no longer what is being
+    // typed; the words after it still are.
     constexpr ULONGLONG kLateKeyMaxMs = 5000;
-    constexpr size_t kLateKeysPostedMax = 32;
-    if (!CanTypeInstead() || GetTickCount64() - keys.front().since > kLateKeyMaxMs)
+    if (!CanTypeInstead())
         return false;
+    ULONGLONG now = GetTickCount64();
 
+    // Planned in the order typed, each word on the text with the words
+    // before it already changed.
     std::wstring text = at.before;
-    std::vector<std::pair<TypingSession::KeyPlan, const LateKey *>> applied;
+    std::vector<LateChanges::Change> changes;
+    std::vector<std::pair<TypingSession::KeyPlan, const LateKey *>> planned;
     for (const LateKey &key : keys)
     {
+        if (now - key.since > kLateKeyMaxMs)
+            continue;
         // Up to the word: without the key's character and what follows it.
         // Only a word typed whole since the tail began.
         if (text.size() < key.typedAfter + 1 || _typedTail.size() < key.typedAfter + 1)
@@ -1559,25 +1643,39 @@ bool TextService::ApplyLateKeys(const WordAtCaret &at)
             continue;
         // A mark right after it takes the place of the space
         // (PunctuationAfterCorrection).
-        size_t rest = wordEnd;
-        if (key.trailing == L' ' && key.typedAfter > 0 && SuggestionEngine::ReplacesSpaceAfterCorrection(text[wordEnd + 1]))
-            ++rest;
-        text = text.substr(0, wordEnd - plan.word.size()) + plan.chosen + text.substr(rest);
-        applied.emplace_back(plan, &key);
+        bool takesSpace = key.trailing == L' ' && key.typedAfter > 0 && SuggestionEngine::ReplacesSpaceAfterCorrection(text[wordEnd + 1]);
+        changes.push_back({ key.typedAfter, plan.word.size(), plan.chosen, takesSpace });
+        LateChanges::Apply(text, changes.back());
+        planned.emplace_back(plan, &key);
     }
-    if (applied.empty())
-        return false;
-    size_t same = std::mismatch(at.before.begin(), at.before.end(), text.begin(), text.end()).first - at.before.begin();
-    size_t backspaces = at.before.size() - same;
-    if (backspaces + text.size() - same > kLateKeysPostedMax)
+    // Typed again from the first changed word on, with as many keys as the
+    // page shows in bearable time. Where they run out, the earliest words
+    // stay as typed.
+    size_t keysAllowed = LateChanges::KeysFor(_pace.Ms());
+    LateChanges::Typing typing = LateChanges::Plan(at.before, changes, keysAllowed);
+    Logging::Debug(L"late keys: " + std::to_wstring(keys.size()) + L" waited, " + std::to_wstring(changes.size()) +
+        L" words to change, " + std::to_wstring(changes.size() - typing.first) + L" changed (" +
+        std::to_wstring(keysAllowed) + L" keys allowed, pace " + std::to_wstring(static_cast<int>(_pace.Ms())) + L" ms)");
+    // For the diagnostics file: words decided late after a wait that was
+    // felt, or left as typed although they had a correction.
+    if (Diagnostics::IsAvailableInThisBuild() && !changes.empty() &&
+        (now - keys.front().since >= AppLag::kFeltMs || typing.first > 0))
+    {
+        std::wstring changed = std::to_wstring(changes.size() - typing.first);
+        std::wstring toChange = std::to_wstring(changes.size());
+        std::wstring took = std::to_wstring(now - keys.front().since) + L" ms";
+        std::wstring allowed = std::to_wstring(keysAllowed);
+        Diagnostics::Record(L"-", L"late", { std::wstring_view(changed), std::wstring_view(toChange), std::wstring_view(took), std::wstring_view(allowed) });
+    }
+    if (typing.first == changes.size())
         return false;
     _typedTailBeforeKey = _typedTail;
-    if (!PostTyping(at.before, at.before.size() == kContextWindow, backspaces, text.substr(same)))
+    if (!PostTyping(at.before, at.before.size() == kContextWindow, typing.backspaces, typing.text))
         return false;
-    for (const auto &[plan, key] : applied)
-        _session.KeyApplied(plan, key->trailing, false);
+    for (size_t i = typing.first; i < planned.size(); ++i)
+        _session.KeyApplied(planned[i].first, planned[i].second->trailing, false);
     // Typed on since: Backspace is the app's again.
-    if (applied.back().second->typedAfter > 0)
+    if (planned.back().second->typedAfter > 0)
         _session.ClearPendingCorrection();
     return true;
 }
@@ -1640,8 +1738,13 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
                 self->ReadWordAtCaret(ec, sel.range, at);
             self->_seenBefore = at.before;
 
-            // What the key does: decided from the text as it is now.
-            TypingSession::KeyPlan plan = self->_session.PlanKey(action, trailing, lettersTyped, at);
+            // What the key does: decided from the text as it is now. A
+            // busy page can report a text several words old, and the word
+            // at its end may read like the one just typed: only what was
+            // typed before it tells them apart. (A Mozilla window needs the
+            // text to have every typed key, below.)
+            bool textIsEarlier = !hostDropsKey && TextIsBehindTypedKeys(at.before, typed);
+            TypingSession::KeyPlan plan = self->_session.PlanKey(action, trailing, lettersTyped, at, textIsEarlier);
             bool apply = plan.apply && at.wordRange != nullptr && !(hostDropsKey && self->IsOwnEditEcho(at.before));
             if (apply && hostDropsKey && !TextHasTypedKeys(at.before, typed))
             {
@@ -1710,6 +1813,8 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
             };
             steps->Step(ec);
             self->NoteOwnEdit(ec, *steps);
+            if (!hostDropsKey)
+                self->NoteTypedWordReplaced(plan.word, plan.chosen, action != KeyAction::TakeRight, trailing);
             self->_keyFollows = steps->HasSteps() || steps->keyFollows;
             if (*queued && steps->HasSteps())
             {
@@ -2069,6 +2174,7 @@ try
     }
 
     NoteKeyForTap(wParam);
+    NoteKeyWait();
 
     // Shift, Ctrl and the like on their own aren't a key here: "the " +
     // Shift+"?" is still right after the correction, Ctrl+Z still right
@@ -2177,7 +2283,10 @@ try
     // popup goes, whatever comes next (the next page may report no text
     // change at all). It doesn't correct: an edit right in front of it lost
     // the word in a ProseMirror editor.
-    if (wParam == VK_RETURN)
+    // Tab the same: it leaves the word as typed, and where it goes from a
+    // page's last field (the browser's own toolbar) the browser may not
+    // report a focus change until the next key.
+    if (wParam == VK_RETURN || wParam == VK_TAB)
     {
         _caretOverlay.Hide();
         return S_OK;

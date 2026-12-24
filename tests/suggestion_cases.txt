@@ -611,6 +611,18 @@ de | 1 tapcorect | 1 TapCorrect
 en | 1 tapcorrect | 1 TapCorrect
 en | 1 TapCorrect | 1 TapCorrect
 en | 1 tapcorrcet | 1 TapCorrect
+# It has one spelling, in every language and whatever was typed; only all
+# capitals stay. With a plural or genitive s too, not inside an address.
+de | 1 Tapcorrect | 1 TapCorrect
+de | 1 TApCorrect | 1 TapCorrect
+de | 1 tapCorrect | 1 TapCorrect
+de | 1 TAPCORRECT | 1 TAPCORRECT
+en | 1 TAPCORRECT | 1 TAPCORRECT
+es | 1 tapcorrect | 1 TapCorrect
+de | 1 tapcorrects | 1 TapCorrects
+en | 1 tapcorrect's | 1 TapCorrect's
+en | see https://tapcorrect | see https://tapcorrect
+en | mail hello@tapcorrect | mail hello@tapcorrect
 # An app name one letter from everyday words: it never takes their place.
 de | 1 teilo | 1 Teilo
 de | 1 Teilo | 1 Teilo

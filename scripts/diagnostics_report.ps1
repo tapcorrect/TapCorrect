@@ -10,9 +10,11 @@
     version (with how many changes were made in German and in English) and
     per app, the pairs taken back most, the words Space left gray with the
     reason, Esc on a blue word, language switches, the words learned (and
-    those kept but not learned yet, and forgotten ones), and apps where the
-    text was behind or the brake engaged. Lines from before a rule's name was
-    recorded still count per kind.
+    those kept but not learned yet, and forgotten ones), apps where the
+    text was behind or the brake engaged, and the waits: the text service's
+    own (slow) against the app's (a key taken late, typed keys shown late,
+    words decided late). Lines from before a rule's name was recorded still
+    count per kind.
 
     Every taken-back change is a candidate for tests\suggestion_cases.txt;
     -Cases prints them in that file's format, to check by hand before
@@ -261,6 +263,28 @@ $trouble = @{}
 foreach ($l in $lines | Where-Object { $_.Event -in @("behind", "brake") }) { Add $trouble "$($l.Event) in $($l.App)" }
 Section "Text behind the keys, emergency brake"
 TopOf $trouble
+
+# Whose doing a missed correction was. slow: a key or a text change took the
+# text service that long (its own work and the app's answers to it).
+# keywait: the app took a key out of its queue that long after it was typed.
+# textwait: it showed typed keys that late. late: words decided after such a
+# wait (changed, of those with a correction).
+$waits = @{}
+foreach ($l in $lines | Where-Object { $_.Event -in @("slow", "keywait", "textwait", "late") }) {
+    $ms = 0
+    foreach ($field in $l.Fields) { if ($field -match '^(\d+) ms$') { $ms = [int]$matches[1] } }
+    $key = "$($l.Event) in $($l.App)"
+    if (-not $waits.ContainsKey($key)) { $waits[$key] = [pscustomobject]@{ Count = 0; Longest = -1; At = "" } }
+    $waits[$key].Count++
+    if ($ms -gt $waits[$key].Longest) { $waits[$key].Longest = $ms; $waits[$key].At = $l.Time }
+}
+Section "Waits (slow: the text service; keywait, textwait, late: the app)"
+foreach ($key in $waits.Keys | Sort-Object) {
+    Write-Host ("  {0,5}  {1}, longest {2} ms ({3})" -f $waits[$key].Count, $key, $waits[$key].Longest, $waits[$key].At)
+}
+if ($waits.Count -eq 0) { Write-Host "  (none)" }
+$leftLate = @($lines | Where-Object { $_.Event -eq "late" -and $_.Fields.Count -ge 2 -and $_.Fields[0] -ne $_.Fields[1] })
+if ($leftLate.Count -gt 0) { Write-Host "  $($leftLate.Count) time(s) a word decided late stayed as typed though it had a correction" }
 
 if ($Cases) {
     Section "Taken back, as test cases (check each before adding to tests\suggestion_cases.txt)"

@@ -8,7 +8,9 @@
 #include "test_support.h"
 
 #include "../src/prediction/utf8.h"
+#include "../src/typing/app_lag.h"
 #include "../src/typing/key_handler.h"
+#include "../src/typing/late_changes.h"
 #include "../src/typing/pending_text.h"
 #include "../src/typing/typing_session.h"
 
@@ -285,6 +287,22 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
     CheckText(L"blanks not reported: \"teh\" + Space + comma", t, L"1 the,");
     t.field.hidesTrailingBlanks = false;
 
+    // The plan for a Space on a text that lags behind the keys: fewer
+    // letters at the caret than typed in a row, or a text the front end
+    // knows as an earlier state of what was typed. The word stays.
+    {
+        t.Start(L"1 teh");
+        TypingSession::WordAtCaret at = t.session.Read(L"1 teh", true);
+        Check(L"keys: a Space on the word just typed corrects it",
+            t.session.PlanKey(TypingSession::KeyAction::Space, L' ', 3, at).apply);
+        Check(L"keys: a longer word was typed since - left alone",
+            !t.session.PlanKey(TypingSession::KeyAction::Space, L' ', 6, at).apply);
+        Check(L"keys: the text is an earlier state of the typed one - left alone",
+            !t.session.PlanKey(TypingSession::KeyAction::Space, L' ', 3, at, true).apply);
+        Check(L"keys: the same for a mark",
+            !t.session.PlanKey(TypingSession::KeyAction::Punctuation, L',', 3, at, true).apply);
+    }
+
     // Esc: the bar goes, and Space leaves the word as typed.
     t.Start(L"1 ");
     t.Type(L"teh");
@@ -501,6 +519,173 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
         Check(L"decides: Backspace right after a correction does", t.keys.DecidesOnText(backspace));
         t.Type(L"\b");
         CheckText(L"Backspace right after a correction, asked first", t, L"1 teh");
+    }
+
+    // Words decided late: typed again from the first changed word on.
+    {
+        using LateChanges::Change;
+        // "teh " 20 characters before the caret, "weahter " 12: both, the
+        // nearer one alone, or none, by the keys allowed.
+        std::wstring before = L"1 I think teh weahter is nice ";
+        std::vector<Change> changes{ { 16, 3, L"the", false }, { 8, 7, L"weather", false } };
+        LateChanges::Typing both = LateChanges::Plan(before, changes, 96);
+        Check(L"late: every word changed where the keys allow it",
+            both.first == 0 && both.backspaces == 19 && both.text == L"he weather is nice ");
+        LateChanges::Typing nearer = LateChanges::Plan(before, changes, 32);
+        Check(L"late: too many keys - the word nearer the caret alone",
+            nearer.first == 1 && nearer.backspaces == 13 && nearer.text == L"ther is nice ");
+        LateChanges::Typing none = LateChanges::Plan(before, changes, 20);
+        Check(L"late: no word within the keys allowed", none.first == changes.size() && none.text.empty());
+        Check(L"late: nothing to change", LateChanges::Plan(before, {}, 96).first == 0);
+
+        // A word that grows, the caret right behind its key.
+        LateChanges::Typing grows = LateChanges::Plan(L"1 dont ", { { 0, 4, L"don't", false } }, 96);
+        Check(L"late: a word that grows", grows.first == 0 && grows.backspaces == 2 && grows.text == L"'t ");
+        // A mark typed after the space takes the space's place.
+        std::wstring withMark = L"1 teh ,";
+        LateChanges::Apply(withMark, { 1, 3, L"the", true });
+        Check(L"late: a mark after the space takes its place", withMark == L"1 the,");
+        // A change that doesn't fit the text is left out.
+        std::wstring tooShort = L"teh ";
+        LateChanges::Apply(tooShort, { 9, 3, L"the", false });
+        LateChanges::Apply(tooShort, { 0, 9, L"the", false });
+        Check(L"late: a change outside the text is left out", tooShort == L"teh ");
+    }
+
+    // The app's waits, for the diagnostics file.
+    {
+        AppLag::Unreported unreported;
+        int keys = -1;
+        Check(L"lag: no key typed, no wait", unreported.Reported(1000, keys) == 0 && keys == 0);
+        unreported.KeyTyped(1000);
+        unreported.KeyTyped(1060);
+        unreported.KeyTyped(1120);
+        Check(L"lag: from the first key typed since the last report", unreported.Reported(4000, keys) == 3000 && keys == 3);
+        Check(L"lag: a report starts over", unreported.Reported(4100, keys) == 0 && keys == 0);
+        unreported.KeyTyped(5000);
+        unreported.Forget();
+        Check(L"lag: the caret went elsewhere", unreported.Reported(9000, keys) == 0);
+
+        AppLag::Sparse lines;
+        Check(L"lag: a short wait is no line", !lines.Worth(1000, AppLag::kFeltMs - 1));
+        Check(L"lag: a wait that is felt is one", lines.Worth(2000, 600));
+        Check(L"lag: the keys behind it waited for the same", !lines.Worth(2010, 540));
+        Check(L"lag: a longer wait soon after is a line", lines.Worth(3000, 4400));
+        Check(L"lag: and a shorter one again later", lines.Worth(20000, 600));
+        Check(L"lag: minutes are no wait for the app", !lines.Worth(900000, AppLag::kNoWaitMs + 1));
+    }
+
+    // How fast the app shows keys, and how many it is sent for words decided
+    // late.
+    {
+        AppLag::Pace pace;
+        Check(L"pace: unknown before anything was shown", pace.Ms() < 0.0);
+        Check(L"pace: unknown gets the careful number of keys", LateChanges::KeysFor(pace.Ms()) == 32);
+
+        // Keeping up: each key shown right after it.
+        pace.KeyTyped(1000);
+        pace.Reported(1004, 0);
+        pace.KeyTyped(1060);
+        pace.Reported(1066, 0);
+        Check(L"pace: a key shown right away", pace.Ms() == 6.0);
+        Check(L"pace: a quick app gets every key", LateChanges::KeysFor(pace.Ms()) == 96);
+
+        // A hang: nothing for three seconds, then eleven keys at once. It
+        // says nothing about how fast the app takes keys.
+        for (int key = 0; key < 11; ++key)
+            pace.KeyTyped(1200 + 60 * key);
+        pace.Reported(4200, 0);
+        Check(L"pace: a hang is no evidence", pace.Ms() == 6.0);
+        // One key typed into a hang looks like a slow app, for that key.
+        pace.KeyTyped(5000);
+        pace.Reported(8000, 0);
+        Check(L"pace: one key typed into a hang changes nothing", pace.Ms() == 6.0);
+        pace.KeyTyped(8100);
+        pace.Reported(8105, 0);
+        pace.KeyTyped(9000);
+        pace.Reported(11000, 0);
+        Check(L"pace: nor do two of four keys", pace.Ms() == 6.0);
+        pace.KeyTyped(12000);
+        pace.Reported(14000, 0);
+        Check(L"pace: three of the last five keys slow is slow", pace.Ms() == 2000.0);
+
+        // A page that takes 150 ms for every key falls behind and shows them
+        // one by one.
+        AppLag::Pace slow;
+        for (int key = 0; key < 8; ++key)
+            slow.KeyTyped(1000 + 60 * key);
+        slow.Reported(1450, 5);
+        Check(L"pace: the first report while behind is no evidence", slow.Ms() < 0.0);
+        slow.Reported(1600, 4);
+        Check(L"pace: behind, one key a report", slow.Ms() == 150.0);
+        slow.Reported(1900, 2);
+        Check(L"pace: behind, two keys in one report", slow.Ms() == 150.0);
+        Check(L"pace: a slow page gets the keys of a second and a half", LateChanges::KeysFor(slow.Ms()) == 10);
+        slow.Reported(2050, 1);
+        slow.Reported(2200, 0);
+        Check(L"pace: the last key while catching up counts too", slow.Ms() == 150.0);
+
+        // The text is no earlier state of the keys: the next report starts
+        // over, what is known stays.
+        slow.KeyTyped(3000);
+        slow.Reported(3600, -1);
+        slow.KeyTyped(3700);
+        slow.Reported(3710, 0);
+        Check(L"pace: nothing from a text the app changed itself", slow.Ms() == 150.0);
+        slow.KeyTyped(3800);
+        slow.Reported(3820, 0);
+        slow.KeyTyped(3900);
+        slow.Reported(3915, 0);
+        Check(L"pace: two quick keys on a slow page change nothing", slow.Ms() == 150.0);
+        slow.KeyTyped(4000);
+        slow.Reported(4010, 0);
+        Check(L"pace: three of the last five do", slow.Ms() == 20.0);
+        slow.Forget();
+        slow.KeyTyped(5000);
+        slow.Reported(9000, 0);
+        Check(L"pace: the caret went elsewhere, the next report starts over", slow.Ms() == 20.0);
+
+        // A quick page turns slow, and the browser reports several keys at
+        // once: one such report is enough.
+        AppLag::Pace turned;
+        for (int key = 0; key < 6; ++key)
+        {
+            turned.KeyTyped(1000 + 60 * key);
+            turned.Reported(1003 + 60 * key, 0);
+        }
+        Check(L"pace: quick at first", turned.Ms() == 3.0);
+        turned.Forget();
+        for (int key = 0; key < 23; ++key)
+            turned.KeyTyped(2000 + 62 * key);
+        turned.Reported(4000, 8);
+        Check(L"pace: the first report after the caret was elsewhere says nothing", turned.Ms() == 3.0);
+        turned.Reported(5200, 0);
+        Check(L"pace: eight keys in one report at 150 ms each", turned.Ms() == 150.0 && LateChanges::KeysFor(turned.Ms()) == 10);
+
+        // Our own keys: that many, shown after that long.
+        AppLag::Pace own;
+        own.OwnKeys(7, 1050);
+        Check(L"pace: from our own keys", own.Ms() == 150.0);
+        own.OwnKeys(0, 500);
+        Check(L"pace: no keys, no evidence", own.Ms() == 150.0);
+        own.OwnKeys(2, 1);
+        Check(L"pace: two quick ones of five change nothing", own.Ms() == 150.0);
+        own.OwnKeys(38, 19);
+        Check(L"pace: the last keys count", own.Ms() == 0.5);
+
+        Check(L"keys: 16 ms a key is every key", LateChanges::KeysFor(15.0) == 96 && LateChanges::KeysFor(16.0) == 93);
+        Check(L"keys: a very slow page gets a few", LateChanges::KeysFor(500.0) == 3);
+        Check(L"keys: a page slower than the time allowed gets none", LateChanges::KeysFor(2000.0) == 0);
+
+        // The slow page of the typing tests: three words to change, keys for
+        // the last one only.
+        std::vector<LateChanges::Change> changes = {
+            { 17, 3, L"the", false }, { 12, 4, L"want", false }, { 0, 4, L"some", false } };
+        LateChanges::Typing typing = LateChanges::Plan(L"1 teh wnat didn't sone ", changes, LateChanges::KeysFor(150.0));
+        Check(L"keys: on a slow page only the last word is typed again",
+            typing.first == 2 && typing.backspaces == 3 && typing.text == L"me ");
+        typing = LateChanges::Plan(L"1 teh wnat didn't sone ", changes, LateChanges::KeysFor(6.0));
+        Check(L"keys: on a quick page all three", typing.first == 0 && typing.backspaces == 20 && typing.text == L"he want didn't some ");
     }
 
     RunCasesThroughKeys(t, casesPath);

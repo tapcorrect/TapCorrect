@@ -18,6 +18,7 @@
     pressing anything.
 #>
 $ErrorActionPreference = "Stop"
+& (Join-Path $PSScriptRoot "no_mouse.ps1")
 
 Add-Type -TypeDefinition @'
 using System;

@@ -172,7 +172,10 @@ public:
         const wchar_t *why = L"";
         std::wstring how;
     };
-    KeyPlan PlanKey(KeyAction action, wchar_t trailing, int lettersTyped, const WordAtCaret &at);
+    // textIsEarlier: the text read is an earlier state of what was typed
+    // (TextIsBehindTypedKeys), so the word at the caret is not the one the
+    // key ends.
+    KeyPlan PlanKey(KeyAction action, wchar_t trailing, int lettersTyped, const WordAtCaret &at, bool textIsEarlier = false);
     // The plan was carried out: the word became chosen + trailing; keyTyped:
     // the app typed trailing itself after our edit.
     void KeyApplied(const KeyPlan &plan, wchar_t trailing, bool keyTyped);

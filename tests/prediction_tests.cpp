@@ -336,6 +336,19 @@ namespace
         };
         auto learn = [&](std::initializer_list<const wchar_t *> words) { keep(words, LearnedWords::kTimesToLearn); };
 
+        // The product's name has one spelling: keeping another one teaches
+        // nothing, and a file that has one learned changes nothing.
+        Check(L"fixed spelling: keeping \"tapcorrect\" teaches nothing", !german.Suggest(L"1 tapcorrect", true).learnIfKept &&
+            !english.Suggest(L"1 Tapcorrect", true).learnIfKept);
+        Check(L"fixed spelling: \"tapcorrect\" typed again and again is never learned from use",
+            !german.IsUnknownWord(L"tapcorrect") && !english.IsUnknownWord(L"Tapcorrects"));
+        learn({ L"tapcorrect", L"Tapcorrect", L"tapcorrects" });
+        Check(L"fixed spelling: a learned \"tapcorrect\" still becomes \"TapCorrect\"", space(german, L"1 tapcorrect") == L"1 TapCorrect " &&
+            space(english, L"1 Tapcorrect") == L"1 TapCorrect " && space(english, L"1 tapcorrects") == L"1 TapCorrects ");
+        Check(L"fixed spelling: all capitals stay with it learned", space(german, L"1 TAPCORRECT") == L"1 TAPCORRECT ");
+        Check(L"fixed spelling: it is no learned word", !german.GetLearnedWords().Contains(L"tapcorrect"));
+        keep({}, 0);
+
         // What counts as rejecting a suggestion: Space would change the word,
         // and not just to a sentence-start capital.
         Check(L"learnIfKept: \"1 teh\" (a correction)", english.Suggest(L"1 teh", true).learnIfKept);

@@ -12,6 +12,7 @@
 
 #include "../ui/candidate_window.h"
 #include "../typing/typing_session.h"
+#include "../typing/app_lag.h"
 
 // Tracks the focused document's text context and caret
 // position, shows a three-candidate bar anchored to it fed by a real
@@ -205,8 +206,27 @@ private:
     // for an old word would delete what was typed since. TextHasTypedKeys:
     // the text before the caret already ends in them.
     void NoteTypedCharacter(WPARAM vk, LPARAM lParam, bool types);
+    // A word just typed was replaced by chosen: from now on the typed
+    // characters read as written. keyTyped: the key's own character is
+    // already their last; otherwise trailing was written with the word.
+    void NoteTypedWordReplaced(const std::wstring &word, const std::wstring &chosen, bool keyTyped, wchar_t trailing);
     std::wstring _typedTail;
     std::wstring _typedTailBeforeKey;
+    // For the diagnostics file, whether the app kept up: a key it took out
+    // of its queue long after it was typed (keywait), typed keys it showed
+    // late (textwait). No text in either line.
+    void NoteKeyWait();
+    void NoteTextReported(const std::wstring &before);
+    AppLag::Unreported _unreported;
+    // The pace of a window whose late words are typed again (ApplyLateKeys):
+    // how many keys it can be sent.
+    AppLag::Pace _pace;
+    // Keys of the last TypeInstead still on their way, for its pace.
+    size_t _ownEditKeys = 0;
+    void NoteOwnKeysShown(const std::wstring &before);
+    bool IsOwnEditState(const std::wstring &before, const std::wstring &state) const;
+    AppLag::Sparse _keyWaitLines;
+    AppLag::Sparse _textWaitLines;
     // What was before the caret when it was last read.
     std::wstring _seenBefore;
     // Posts the keys that turn state, the text before the caret, into state

@@ -491,7 +491,7 @@ bool TypingSession::KeepTypedWord()
     return hadWord;
 }
 
-TypingSession::KeyPlan TypingSession::PlanKey(KeyAction action, wchar_t trailing, int lettersTyped, const WordAtCaret &at)
+TypingSession::KeyPlan TypingSession::PlanKey(KeyAction action, wchar_t trailing, int lettersTyped, const WordAtCaret &at, bool textIsEarlier)
 {
     KeyPlan plan;
     Suggestions s = at.suggestions;
@@ -515,6 +515,15 @@ TypingSession::KeyPlan TypingSession::PlanKey(KeyAction action, wchar_t trailing
             L" letters typed) - left alone");
         // How often this happens in daily use, and in which apps.
         Note(L"behind", std::to_wstring(lettersTyped - static_cast<int>(s.word.size())), { s.word });
+    }
+    // The same when the whole text is an earlier state of what was typed,
+    // however long the word there is: it may be an earlier word, even one
+    // that reads like the word just typed.
+    else if (textIsEarlier && !s.word.empty())
+    {
+        behind = true;
+        _host.Debug(L"key: the text is an earlier state of what was typed (word [" + _host.Text(s.word) + L"]) - left alone");
+        Note(L"behind", L"earlier", { s.word });
     }
     const std::wstring &chosen = action == KeyAction::TakeRight ? s.right : s.middle;
     plan.apply = !behind && !s.word.empty() && !chosen.empty() && chosen != s.word &&

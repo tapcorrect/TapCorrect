@@ -233,6 +233,30 @@ size_t FindWordStart(std::wstring_view text)
     return start;
 }
 
+namespace
+{
+    // Names with one spelling only: the product's own. Whatever casing was
+    // typed, and with a plural or genitive s, the name comes back as it is
+    // written; nothing else can be learned for it. nullopt for any other
+    // word.
+    std::optional<std::wstring> FixedSpellingOf(const std::wstring &typed)
+    {
+        static const wchar_t *const kNames[] = { L"TapCorrect" };
+        std::wstring lower = ToLower(typed);
+        std::replace_if(lower.begin(), lower.end(), IsApostrophe, L'\'');
+        for (const wchar_t *name : kNames)
+        {
+            std::wstring lowerName = ToLower(name);
+            if (lower.compare(0, lowerName.size(), lowerName) != 0)
+                continue;
+            std::wstring ending = lower.substr(lowerName.size());
+            if (ending.empty() || ending == L"s" || ending == L"'s")
+                return name + ToLower(typed.substr(lowerName.size()));
+        }
+        return std::nullopt;
+    }
+}
+
 SuggestionEngine::SuggestionEngine()
     : _autocorrector(_predictor.GetDictionary())
     , _nameCorrector(_names)
@@ -260,6 +284,8 @@ void SuggestionEngine::SetLearnedWords(const LearnedWords &learned)
     for (const LearnedWords::Entry &entry : learned.Entries())
     {
         std::wstring lower = ToLower(entry.word);
+        if (FixedSpellingOf(entry.word))
+            continue; // a name with one spelling: nothing else is learned for it
         bool contraction = _contractions.Lookup(lower).has_value();
         if (dictionary.IsValidCasing(entry.word) && !contraction)
             continue; // already left alone as it is - nothing to teach
@@ -300,6 +326,8 @@ bool SuggestionEngine::IsUnknownWord(const std::wstring &word) const
         if (!CharClasses::IsLetter(c) && !IsApostrophe(c))
             return false;
     }
+    if (FixedSpellingOf(word))
+        return false;
     std::wstring lower = ToLower(word);
     std::replace_if(lower.begin(), lower.end(), IsApostrophe, L'\'');
     return !_predictor.GetDictionary().Contains(lower) && !_names.Contains(lower) && !_abbreviations.contains(lower) &&
@@ -842,6 +870,28 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     if (wordStart < textBeforeCaret.size())
     {
         std::wstring typed(textBeforeCaret.substr(wordStart));
+        // A name with one spelling ("tapcorrect", "Tapcorrect", "TApCorrect")
+        // is written that way in every language, and keeping another casing
+        // teaches nothing. All capitals stay: that is shouting, not a
+        // spelling. Inside an address or a path ("tapcorrect.com/tapcorrect")
+        // it is no name, see attachedToken below.
+        bool attached = wordStart >= 2 && textBeforeCaret[wordStart - 2] != L' ' &&
+            (textBeforeCaret[wordStart - 1] == L'.' || textBeforeCaret[wordStart - 1] == L'/' ||
+             textBeforeCaret[wordStart - 1] == L'@' || textBeforeCaret[wordStart - 1] == L':');
+        if (auto name = FixedSpellingOf(typed); name && !attached)
+        {
+            Suggestions result;
+            result.wordStart = wordStart;
+            result.word = typed;
+            bool shouted = std::none_of(typed.begin(), typed.end(), [](wchar_t c) { return CharClasses::IsLower(c); });
+            if (!shouted && typed != *name)
+            {
+                result.middle = *name;
+                result.middleIsActive = true;
+                result.why = L"fixed spelling";
+            }
+            return result;
+        }
         if (auto fixed = ShiftHeldTooLong(typed))
         {
             std::wstring text(textBeforeCaret.substr(0, wordStart));

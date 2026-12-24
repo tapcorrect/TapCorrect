@@ -393,6 +393,24 @@ void TestTypedKeys()
     Check(L"typed keys: a no-break space", TextHasTypedKeys(std::wstring(L"teh") + wchar_t(0x00A0), L"teh "));
     Check(L"typed keys: a typographic quote", TextHasTypedKeys(std::wstring(1, wchar_t(0x201C)) + L"teh", L"\"teh"));
     Check(L"typed keys: a typographic apostrophe", TextHasTypedKeys(std::wstring(L"don") + wchar_t(0x2019) + L"t", L"don't"));
+
+    // An earlier state of what was typed, against a text that only differs.
+    Check(L"behind: the first of two equal words", TextIsBehindTypedKeys(L"1 didn't teh", L"1 didn't teh glaube das teh"));
+    Check(L"behind: in the middle of a word", TextIsBehindTypedKeys(L"1 didn't teh gla", L"1 didn't teh glaube das teh"));
+    Check(L"behind: older text in front of it", TextIsBehindTypedKeys(L"Hallo\nich glaube", L"ich glaube das"));
+    Check(L"behind: not with every typed key there", !TextIsBehindTypedKeys(L"1 teh glaube das teh", L"teh glaube das teh"));
+    Check(L"behind: not the same word twice, all there", !TextIsBehindTypedKeys(L"teh teh", L"teh teh"));
+    Check(L"behind: not when the app changed the text", !TextIsBehindTypedKeys(L"nice :-) teh", L"nice :) teh"));
+    Check(L"behind: not after a list mark the app took", !TextIsBehindTypedKeys(L"teh", L"- teh"));
+    Check(L"behind: not for our own correction", !TextIsBehindTypedKeys(L"1 the teh", L"1 teh teh"));
+    Check(L"behind: nothing typed", !TextIsBehindTypedKeys(L"1 teh", L""));
+    Check(L"behind: three characters say too little", !TextIsBehindTypedKeys(L"x teh", L"teh x teh"));
+    Check(L"missing: none with every typed key there", TypedKeysMissing(L"1 teh glaube", L"teh glaube") == 0);
+    Check(L"missing: the keys behind what the text has", TypedKeysMissing(L"1 didn't teh gla", L"1 didn't teh glaube das teh") == 11);
+    Check(L"missing: unknown when the app changed the text", TypedKeysMissing(L"nice :-) teh", L"nice :) teh") < 0);
+    Check(L"missing: unknown with too little in common", TypedKeysMissing(L"x teh", L"teh x teh") < 0);
+    Check(L"missing: two characters in common where that is enough",
+        TypedKeysMissing(L"1 ", L"1 teh") < 0 && TypedKeysMissing(L"1 ", L"1 teh", 2) == 3 && TypedKeysMissing(L"1", L"1 teh", 2) < 0);
 }
 
 // Last of all: once engaged, the brake stays engaged for the process.

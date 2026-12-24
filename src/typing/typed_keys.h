@@ -37,3 +37,31 @@ inline bool TextHasTypedKeys(const std::wstring &before, const std::wstring &typ
     }
     return true;
 }
+
+// How many of the typed characters, counted from the last one, the text
+// before the caret doesn't have yet: 0 when it has them all. Negative when
+// the text is no earlier state of them, or too little of it to tell - the
+// app may have changed the text itself (a list mark, an emoticon).
+// minEarlier: how many typed characters the text has to end in. Fewer than
+// four say too little where a word depends on it: a word typed twice would
+// pass for the earlier state of itself.
+inline int TypedKeysMissing(const std::wstring &before, const std::wstring &typed, size_t minEarlier = 4)
+{
+    if (TextHasTypedKeys(before, typed))
+        return 0;
+    for (size_t length = typed.size(); length-- > minEarlier;)
+    {
+        if (TextHasTypedKeys(before, typed.substr(0, length)))
+            return static_cast<int>(typed.size() - length);
+    }
+    return -1;
+}
+
+// Whether the text before the caret is where the typed characters stood some
+// keys ago, and not where they stand now: sure evidence of a page behind the
+// keys. A text that merely differs is none, and then the word at the caret
+// is still the one just typed.
+inline bool TextIsBehindTypedKeys(const std::wstring &before, const std::wstring &typed)
+{
+    return TypedKeysMissing(before, typed) > 0;
+}

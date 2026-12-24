@@ -14,6 +14,7 @@
 #>
 param([switch]$Inside)
 $ErrorActionPreference = "Stop"
+& (Join-Path $PSScriptRoot "no_mouse.ps1")
 
 if (-not $Inside) {
     $repo = Split-Path -Parent $PSScriptRoot

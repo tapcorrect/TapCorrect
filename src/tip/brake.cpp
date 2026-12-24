@@ -93,6 +93,10 @@ namespace Brake
         ULONGLONG oldest = g_slowTimes[g_slowNext];
         ReleaseSRWLockExclusive(&g_lock);
         Logging::Debug(L"slow: " + std::wstring(_what) + L" took " + std::to_wstring(static_cast<int>(ms)) + L" ms");
+        // Our own time on the app's thread, with the app's answers to what
+        // we asked of it: against the lines that say the app made a key wait.
+        std::wstring took = std::to_wstring(static_cast<int>(ms)) + L" ms";
+        Diagnostics::Record(L"-", L"slow", { std::wstring_view(_what), std::wstring_view(took) });
         if (oldest != 0 && now - oldest <= kWindowMs)
             Engage(_what, ms, kSlowCount);
     }
