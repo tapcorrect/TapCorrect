@@ -47,7 +47,13 @@ if (-not $Inside) {
     while (-not (Test-Path (Join-Path $results "done")) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 500 }
     Get-Content (Join-Path $results "result.txt")
     Write-Host "The real sandbox window: stepped in $([SandboxFocus]::Times) time(s), in front for at most $([SandboxFocus]::LongestMs) ms."
-    Start-Sleep -Seconds 5
+    # The session window can hang after the sandbox is gone, and then the
+    # next run can't start: closed here after a minute.
+    for ($i = 0; $i -lt 120 -and [SandboxFocus]::HasWindow(); $i++) { Start-Sleep -Milliseconds 500 }
+    if ([SandboxFocus]::HasWindow()) {
+        Write-Host "The sandbox didn't shut down within 60 s - stopped from outside."
+        Stop-Process -Name WindowsSandboxClient, WindowsSandboxRemoteSession -Force -ErrorAction SilentlyContinue
+    }
     [SandboxFocus]::Stop()
     exit $(if (Select-String -Path (Join-Path $results "result.txt") -Pattern "FAIL|ABORTED" -Quiet) { 1 } else { 0 })
 }
@@ -77,6 +83,7 @@ public static class T {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int t, uint f);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
@@ -136,6 +143,18 @@ public static class T {
     [SandboxFocus]::Start("StandIn")
     Start-Sleep -Seconds 1
     foreach ($round in 1..5) { foreach ($case in $cases) { Attempt "$($case[0]) ($round)" $case[1] $case[2] } }
+    # Minimized by someone: shown again, and the window in front keeps the focus.
+    foreach ($round in 1..3) {
+        Ready
+        [T]::Watch($box)
+        [T]::ShowWindow($box, 6) | Out-Null
+        Start-Sleep -Milliseconds 800
+        [T]::EndWatch()
+        $shown = -not [T]::IsIconic($box)
+        $kept = [T]::GetForegroundWindow() -eq $front
+        Say ("{0} with guard, sandbox minimized ({1}): shown again {2}, in front for {3:N1} ms, front kept {4}" -f $(if ($shown -and $kept -and [T]::Ms -le 5) { "PASS " } else { "FAIL " }), $round, $shown, [T]::Ms, $kept)
+    }
+    Say "minimized and shown again $([SandboxFocus]::Restored) time(s)"
     [SandboxFocus]::Stop()
     # The mark alone, as between the runs of a kept sandbox.
     Attempt "front window minimized, guard gone" $cases[0][1] 5

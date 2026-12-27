@@ -19,12 +19,16 @@
       by itself about every 15 ms too: Windows sends no such event for a
       window that was clicked before.
 
-    The window is never minimized: shown again, it takes the focus.
+    The window is never minimized by this script. When someone minimizes
+    it, the session inside stops drawing and nothing can be typed there
+    (no foreground window, SendKeys refused), so it is shown again within
+    a quarter of a second, without the focus and below all others.
 
     [SandboxFocus]::Start("WindowsSandbox")   the start of the process name
     [SandboxFocus]::Stop()
     [SandboxFocus]::Times                     how often it had to step in
     [SandboxFocus]::LongestMs                 the longest it took to step in
+    [SandboxFocus]::Restored                  how often it was minimized and shown again
 #>
 Add-Type @"
 using System;
@@ -42,6 +46,7 @@ public static class SandboxFocus {
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int command);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] static extern bool LockSetForegroundWindow(uint code);
@@ -68,6 +73,7 @@ public static class SandboxFocus {
     static EventProc onForeground;
     public static volatile int Times = 0;
     public static volatile int LongestMs = 0;
+    public static volatile int Restored = 0;
 
     public static bool Lock() { return LockSetForegroundWindow(1); }
     public static void Unlock() { LockSetForegroundWindow(2); }
@@ -106,6 +112,8 @@ public static class SandboxFocus {
     static void MarkWindows() {
         EnumWindows(delegate(IntPtr h, IntPtr l) {
             if (!IsWindowVisible(h) || !IsSandbox(h)) return true;
+            // Minimized: shown again without activating it (SW_SHOWNOACTIVATE).
+            if (IsIconic(h)) { Restored++; ShowWindow(h, 4); PutBelow(h); }
             long style = GetLong(h, ExStyle).ToInt64();
             if ((style & NoActivate) == 0) {
                 SetLong(h, ExStyle, new IntPtr(style | NoActivate));
@@ -166,6 +174,7 @@ public static class SandboxFocus {
         stop = false;
         Times = 0;
         LongestMs = 0;
+        Restored = 0;
         thread = new Thread(Run);
         thread.IsBackground = true;
         thread.Start();

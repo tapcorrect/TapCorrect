@@ -349,6 +349,7 @@ if (-not $Keep) {
         Stop-Sandbox
     }
 }
+if ([SandboxFocus]::Restored -gt 0) { Write-Host "The sandbox window was minimized $([SandboxFocus]::Restored) time(s) and shown again without the focus (a minimized sandbox can't be typed in)." }
 if ([SandboxFocus]::Times -gt 0) { Write-Host "The sandbox window came to the front $([SandboxFocus]::Times) time(s) and was sent behind again within $([SandboxFocus]::LongestMs) ms." }
 
 Write-Host ""

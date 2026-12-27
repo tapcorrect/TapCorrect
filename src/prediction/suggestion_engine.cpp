@@ -375,6 +375,32 @@ bool SuggestionEngine::IsSwapOfFarCommonerWord(const std::wstring &lowerWord) co
     return false;
 }
 
+std::wstring SuggestionEngine::SwapOfRareCapitalWord(const std::wstring &lowerWord) const
+{
+    const Dictionary &dictionary = _predictor.GetDictionary();
+    if (lowerWord.size() < 3 || !dictionary.Contains(lowerWord) || dictionary.IsValidCasing(lowerWord))
+        return {};
+    int64_t needed = static_cast<int64_t>(dictionary.FrequencyOf(lowerWord)) * kSwapOfOwnWordRatio;
+    std::wstring best;
+    int bestFrequency = 0;
+    std::wstring swapped = lowerWord;
+    for (size_t i = 0; i + 1 < swapped.size(); ++i)
+    {
+        std::swap(swapped[i], swapped[i + 1]);
+        int frequency = swapped != lowerWord && dictionary.IsValidCasing(swapped) ? dictionary.FrequencyOf(swapped) : 0;
+        bool commonerByCounts = !_counts->IsLoaded() ||
+            static_cast<int64_t>(_counts->CountOf(swapped)) >=
+                static_cast<int64_t>(_counts->CountOf(lowerWord)) * kSwapOfOwnWordCountRatio;
+        if (frequency >= needed && frequency > bestFrequency && commonerByCounts)
+        {
+            best = swapped;
+            bestFrequency = frequency;
+        }
+        std::swap(swapped[i], swapped[i + 1]);
+    }
+    return best;
+}
+
 void SuggestionEngine::SetOtherLanguage(const Dictionary *other, int minFrequency)
 {
     _otherLanguage = other;
@@ -1131,6 +1157,20 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         }
     }
 
+    // "genua" is "genau" with two letters swapped, not the city
+    // (SwapOfRareCapitalWord). With a capital too ("Genua" is "Genau"): the
+    // slip is far likelier than the rare word, which can still be kept
+    // and learned. Not in capitals or with a capital inside.
+    bool swappedLetters = false;
+    if (!contraction && !isExtraAsTyped && !allCapitals && !HasInnerCapital(word))
+    {
+        if (std::wstring meant = SwapOfRareCapitalWord(lowerWord); !meant.empty())
+        {
+            contraction = MatchLeadingCase(word, meant);
+            swappedLetters = true;
+        }
+    }
+
     // Middle is whatever Space will do. Priority, highest first:
     // 0. The contraction override above, if any.
     // 1. An exact (just-wrong-case) name match - unambiguous, skipped
@@ -1586,7 +1626,7 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     {
         middle = *contraction;
         middleIsActive = true;
-        why = sharpS ? L"sharp s" : L"contraction";
+        why = sharpS ? L"sharp s" : swappedLetters ? L"swapped letters" : L"contraction";
         right = otherThan(middle);
     }
     else if (capitalized)

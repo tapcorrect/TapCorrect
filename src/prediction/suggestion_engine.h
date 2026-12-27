@@ -339,6 +339,17 @@ private:
     // but for accents ("ni\u00f1o" for "nino"), 0 for none.
     int AccentTwinFrequency(const std::wstring &lowerWord) const;
     static constexpr int kSwapFrequencyRatio = 10;
+    // A word that the list has only with a capital, and rarely:
+    // two swapped letters of a word this many times as common, when there
+    // is one ("genua" is "genau", "mienen" is "meinen"); "" else. The typed
+    // word is a real one here, so the bar is far higher than for a word of
+    // another language: "lied" stays "Lied" against "leid" (18 times).
+    std::wstring SwapOfRareCapitalWord(const std::wstring &lowerWord) const;
+    static constexpr int kSwapOfOwnWordRatio = 100;
+    // ... and, by the counts, this many times as common too: the list
+    // underrates nouns of written text ("genre" stays "Genre", not "gerne";
+    // "eliten", "elbe" keep their capital).
+    static constexpr int kSwapOfOwnWordCountRatio = 5;
     // Suggest for the word exactly as passed (Suggest first undoes Shift
     // held a letter too long).
     Suggestions SuggestAsTyped(std::wstring_view textBeforeCaret, bool atDocumentStart) const;

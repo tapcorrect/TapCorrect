@@ -1117,3 +1117,20 @@ de/qwertz | 1 dürften | 1 dürften
 de/qwertz | 1 Politiken | 1 Politiken
 de/qwertz | 1 Radien | 1 Radien
 de/qwertz | 1 Ställe | 1 Ställe
+
+# A word typed small that the list has only as a rare noun or name, and
+# that is a far commoner word with two letters swapped: that word, not
+# the capital. With the capital typed too; "lied" is no "leid".
+de | 1 genua | 1 genau
+de | 1 mienen | 1 meinen
+de | 1 leiber | 1 lieber
+de | genua | Genau
+de | 1 Genua | 1 Genau
+de | Mienen | Meinen
+de | 1 GENUA | 1 GENUA
+de | 1 lied | 1 Lied
+de | 1 diener | 1 Diener
+# Nouns of written text the list underrates keep their capital.
+de | 1 genre | 1 Genre
+de | 1 eliten | 1 Eliten
+de | 1 elbe | 1 Elbe
