@@ -113,6 +113,8 @@ namespace
         static constexpr size_t kSubjectVerbMinStem = 3;
         static constexpr int kGenitiveMinFrequency = 20;
         static constexpr size_t kOtherStemMinLength = 4;
+        // The stem before a doubled last consonant after ge- ("pin" in "gepinnt").
+        static constexpr size_t kDoubledStemMinLength = 3;
 
         const Dictionary &_words;
         std::shared_ptr<const WordCounts> _counts;
@@ -608,13 +610,52 @@ namespace
         {
             return stem.size() >= kOtherStemMinLength && other.IsValidCasing(stem) ? count(stem) : 0.0f;
         };
+        // German doubles the last consonant of a stem with a short vowel:
+        // "spam-m-en", "submit-t-en", "ge-pin-n-t". Only after one vowel
+        // that follows a consonant ("such-h-en" stays a typo). After ge- the
+        // stem may have three letters ("pin"); without it a three-letter
+        // stem is rather a slip ("setten" is "setzen", "hitten" "bitten").
+        auto isVowel = [](wchar_t c) { return c == L'a' || c == L'e' || c == L'i' || c == L'o' || c == L'u'; };
+        auto doubledStemCount = [&](const std::wstring &stem, size_t minLength)
+        {
+            size_t n = stem.size();
+            if (n < minLength + 1 || stem[n - 1] != stem[n - 2] || isVowel(stem[n - 1]) ||
+                !isVowel(stem[n - 3]) || (n > 3 && isVowel(stem[n - 4])))
+            {
+                return 0.0f;
+            }
+            std::wstring single = stem.substr(0, n - 1);
+            return other.IsValidCasing(single) ? count(single) : 0.0f;
+        };
         float best = 0.0f;
         std::wstring word = lowerWord;
         if (word.starts_with(L"un") && word.size() > 6)
             word.erase(0, 2);
         bool participle = word.starts_with(L"ge") && word.size() > 6;
-        for (const std::wstring &form : participle ? std::vector<std::wstring>{ word, word.substr(2) } : std::vector<std::wstring>{ word })
+        std::vector<std::wstring> forms{ word };
+        if (participle)
         {
+            std::wstring rest = word.substr(2);
+            forms.push_back(rest);
+            // The participle as an adjective: "ge-pinnt-en", "ge-merged-e".
+            for (const wchar_t *ending : { L"en", L"em", L"er", L"es", L"e" })
+            {
+                std::wstring_view tail = ending;
+                if (rest.size() > tail.size() + kOtherStemMinLength && rest.ends_with(tail))
+                {
+                    std::wstring bare = rest.substr(0, rest.size() - tail.size());
+                    if (bare.ends_with(L"t") || bare.ends_with(L"ed"))
+                        forms.push_back(bare);
+                }
+            }
+        }
+        for (const std::wstring &form : forms)
+        {
+            size_t doubledMinLength = form != word ? kDoubledStemMinLength : kOtherStemMinLength;
+            // "spamm-e", "submitt-e": the bare -e only on a doubled stem
+            // ("mor-e" and the like are words of their own).
+            if (form == word && form.ends_with(L"e"))
+                best = (std::max)(best, doubledStemCount(form.substr(0, form.size() - 1), doubledMinLength));
             // "ge-merged" as it is; "ge-trunk" isn't a participle.
             if (form != lowerWord && (form.ends_with(L"ed") || form.ends_with(L"t")))
                 best = (std::max)(best, stemCount(form));
@@ -638,7 +679,12 @@ namespace
                 // "gig-s-t" isn't "gigs": an s before the t is the -st ending.
                 if (tail == L"t" && stem.back() == L's')
                     continue;
+                // After t or d the ending is -et: "ge-start-t-e" is a slip
+                // of "gestartet", not a form.
+                if (tail == L"t" && (stem.back() == L't' || stem.back() == L'd'))
+                    continue;
                 best = (std::max)(best, stemCount(stem));
+                best = (std::max)(best, doubledStemCount(stem, doubledMinLength));
                 // "ge-merg-t" is "merge"; "mor-en" isn't "more" (the -n above),
                 // "wid-st" isn't "wide".
                 if (participle && form != word && tail != L"en" && stem.size() >= kOtherStemMinLength)

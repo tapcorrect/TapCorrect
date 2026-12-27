@@ -945,7 +945,7 @@ de/qwertz | 1 hanen | 1 haben
 de/qwertz | 1 nciht | 1 nicht
 de/qwertz | 1 vergleihc | 1 Vergleich
 # Two changes to a word hardly anyone writes: a word of its own.
-de | 1 turso | 1 turso
+de | 1 tursa | 1 tursa
 de | 1 swipey | 1 swipey
 de | 1 teamviewe | 1 teamviewe
 de | 1 Weidermann | 1 Weidermann
@@ -981,7 +981,7 @@ de/qwertz | 1 selbes | 1 selber
 de/qwertz | 1 screenshtos | 1 Screenshots
 de/qwertz | 1 stichpuntken | 1 Stichpunkten
 # ... the short ones stay words of their own.
-de/qwertz | 1 turso | 1 turso
+de/qwertz | 1 tursa | 1 tursa
 de/qwertz | 1 swipey | 1 swipey
 de/qwertz | 1 teamviewe | 1 teamviewe
 # An abbreviation with two letters swapped.
@@ -1134,3 +1134,42 @@ de | 1 diener | 1 Diener
 de | 1 genre | 1 Genre
 de | 1 eliten | 1 Eliten
 de | 1 elbe | 1 Elbe
+
+# An English verb with a German ending doubles its last consonant after a
+# short vowel: left as typed. A three-letter stem only after ge-; without
+# it, and for a doubled letter that is no such stem, the typo is fixed.
+de | 1 spammen | 1 spammen
+de | 1 spamme | 1 spamme
+de | 1 gespammt | 1 gespammt
+de | 1 submitten | 1 submitten
+de | 1 submitte | 1 submitte
+de | 1 gepinnten | 1 gepinnten
+de | 1 gepinnte | 1 gepinnte
+de/qwertz | 1 setten | 1 setzen
+de | 1 hitten | 1 bitten
+de | 1 suchhen | 1 suchen
+de | 1 kommmen | 1 kommen
+# After t the participle ends in -et: these are slips.
+de | 1 gestartte | 1 gestartet
+de | 1 getestte | 1 getestet
+de | 1 gepushtem | 1 gepushtem
+
+# Big and current brands are words: typed small they get their own
+# casing, and a slip is fixed to them.
+de | 1 zoho | 1 Zoho
+de | 1 Zoho | 1 Zoho
+de | 1 kia | 1 Kia
+de | 1 Kia | 1 Kia
+de | 1 nvidia | 1 Nvidia
+de | 1 turso | 1 Turso
+de/qwertz | 1 nvidai | 1 Nvidia
+en | 1 zoho | 1 Zoho
+en | 1 nvidia | 1 Nvidia
+# A name that would swallow a common typo of the other language is only
+# in one list.
+en/qwertz | 1 amd | 1 and
+de | 1 amd | 1 AMD
+en | 1 dior | 1 door
+de | 1 dior | 1 Dior
+de | 1 wiso | 1 wiso
+en/qwertz | 1 ostly | 1 mostly

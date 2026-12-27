@@ -100,7 +100,7 @@ function StartWithTextService([switch]$WindowOnly) {
     $before = @(Get-Process msedge -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
     Start-Process -FilePath $edge -ArgumentList "--user-data-dir=`"$profileDir`"", "--no-first-run", "--no-default-browser-check",
         "--disable-features=msEdgeWelcomePage,msEdgeFRE", "--new-window", "about:blank"
-    for ($i = 0; $i -lt 40; $i++) {
+    for ($i = 0; $i -lt 120; $i++) {
         Start-Sleep -Milliseconds 500
         $window = Get-Process msedge -ErrorAction SilentlyContinue |
             Where-Object { $before -notcontains $_.Id -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
@@ -441,7 +441,13 @@ try {
             Start-Sleep -Seconds 1
             $installed = (Get-ItemProperty -Path $uninstallKey -ErrorAction SilentlyContinue).DisplayVersion
         }
-        $lastUpdate = (Get-ItemProperty "HKLM:\SOFTWARE\PredictiveInput" -ErrorAction SilentlyContinue).LastUpdate
+        # Its entry is written before the installer ends, the update task's
+        # note after it.
+        for ($i = 0; $i -lt 60; $i++) {
+            $lastUpdate = (Get-ItemProperty "HKLM:\SOFTWARE\PredictiveInput" -ErrorAction SilentlyContinue).LastUpdate
+            if ($lastUpdate -or $installed -ne $newVersion) { break }
+            Start-Sleep -Seconds 1
+        }
         # The installer's log, from the system account's temp folder.
         $setupLogs = Join-Path $results "system-setup-logs"
         New-Item -ItemType Directory -Force -Path $setupLogs | Out-Null

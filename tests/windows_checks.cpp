@@ -18,10 +18,12 @@
 #include "../src/common/update_manifest.h"
 #include "../src/tip/brake.h"
 #include "../src/typing/typed_keys.h"
+#include "../src/tray/entry_watch.h"
 #include "../src/tray/installer_file.h"
 #include "../src/tray/last_check.h"
 
 #include <windows.h>
+#include <atomic>
 #include <sddl.h>
 #include <shellapi.h>
 #include <cstdio>
@@ -31,6 +33,7 @@
 #include <iterator>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 static void TestHighlightColors()
@@ -43,6 +46,67 @@ static void TestHighlightColors()
     Check(L"color: white has no strong version", Resolve(0, true).fill == RGB(255, 255, 255));
     Check(L"color: an unknown one is white", Resolve(kCount, true).fill == RGB(255, 255, 255));
     Check(L"color: the default is the accent", kDefault == kAccent && kDefaultStrong);
+}
+
+// An installer deletes its entry and writes it anew within milliseconds:
+// the last version written has to be seen every time.
+static void TestEntryWatch()
+{
+    const std::wstring parent = L"Software\\TapCorrectTests-" + std::to_wstring(GetCurrentProcessId());
+    const std::wstring entry = parent + L"\\Entry";
+    HKEY top = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, parent.c_str(), 0, nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr,
+            &top, nullptr) != ERROR_SUCCESS)
+    {
+        Check(L"entry watch: the test key", false);
+        return;
+    }
+    constexpr DWORD kRounds = 400;
+    std::atomic<DWORD> seen{ 0 };
+    std::atomic<bool> done{ false };
+    std::thread watcher([&]
+    {
+        EntryWatch::Run(HKEY_CURRENT_USER, parent, L"Entry", [&]
+        {
+            DWORD version = 0;
+            DWORD size = sizeof(version);
+            if (RegGetValueW(HKEY_CURRENT_USER, entry.c_str(), L"Version", RRF_RT_REG_DWORD, nullptr, &version, &size) ==
+                ERROR_SUCCESS)
+            {
+                seen = version;
+            }
+            return !done;
+        });
+    });
+    DWORD missed = 0;
+    auto write = [&](DWORD version, DWORD wait)
+    {
+        RegDeleteTreeW(HKEY_CURRENT_USER, entry.c_str());
+        for (DWORD spin = 0; spin < wait; ++spin)
+            YieldProcessor();
+        HKEY key = nullptr;
+        RegCreateKeyExW(HKEY_CURRENT_USER, entry.c_str(), 0, nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr, &key,
+            nullptr);
+        RegSetValueExW(key, L"Name", 0, REG_SZ, reinterpret_cast<const BYTE *>(L"x"), 4);
+        RegSetValueExW(key, L"Version", 0, REG_DWORD, reinterpret_cast<const BYTE *>(&version), sizeof(version));
+        RegCloseKey(key);
+    };
+    for (DWORD round = 1; round <= kRounds && missed < 3; ++round)
+    {
+        // The new entry comes at another moment each time.
+        write(round, (round % 40) * 250);
+        ULONGLONG start = GetTickCount64();
+        while (seen != round && GetTickCount64() - start < 3000)
+            Sleep(0);
+        if (seen != round)
+            ++missed;
+    }
+    Check(L"entry watch: every entry written anew is seen (" + std::to_wstring(missed) + L" missed)", missed == 0);
+    done = true;
+    write(kRounds + 1, 0);
+    watcher.join();
+    RegDeleteTreeW(HKEY_CURRENT_USER, parent.c_str());
+    RegCloseKey(top);
 }
 
 static void TestLastCheck()
@@ -489,6 +553,7 @@ void RunWindowsChecks()
     TestHighlightColors();
     TestUpdateManifest();
     TestLastCheck();
+    TestEntryWatch();
     TestInstallerFile();
     TestProcessSecurity();
     TestShortcuts();

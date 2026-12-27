@@ -7,7 +7,8 @@ Each name goes in with count 300 (a form of a rarer listed word with that
 word's count) after the last line of the brand block
 (the hand-added names with that count), so all brands stay together. A name
 a list already has in any casing is left out of that list: a plain word in
-it ("zoom", "slack") stays as it is.
+it ("zoom", "slack") stays as it is. A name followed by a language code
+("AMD de") goes into that language's list only.
 """
 import io
 import os
@@ -19,14 +20,20 @@ LISTS = [("de_DE.txt", ("brands.txt", "loanwords_de.txt")), ("en_US.txt", ("bran
 COUNT = "300"
 
 
-def read_words(name):
-    """One name per line in brands.txt, several per line in the others."""
+def read_words(name, language):
+    """One name per line in brands.txt (with an optional language code, for
+    that list only), several per line in the others."""
     words = []
     with io.open(os.path.join(HERE, name), encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line and not line.startswith("#"):
-                words.extend([line] if name == "brands.txt" else line.split())
+                if name != "brands.txt":
+                    words.extend(line.split())
+                    continue
+                parts = line.split()
+                if len(parts) == 1 or parts[1] == language:
+                    words.append(parts[0])
     return words
 
 
@@ -43,7 +50,7 @@ def main():
     dry = "--dry-run" in sys.argv
     for name, sources in LISTS:
         path = os.path.join(ROOT, "resources", "dictionaries", name)
-        brands = [word for source in sources for word in read_words(source)]
+        brands = [word for source in sources for word in read_words(source, name[:2])]
         with io.open(path, encoding="utf-8", newline="") as f:
             text = f.read()
         newline = "\r\n" if "\r\n" in text else "\n"

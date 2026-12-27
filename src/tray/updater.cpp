@@ -1,4 +1,5 @@
 #include "updater.h"
+#include "entry_watch.h"
 #include "installer_file.h"
 #include "update_task.h"
 
@@ -446,31 +447,12 @@ void Updater::WatchInstalledVersion(HWND hwnd, UINT message)
     g_startedFromKnown = FileIdentity(OwnPath(), g_startedFrom);
     std::thread([hwnd, message]
     {
-        HANDLE changed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        if (changed == nullptr)
-            return;
-        // The installer's entry, or its parent while there is none yet (a
-        // copy started before its first install, or after an uninstall).
-        for (;;)
+        const std::wstring key = kUninstallKey;
+        size_t name = key.find_last_of(L'\\');
+        EntryWatch::Run(HKEY_LOCAL_MACHINE, key.substr(0, name), key.substr(name + 1), [hwnd, message]
         {
-            HKEY key = nullptr;
-            bool entry = RegOpenKeyExW(HKEY_LOCAL_MACHINE, kUninstallKey, 0, KEY_NOTIFY | KEY_WOW64_64KEY, &key) ==
-                ERROR_SUCCESS;
-            if (!entry && RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall", 0,
-                    KEY_NOTIFY | KEY_WOW64_64KEY, &key) != ERROR_SUCCESS)
-            {
-                break;
-            }
-            if (RegNotifyChangeKeyValue(key, FALSE, entry ? REG_NOTIFY_CHANGE_LAST_SET : REG_NOTIFY_CHANGE_NAME, changed,
-                    TRUE) != ERROR_SUCCESS)
-            {
-                RegCloseKey(key);
-                break;
-            }
-            WaitForSingleObject(changed, INFINITE);
-            RegCloseKey(key);
             PostMessageW(hwnd, message, 0, 0);
-        }
-        CloseHandle(changed);
+            return true;
+        });
     }).detach();
 }

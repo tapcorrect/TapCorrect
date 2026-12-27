@@ -12,6 +12,7 @@ add_executable(PredictiveInputTray WIN32
     stale_apps.cpp
     tray_icon.h
     tray_icon.cpp
+    entry_watch.h
     updater.h
     updater.cpp
     last_check.h
