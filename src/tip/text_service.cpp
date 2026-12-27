@@ -38,6 +38,20 @@ namespace
     // The same for MouseHookProc, which is installed in either case.
     std::unordered_map<DWORD, TextService *> g_mouseHookedByThread;
 
+    // LanguageState::ExclusionsVersion when the emergency brake engaged.
+    std::atomic<long> g_versionAtPause{ 0 };
+
+    // The tray says it on screen: otherwise the bar is just gone. Posted, so
+    // nothing here waits for the tray.
+    void TellTrayOfPause(int minutes)
+    {
+        g_versionAtPause = LanguageState::ExclusionsVersion();
+        static const UINT message = RegisterWindowMessageW(Product::kPauseMessage);
+        HWND tray = FindWindowW(Product::kTrayWindowClass, nullptr);
+        if (message != 0 && tray != nullptr)
+            PostMessageW(tray, message, static_cast<WPARAM>(minutes), 0);
+    }
+
 
     // GUID_PROP_INPUTSCOPE and IID_ITfInputScope from <InputScope.h>,
     // spelled out so no extra import library is needed for them.
@@ -545,6 +559,7 @@ try
     _threadMgr = ptim;
     _threadMgr->AddRef();
     _clientId = tid;
+    Brake::OnPause(TellTrayOfPause);
 
     AdviseThreadMgrSink();
 
@@ -703,6 +718,55 @@ catch (...)
     return E_FAIL;
 }
 
+void TextService::ForgetTyping()
+{
+    if (_currentWordRange != nullptr)
+    {
+        _currentWordRange->Release();
+        _currentWordRange = nullptr;
+    }
+    _session.FocusChanged();
+    _typedTail.clear();
+    _unreported.Forget();
+    _pace = AppLag::Pace();
+    _seenBefore.clear();
+    _lateKeys.clear();
+    _typedTailBeforeKey.clear();
+    _typing = false;
+}
+
+bool TextService::SteppedAside()
+{
+    if (Brake::Engaged())
+    {
+        // Restarting the tray or switching it on again is what a user tries
+        // when the bar is gone: it ends the pause.
+        long version = LanguageState::ExclusionsVersion();
+        if (version != 0 && version != g_versionAtPause)
+            Brake::Release();
+        _steppedAside = true;
+    }
+    if (Brake::Engaged())
+    {
+        _caretOverlay.Hide();
+        return true;
+    }
+    if (_steppedAside)
+    {
+        // Keys and text went by unseen meanwhile: a Backspace now must not
+        // take back a correction from before.
+        _steppedAside = false;
+        ForgetTyping();
+        ClearPendingCorrection();
+        _tap = {};
+        _ownEditStates.clear();
+        _testAwaitingKeyDown = false;
+        _testsWithoutKeyDown = 0;
+        LogInProcess(L"brake: back after the pause");
+    }
+    return false;
+}
+
 STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr *pdimFocus, ITfDocumentMgr * /*pdimPrevFocus*/)
 try
 {
@@ -725,19 +789,7 @@ try
 
     // Whatever word/range we were tracking belongs to the document losing
     // focus; never carry it into whatever's next.
-    if (_currentWordRange != nullptr)
-    {
-        _currentWordRange->Release();
-        _currentWordRange = nullptr;
-    }
-    _session.FocusChanged();
-    _typedTail.clear();
-    _unreported.Forget();
-    _pace = AppLag::Pace();
-    _seenBefore.clear();
-    _lateKeys.clear();
-    _typedTailBeforeKey.clear();
-    _typing = false;
+    ForgetTyping();
 
     SetFocusedContext(context);
 
@@ -785,11 +837,8 @@ try
 {
     Brake::Timer timer(L"text change");
     // Stepped aside in this app (Brake): nothing shown, nothing read.
-    if (Brake::Engaged())
-    {
-        _caretOverlay.Hide();
+    if (SteppedAside())
         return S_OK;
-    }
     // Debug builds log the text around the caret - never a password's.
     if (pic != nullptr && IsProseField(pic, ecReadOnly))
         LogCurrentTextContext(pic, ecReadOnly);
@@ -901,7 +950,7 @@ void TextService::RequestOverlayRefresh()
     // No edit cookie is available here - called from contexts outside any
     // edit session (OnLayoutChange, WM_WINDOWPOSCHANGED) - so grab a
     // short-lived read-only one just to re-read the caret's screen position.
-    if (_focusedContext == nullptr)
+    if (_focusedContext == nullptr || SteppedAside())
         return;
     // A click into existing text is a layout change too, and must not open
     // the bar: suggestions are for typing. It can't simply be "only move a
@@ -2081,7 +2130,7 @@ try
         return S_OK; // our own Backspace (TypeInstead)
 
     Brake::Timer timer(L"key test");
-    if (pic != _focusedContext || Brake::Engaged() || !KeysAreOurs())
+    if (pic != _focusedContext || SteppedAside() || !KeysAreOurs())
         return S_OK;
 
     // A host that calls OnKeyDown only for keys eaten here (see
@@ -2161,12 +2210,8 @@ try
     _testAwaitingKeyDown = false;
     _testsWithoutKeyDown = 0;
     // Stepped aside in this app (Brake): every key is the app's alone.
-    if (pic != _focusedContext || Brake::Engaged())
-    {
-        if (Brake::Engaged())
-            _caretOverlay.Hide();
+    if (pic != _focusedContext || SteppedAside())
         return S_OK;
-    }
     if (!KeysAreOurs())
     {
         _tap = {};

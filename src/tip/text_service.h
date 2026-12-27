@@ -152,6 +152,12 @@ private:
     // not excluded, a prose field. Otherwise every key is the app's alone,
     // as if the text service weren't installed.
     bool KeysAreOurs() const;
+    // Whether the emergency brake holds in this app (Brake). The first call
+    // after such a pause forgets what was typed before it.
+    bool SteppedAside();
+    bool _steppedAside = false;
+    // Whatever word, range and keys were followed: not any more.
+    void ForgetTyping();
     // A punctuation mark typed right after a correction Space applied
     // replaces that space ("the " + "," -> "the,"), as on a phone. False if
     // the edit failed; eatKey: whether the key must be eaten, as above.

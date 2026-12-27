@@ -30,7 +30,8 @@ namespace
         LONG language;
         LONG enabled;
         LONG showPopup;
-        // Bumped whenever the exclusion list changes (app_exclusions.h).
+        // Another number whenever the exclusion list changes
+        // (app_exclusions.h), the tray starts or is switched on.
         LONG exclusionsVersion;
         // Highlight color: preset index (highlight_colors.h) and soft/strong.
         LONG highlightColor;
@@ -195,7 +196,8 @@ namespace
             g_mappedState->language = static_cast<LONG>(ReadFromRegistry());
             g_mappedState->enabled = ReadEnabledFromRegistry() ? 1 : 0;
             g_mappedState->showPopup = ReadShowPopupFromRegistry() ? 1 : 0;
-            g_mappedState->exclusionsVersion = 1;
+            // Not the number the tray before this one had.
+            g_mappedState->exclusionsVersion = static_cast<LONG>(GetTickCount64() & 0x3FFFFFFF) + 1;
             g_mappedState->highlightColor = static_cast<LONG>(ReadDwordFromRegistry(L"HighlightColor", HighlightColors::kDefault));
             g_mappedState->highlightStrong = static_cast<LONG>(ReadDwordFromRegistry(L"HighlightStrong", HighlightColors::kDefaultStrong));
             g_mappedState->learnedWordsVersion = 1;
@@ -297,6 +299,22 @@ namespace LanguageState
             InterlockedIncrement(&g_mappedState->learnedWordsVersion);
     }
 
+    long ExclusionsVersion()
+    {
+        HANDLE mapping = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
+        if (mapping == nullptr)
+            return 0;
+        LONG version = 0;
+        LPVOID view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedState));
+        if (view != nullptr)
+        {
+            version = static_cast<const SharedState *>(view)->exclusionsVersion;
+            UnmapViewOfFile(view);
+        }
+        CloseHandle(mapping);
+        return version;
+    }
+
     void PublishExclusionsChanged()
     {
         EnsureMappingOpenForWrite();
@@ -315,6 +333,8 @@ namespace LanguageState
         EnsureMappingOpenForWrite();
         if (g_mappedState != nullptr)
             g_mappedState->enabled = enabled ? 1 : 0;
+        if (enabled)
+            PublishExclusionsChanged();
     }
 
     bool IsPopupVisible()

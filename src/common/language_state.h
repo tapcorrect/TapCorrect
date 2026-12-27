@@ -66,6 +66,9 @@ namespace LanguageState
     // changed, so each re-checks its own process on its next IsActive().
     // Called by AppExclusions::Publish, after it published the new list.
     void PublishExclusionsChanged();
+    // Another number after each such change, and after the tray was started
+    // or switched on; 0 while no tray runs.
+    long ExclusionsVersion();
 
     // A number that changes whenever the learned-words file changed
     // (learned_words_file.h) - the text service re-reads the file only

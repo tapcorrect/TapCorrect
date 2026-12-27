@@ -83,6 +83,8 @@ namespace
     // Sent to every top-level window when Explorer (re)creates the taskbar,
     // e.g. after Explorer restarts - the icon has to be added again.
     UINT g_taskbarCreatedMessage = 0;
+    // The text service stepped aside in an app (Product::kPauseMessage).
+    UINT g_pauseMessage = 0;
     Osd g_osd;
     // Whether RegisterHotKey succeeded - another app may already own a
     // combination, in which case the menu says so instead of advertising
@@ -614,8 +616,29 @@ namespace
         SettingsWindow::Show(g_instance, hooks);
     }
 
+    // Any program can post this: only our own sentence is ever shown, and
+    // not over and over.
+    void ShowPause(WPARAM minutes)
+    {
+        static ULONGLONG shownAt = 0;
+        ULONGLONG now = GetTickCount64();
+        if (minutes < 1 || minutes > 60 || (shownAt != 0 && now - shownAt < 30 * 1000))
+            return;
+        shownAt = now;
+        std::wstring count = std::to_wstring(minutes);
+        std::wstring text = Pick(L"TapCorrect pauses here for ", L"TapCorrect macht hier ") + count +
+            (minutes == 1 ? Pick(L" minute", L" Minute Pause") : Pick(L" minutes", L" Minuten Pause")) +
+            Pick(L" because the app is lagging", L", weil die App gerade hakt");
+        g_osd.Show(text, 4000);
+    }
+
     LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     {
+        if (msg == g_pauseMessage && msg != 0)
+        {
+            ShowPause(wParam);
+            return 0;
+        }
         if (msg == g_taskbarCreatedMessage && msg != 0)
         {
             Shell_NotifyIconW(NIM_ADD, &g_notifyIconData);
@@ -1043,6 +1066,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
 
     g_trayWindow = hwnd;
     RegisterHotkeys();
+    g_pauseMessage = RegisterWindowMessageW(Product::kPauseMessage);
+    // From Store apps too, which run with fewer rights than the tray.
+    ChangeWindowMessageFilterEx(hwnd, g_pauseMessage, MSGFLT_ALLOW, nullptr);
 
     Updater::StartChecking(hwnd, kUpdateCheckedMessage);
     Updater::WatchInstalledVersion(hwnd, kInstalledVersionMessage);

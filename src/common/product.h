@@ -21,6 +21,10 @@ namespace Product
     // through it - packaging/PredictiveInput.iss).
     constexpr wchar_t kTrayWindowClass[] = L"PredictiveInputTrayWindow";
 
+    // Posted (RegisterWindowMessage) to that window by the text service when
+    // it steps aside in an app (tip/brake.h), wParam: for how many minutes.
+    constexpr wchar_t kPauseMessage[] = L"TapCorrectPausesInApp";
+
     // Where installed copies look for an update (tray/updater.h): the
     // project's own domain, which passes on the signed manifest from wherever
     // the releases are hosted, so moving them never strands installed copies.

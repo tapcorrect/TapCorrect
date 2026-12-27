@@ -477,9 +477,65 @@ void TestTypedKeys()
         TypedKeysMissing(L"1 ", L"1 teh") < 0 && TypedKeysMissing(L"1 ", L"1 teh", 2) == 3 && TypedKeysMissing(L"1", L"1 teh", 2) < 0);
 }
 
-// Last of all: once engaged, the brake stays engaged for the process.
+// How long the brake holds, with the times given instead of waited for.
+static void TestBrakePauses()
+{
+#ifdef _DEBUG
+    constexpr double kSlow = 2000;
+    constexpr double kStop = 11000;
+#else
+    constexpr double kSlow = 200;
+    constexpr double kStop = 1100;
+#endif
+    constexpr ULONGLONG kMinute = 60 * 1000;
+    {
+        Brake::Pauses pauses;
+        ULONGLONG now = 1000 * kMinute;
+        Check(L"brake: not engaged at the start", !pauses.Engaged(now));
+        bool none = pauses.Call(kSlow, now) == 0 && pauses.Call(kSlow, now + 40000) == 0 && pauses.Call(kSlow, now + 70000) == 0;
+        Check(L"brake: three slow calls in more than a minute don't engage it", none && !pauses.Engaged(now + 70000));
+        now += 90000;
+        Check(L"brake: three within a minute: one minute's pause", pauses.Call(kSlow, now) == 1);
+        Check(L"brake: it holds to the end of the minute", pauses.Engaged(now) && pauses.Engaged(now + kMinute - 1));
+        Check(L"brake: then lets go by itself", !pauses.Engaged(now + kMinute));
+        Check(L"brake: a slow call within the pause changes nothing",
+            pauses.Call(kStop, now + 1000) == 0 && !pauses.Engaged(now + kMinute));
+        now += kMinute;
+        Check(L"brake: slow calls from before the pause don't count after it",
+            pauses.Call(kSlow, now + 10) == 0 && pauses.Call(kSlow, now + 20) == 0);
+        Check(L"brake: slow again right after: five minutes", pauses.Call(kSlow, now + 30) == 5);
+        now += 30 + 5 * kMinute;
+        Check(L"brake: and again: fifteen", !pauses.Engaged(now) && pauses.Call(kStop, now) == 15);
+        now += 15 * kMinute;
+        Check(L"brake: never longer than fifteen", pauses.Call(kStop, now) == 15);
+        now += 15 * kMinute + Brake::Pauses::kCalmMs;
+        Check(L"brake: after a calm half hour one minute again", pauses.Call(kStop, now) == 1);
+    }
+    {
+        Brake::Pauses pauses;
+        ULONGLONG now = 1000 * kMinute;
+        pauses.Release(now);
+        pauses.Call(kStop, now);
+        pauses.Release(now + 10);
+        Check(L"brake: a pause can be ended early", !pauses.Engaged(now + 10));
+        Check(L"brake: slow again after that: the longer pause", pauses.Call(kStop, now + 20) == 5);
+        now += 20 + 5 * kMinute;
+        pauses.Release(now + kMinute);
+        Check(L"brake: ending one that is over changes nothing", pauses.Call(kStop, now + kMinute) == 15);
+    }
+    {
+        // A PC just started: the tick count is small.
+        Brake::Pauses pauses;
+        Check(L"brake: one call of a second is enough, one minute", pauses.Call(kStop, 5000) == 1 && pauses.Engaged(5001));
+    }
+}
+
+static int g_pauseTold = 0;
+
+// The process's own brake.
 static void TestBrake()
 {
+    Brake::OnPause([](int minutes) { g_pauseTold = g_pauseTold * 100 + minutes; });
 #ifdef _DEBUG
     constexpr DWORD kSlow = 1600; // the thresholds are ten times higher in Debug
 #else
@@ -506,6 +562,10 @@ static void TestBrake()
         Sleep(kSlow);
     }
     Check(L"brake: the third slow call engages it", Brake::Engaged());
+    slowCall(false);
+    Check(L"brake: told once, with the minutes", g_pauseTold == 1);
+    Brake::Release();
+    Check(L"brake: let go on request", !Brake::Engaged());
 }
 
 namespace
@@ -561,5 +621,6 @@ void RunWindowsChecks()
     TestDiagnostics();
     TestBackgroundWriter();
     TestTypedKeys();
+    TestBrakePauses();
     TestBrake();
 }

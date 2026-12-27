@@ -70,8 +70,10 @@ param(
     # editor with many plugins of its own, built by tools\e2e\atlaskit\build.ps1.
     # "input": a one-line text field; "react": the same, its text written back
     # by React after every change (a title field on GitHub). Both a short
-    # suite of their own, with a file dialog opened from the page.
-    [ValidateSet("textarea", "rich", "prosemirror", "atlaskit", "slate", "lexical", "quill", "input", "react", "password", "email", "url")]
+    # suite of their own, with a file dialog opened from the page. "brake": a
+    # text area where our calls are made slow until the emergency
+    # brake (src/tip/brake.h) steps in, and what happens after its pause.
+    [ValidateSet("textarea", "rich", "prosemirror", "atlaskit", "slate", "lexical", "quill", "input", "react", "brake", "password", "email", "url")]
     [string]$Field = "textarea",
 
     # The text service DLL that counts as the current build (default: this
@@ -128,6 +130,21 @@ public static class PiE2E
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
 
     [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
+
+    // The tray's on-screen sentence, null while none shows.
+    public static string OsdText()
+    {
+        IntPtr hwnd = FindWindowW("PredictiveInputOsd", null);
+        return hwnd != IntPtr.Zero && IsWindowVisible(hwnd) ? WindowTitle(hwnd) : null;
+    }
+
+    public static RECT OsdRect()
+    {
+        RECT r = new RECT();
+        GetWindowRect(FindWindowW("PredictiveInputOsd", null), out r);
+        return r;
+    }
     [DllImport("psapi.dll", CharSet = CharSet.Unicode)] static extern uint GetMappedFileNameW(IntPtr process, IntPtr address, StringBuilder name, uint size);
 
     // The file a loaded module is *currently* mapped from. Unlike the
@@ -810,7 +827,7 @@ try {
                 $title = [PiE2E]::WindowTitle([PiE2E]::Target)
                 if ($title -match '(?s)\|(.*)\|') { $matches[1].Replace([char]0x00A0, ' ').Replace([string][char]0x21B5, "`n") } else { $null }
             }
-        } elseif ($Field -eq "textarea") {
+        } elseif ($Field -eq "textarea" -or $Field -eq "brake") {
             Set-Content -Path $page -Encoding ASCII -Value "<!doctype html><title>$marker</title><textarea autofocus style='width:600px;height:200px'></textarea>$autocomplete$navigation"
         } elseif ($Field -eq "rich") {
             # Paragraph markup like a rich-text editor's; its text is
@@ -1004,6 +1021,7 @@ try {
         } catch { Write-Host "No screenshot: $_" }
         throw "Test window didn't appear."
     }
+    $windowMs = $sinceStart.ElapsedMilliseconds
     if ($sinceStart.ElapsedMilliseconds -gt 5000) { Write-Host "The test window took $([int]$sinceStart.Elapsed.TotalSeconds) s to appear." }
     $targetPid = [uint32]0
     [PiE2E]::TargetThread = [PiE2E]::GetWindowThreadProcessId($hwnd, [ref]$targetPid)
@@ -1041,7 +1059,9 @@ try {
         $holderName = if ($holderPid -ne 0) { (Get-Process -Id $holderPid -ErrorAction SilentlyContinue).ProcessName } else { "none" }
         throw "Couldn't bring the test window to the foreground - nothing was typed. Foreground: $holderName '$([PiE2E]::WindowTitle($holder))'"
     }
-    Start-Sleep -Milliseconds $(if ($App -eq "marktext") { 4000 } else { 1500 })  # page load + autofocus
+    # Page load + autofocus: where the window was slow to come, so is its
+    # page, and a key typed before that is lost.
+    Start-Sleep -Milliseconds $(if ($App -eq "marktext") { 4000 } else { [int][Math]::Max(1500, [Math]::Min(8000, $windowMs / 2)) })
     # This editor comes over the network, and keys before it's there are lost.
     if ($Field -eq "prosemirror" -or $Field -eq "atlaskit" -or $Field -eq "slate" -or $Field -eq "lexical" -or $Field -eq "quill" -or $Field -eq "react" -or $App -eq "firefox") {
         for ($i = 0; $i -lt 150 -and [PiE2E]::WindowTitle($hwnd) -notmatch '\|'; $i++) { Start-Sleep -Milliseconds 200 }
@@ -1118,6 +1138,94 @@ try {
         Write-Host ""
         Write-Host "App: $App, Spanish (pid $targetPid) - DLL: $build" -ForegroundColor Cyan
         Write-Host "Popup visible while typing 'tambien': $popupSeen" -ForegroundColor Cyan
+        $results | Format-Table -AutoSize | Out-String -Width 400 | Write-Host
+        return
+    }
+
+    # The emergency brake: our calls are made slow with a learned-words file so
+    # long that reading it takes a good part of a second, read again at every
+    # key. Then the word stays as typed and the tray says why; a minute later
+    # it is corrected again, and Backspace takes back nothing from before.
+    # Returns the tray's sentence, null if it never came.
+    function SlowDown {
+        $lines = New-Object System.Text.StringBuilder
+        for ($i = 0; $i -lt 20000; $i++) {
+            $n = $i; $end = ""
+            for ($j = 0; $j -lt 4; $j++) { $end += [char](97 + $n % 26); $n = [int][Math]::Floor($n / 26) }
+            [void]$lines.Append("zzxq$end`n")
+        }
+        [IO.File]::WriteAllText($learnedPath, $lines.ToString())
+        Start-Sleep -Milliseconds 1500
+        $sentence = $null
+        for ($round = 1; $round -le 12 -and $null -eq $sentence; $round++) {
+            [void][PiE2E]::SetSharedField(24, (Get-Random -Minimum 100000 -Maximum 100000000))
+            [PiE2E]::TypeText("a")
+            for ($i = 0; $i -lt 30 -and $null -eq $sentence; $i++) { Start-Sleep -Milliseconds 100; $sentence = [PiE2E]::OsdText() }
+        }
+        [IO.File]::WriteAllBytes($learnedPath, [byte[]]@())
+        $sentence
+    }
+    if ($Field -eq "brake") {
+        Clear-Field
+        [PiE2E]::TypeText("1 $word"); Settle 500
+        $popupSeen = [PiE2E]::IsPopupVisible($targetPid)
+        [PiE2E]::Tap(0x20); Settle 700
+        Check "brake: before it, $word + Space" "1 $corrected "
+        $sentence = SlowDown
+        $said = $null -ne $sentence
+        $sinceBrake = [Diagnostics.Stopwatch]::StartNew()
+        $results.Add([pscustomobject]@{ Case = "brake: the tray says so"; Result = $(if ($sentence -match "TapCorrect.* 1 [Mm]inute") { "PASS" } else { "FAIL" });
+            Expected = "a sentence with 1 minute"; Actual = (Show $sentence); Polls = 1 })
+        if ($said -and $PopupScreenshot) {
+            Add-Type -AssemblyName System.Drawing
+            $r = [PiE2E]::OsdRect()
+            $picture = New-Object System.Drawing.Bitmap(($r.Right - $r.Left), ($r.Bottom - $r.Top))
+            [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($r.Left, $r.Top, 0, 0, $picture.Size)
+            $picture.Save($PopupScreenshot, [System.Drawing.Imaging.ImageFormat]::Png)
+        }
+        Start-Sleep -Milliseconds 5500
+        $hidden = $null -eq [PiE2E]::OsdText()
+        $results.Add([pscustomobject]@{ Case = "brake: the sentence goes again"; Result = $(if ($hidden) { "PASS" } else { "FAIL" }); Expected = "hidden"; Actual = "hidden: $hidden"; Polls = 1 })
+        Clear-Field; Settle 700
+        [PiE2E]::TypeText("1 $word"); Settle 700
+        Check-PopupHidden "brake: no popup within the pause"
+        [PiE2E]::Tap(0x20); Settle 700
+        Check "brake: $word + Space stays as typed within the pause" "1 $word "
+        while ($sinceBrake.ElapsedMilliseconds -lt 62000) { Start-Sleep -Milliseconds 200 }
+        [PiE2E]::Tap(0x08); Settle 700
+        Check "brake: Backspace after the pause deletes one character" "1 $word"
+        Clear-Field; Settle 700
+        [PiE2E]::TypeText("1 $word"); Settle 700
+        Check-PopupShown "brake: the popup is back after the pause"
+        [PiE2E]::Tap(0x20); Settle 700
+        Check "brake: $word + Space is corrected again" "1 $corrected "
+        [PiE2E]::Tap(0x08); Settle 700
+        Check "brake: then Backspace -> as typed" "1 $word"
+        # A longer pause this time, ended by restarting the tray.
+        $sentence = SlowDown
+        $results.Add([pscustomobject]@{ Case = "brake: slow again, five minutes"; Result = $(if ($sentence -match "TapCorrect.* 5 [Mm]inute") { "PASS" } else { "FAIL" });
+            Expected = "a sentence with 5 minutes"; Actual = (Show $sentence); Polls = 1 })
+        Start-Sleep -Milliseconds 5500
+        Clear-Field; Settle 700
+        [PiE2E]::TypeText("1 $word"); Settle 700
+        Check-PopupHidden "brake: no popup within the second pause"
+        $trayPath = (Get-Process PredictiveInputTray | Select-Object -First 1).Path
+        Get-Process PredictiveInputTray | Stop-Process -Force
+        Start-Sleep -Milliseconds 1000
+        Start-Process -FilePath $trayPath
+        for ($i = 0; $i -lt 100 -and [PiE2E]::SetSharedField(4, 1) -lt 0; $i++) { Start-Sleep -Milliseconds 100 }
+        [void][PiE2E]::SetSharedField(0, $languageValue)
+        [void][PiE2E]::SetSharedField(28, 1)
+        Start-Sleep -Milliseconds 1500
+        Clear-Field; Settle 700
+        [PiE2E]::TypeText("1 $word"); Settle 700
+        Check-PopupShown "brake: the popup is back once the tray was restarted"
+        [PiE2E]::Tap(0x20); Settle 700
+        Check "brake: $word + Space is corrected after the restart" "1 $corrected "
+        Clear-Field
+        Write-Host ""
+        Write-Host "App: $App, emergency brake (pid $targetPid) - DLL: $build" -ForegroundColor Cyan
+        Write-Host "Popup visible while typing '$word': $popupSeen" -ForegroundColor Cyan
         $results | Format-Table -AutoSize | Out-String -Width 400 | Write-Host
         return
     }

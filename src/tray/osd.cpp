@@ -6,7 +6,6 @@ namespace
 {
     constexpr wchar_t kWindowClassName[] = L"PredictiveInputOsd";
     constexpr UINT_PTR kHideTimerId = 1;
-    constexpr UINT kVisibleMilliseconds = 1300;
 
     // All at 96 DPI, scaled to the target monitor's DPI.
     constexpr int kBasePointSize = 13;
@@ -62,7 +61,7 @@ void Osd::EnsureWindow()
         SetLayeredWindowAttributes(_hwnd, 0, kOpacity, LWA_ALPHA);
 }
 
-void Osd::Show(const std::wstring &text)
+void Osd::Show(const std::wstring &text, UINT milliseconds)
 {
     EnsureWindow();
     if (_hwnd == nullptr)
@@ -118,7 +117,7 @@ void Osd::Show(const std::wstring &text)
     InvalidateRect(_hwnd, nullptr, TRUE);
     UpdateWindow(_hwnd);
 
-    SetTimer(_hwnd, kHideTimerId, kVisibleMilliseconds, nullptr); // restarts if already running
+    SetTimer(_hwnd, kHideTimerId, milliseconds, nullptr); // restarts if already running
 }
 
 void Osd::Paint(HDC hdc)
