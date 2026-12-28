@@ -531,7 +531,8 @@ try {
         $task = Get-ScheduledTask -TaskName "TapCorrect Update" -ErrorAction SilentlyContinue
         Report "update task: a standard user can't change it" ($changed -notlike "0 *" -and $task.State -ne "Disabled") "$changed; $($task.State)"
         # The week before the hint about a star counts from the install, not
-        # from the update.
+        # from the update, minutes later. The two times are taken one after
+        # the other at the first start: seconds apart at most.
         for ($i = 0; $i -lt 40; $i++) {
             $values = Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue
             if ($values.StarHintSince) { break }
@@ -539,7 +540,7 @@ try {
         }
         $off = [int64]$values.StarHintSince - [Math]::Floor([decimal][int64]$values.InstalledAt / 10000000 - 11644473600)
         $ago = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [int64]$values.StarHintSince
-        Report "star hint: an update doesn't start the week again" ([int64]$values.InstalledAt -gt 0 -and $off -eq 0) "off by $off s, started $ago s ago"
+        Report "star hint: an update doesn't start the week again" ([int64]$values.InstalledAt -gt 0 -and [Math]::Abs($off) -le 10 -and $ago -gt 30) "off by $off s, started $ago s ago"
         Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 2
     }
@@ -774,7 +775,7 @@ public static class SettingsUi {
 "@
         Add-Type -AssemblyName System.Windows.Forms
         # Control IDs from settings_window.cpp (ControlId).
-        $idWords = 109; $idUpdateNow = 113; $idWordsSearch = 128
+        $idWords = 110; $idUpdateNow = 114; $idWordsSearch = 129
         $learnedFile = Join-Path $env:LOCALAPPDATA "PredictiveInput\learned_words.txt"
         [byte[]]$learnedBefore = @(if (Test-Path $learnedFile) { [IO.File]::ReadAllBytes($learnedFile) })
         $testWords = foreach ($word in "zqkoeln", "zqkoffer", "zqtisch") { 1..5 | ForEach-Object { $word } }
@@ -786,15 +787,15 @@ public static class SettingsUi {
         if ([SettingsUi]::Window() -ne [IntPtr]::Zero) {
             if (-not $UpdateFiles) {
                 # The card on the General page: "No thanks", and it is gone,
-                # from the menu too. kIdStar 130, kIdNoStar 131, kIdStarLink 132.
+                # from the menu too. kIdStar 131, kIdNoStar 132, kIdStarLink 133.
                 $card = "(Gef.llt dir TapCorrect|Do you like TapCorrect)"
                 $before = [SettingsUi]::Texts()
-                [SettingsUi]::Click(131)
+                [SettingsUi]::Click(132)
                 Start-Sleep -Milliseconds 700
                 $after = [SettingsUi]::Texts()
                 $answered = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).StarHintAnswered
                 Report "star hint: the card goes with an answer" ($before -match $card -and $after -notmatch $card -and $answered -eq 1) "answered: $answered"
-                Report "star hint: the quiet line stays" ([SettingsUi]::ShowPageWith(132) -and [SettingsUi]::Texts() -match "GitHub")
+                Report "star hint: the quiet line stays" ([SettingsUi]::ShowPageWith(133) -and [SettingsUi]::Texts() -match "GitHub")
                 [TrayMenuShot]::PostMessageW($trayWindow, 0x8001, [IntPtr]::Zero, [IntPtr]0x0205) | Out-Null
                 $menuWindow = [IntPtr]::Zero
                 for ($i = 0; $i -lt 20 -and $menuWindow -eq [IntPtr]::Zero; $i++) {

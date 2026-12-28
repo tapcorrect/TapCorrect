@@ -46,7 +46,8 @@ namespace
         kPageCount,
     };
 
-    // Child control IDs (WM_COMMAND from the window's own controls).
+    // Child control IDs (WM_COMMAND from the window's own controls). The
+    // installer test (scripts/sandbox_inside.ps1) goes by these numbers.
     enum ControlId
     {
         kIdNav = 100,
