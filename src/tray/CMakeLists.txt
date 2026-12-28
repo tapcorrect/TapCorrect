@@ -17,6 +17,9 @@ add_executable(PredictiveInputTray WIN32
     updater.cpp
     last_check.h
     last_check.cpp
+    star_hint_store.h
+    star_hint_store.cpp
+    ../common/star_hint.h
     update_task.h
     update_task.cpp
     installer_file.h

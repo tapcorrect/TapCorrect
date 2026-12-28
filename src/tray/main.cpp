@@ -11,6 +11,7 @@
 #include "../common/language_state.h"
 #include "tray_languages.h"
 #include "../common/product.h"
+#include "../common/star_hint.h"
 #include "../common/highlight_colors.h"
 #include "../ui/bar_geometry.h"
 #include "../common/learned_words_file.h"
@@ -22,6 +23,7 @@
 #include "osd.h"
 #include "settings_window.h"
 #include "stale_apps.h"
+#include "star_hint_store.h"
 #include "tray_commands.h"
 #include "tray_icon.h"
 #include "tray_text.h"
@@ -30,6 +32,8 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <objidl.h>
+#include <gdiplus.h>
 #include <algorithm>
 #include <cwctype>
 #include <cstdio>
@@ -530,6 +534,41 @@ namespace
         RegCloseKey(key);
     }
 
+    // The yellow dot in front of the menu's line about the star, as large
+    // as a check mark. The caller deletes it.
+    HBITMAP MakeYellowDot(UINT dpi)
+    {
+        int width = GetSystemMetricsForDpi(SM_CXMENUCHECK, dpi);
+        int height = GetSystemMetricsForDpi(SM_CYMENUCHECK, dpi);
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(info.bmiHeader);
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        void *bits = nullptr;
+        HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (bitmap == nullptr)
+            return nullptr;
+        // Menus want premultiplied alpha, top row first.
+        Gdiplus::Bitmap target(width, height, width * 4, PixelFormat32bppPARGB, static_cast<BYTE *>(bits));
+        Gdiplus::Graphics graphics(&target);
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        float size = MulDiv(10, dpi, 96) * 1.0f;
+        Gdiplus::SolidBrush yellow(Gdiplus::Color(255, 255, 193, 7));
+        graphics.FillEllipse(&yellow, (width - size) / 2, (height - size) / 2, size, size);
+        graphics.Flush(Gdiplus::FlushIntentionSync);
+        return bitmap;
+    }
+
+    // Opens the project's page; the star is given there.
+    void OpenStarPage()
+    {
+        std::wstring url(StarHint::kUrl, StarHint::kUrl + sizeof(StarHint::kUrl) - 1);
+        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+
     // The menu: what's needed often or right away. Everything else is in
     // the settings window ("Settings...").
     void ShowContextMenu(HWND hwnd)
@@ -589,6 +628,22 @@ namespace
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, kMenuIdSettings, Pick(L"Settings...", L"Einstellungen..."));
         AppendMenuW(menu, MF_STRING, kMenuIdGuide, Pick(L"Quick guide", L"Kurzanleitung"));
+        // After a week of use, until it's answered (common/star_hint.h).
+        HBITMAP dot = nullptr;
+        if (StarHintStore::IsDue(StarHintStore::Now()))
+        {
+            AppendMenuW(menu, MF_STRING, kMenuIdStar, Pick(L"Give a star on GitHub", L"Stern auf GitHub geben"));
+            dot = MakeYellowDot(GetDpiForSystem());
+            MENUITEMINFOW item{ sizeof(item) };
+            item.fMask = MIIM_BITMAP;
+            item.hbmpItem = dot;
+            SetMenuItemInfoW(menu, kMenuIdStar, FALSE, &item);
+            // The dot where the check marks are, not in a column of its own.
+            MENUINFO style{ sizeof(style) };
+            style.fMask = MIM_STYLE;
+            style.dwStyle = MNS_CHECKORBMP;
+            SetMenuInfo(menu, &style);
+        }
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, VersionText().c_str());
         AppendMenuW(menu, MF_STRING, kMenuIdExit, Pick(L"Exit", L"Beenden"));
@@ -601,12 +656,15 @@ namespace
         TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, nullptr);
         PostMessageW(hwnd, WM_NULL, 0, 0);
         DestroyMenu(menu);
+        if (dot != nullptr)
+            DeleteObject(dot);
     }
 
     void ShowSettings(HWND hwnd)
     {
         SettingsWindow::Hooks hooks;
         hooks.tray = hwnd;
+        hooks.starHintDue = [] { return StarHintStore::IsDue(StarHintStore::Now()); };
         hooks.learnedWords = LearnedWordList;
         hooks.forgetWords = ForgetWords;
         hooks.setExcluded = SetExcluded;
@@ -750,6 +808,15 @@ namespace
                     IsGermanUi()
                         ? L"https://tapcorrect.com/anleitung" : L"https://tapcorrect.com/en/guide",
                     nullptr, nullptr, SW_SHOWNORMAL);
+                break;
+            case kMenuIdStar:
+                StarHintStore::SetAnswered();
+                OpenStarPage();
+                SettingsWindow::Refresh();
+                break;
+            case kMenuIdNoStar:
+                StarHintStore::SetAnswered();
+                SettingsWindow::Refresh();
                 break;
             case kMenuIdCheckForUpdates:
                 Updater::SetCheckingEnabled(!Updater::IsCheckingEnabled());
@@ -1005,6 +1072,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     // was last published before the tray exited).
     LanguageState::PublishBarKeys();
     LanguageState::RemoveDoubleAutoStart();
+    StarHintStore::NoteStart(StarHintStore::Now());
     NoteInstallTime();
     LanguageState::WriteLanguages(LanguageState::LanguagesSetting());
     // The selected language is one the user writes in: the installer may

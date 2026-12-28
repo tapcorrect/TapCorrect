@@ -48,6 +48,8 @@ for lang in en_US.UTF-8 de_DE.UTF-8; do
         mkdir -p "$XDG_DATA_HOME/tapcorrect"
         for _ in 1 2 3; do printf 'Fjordblick\nKowalski\nhehr\nQwerty\n'; done >"$XDG_DATA_HOME/tapcorrect/learned_words.txt"
         printf 'hlw\tHallo Welt\n' >"$XDG_DATA_HOME/tapcorrect/shortcuts.txt"
+        # A week of use: the card about a star shows.
+        printf 'since=1700000000\n' >"$XDG_DATA_HOME/tapcorrect/star_hint.txt"
         mkdir -p "$shots/${lang%%_*}"
         dbus-run-session -- "$app" --shots "$shots/${lang%%_*}" 2>"$work/app.log" || { code=1; cat "$work/app.log"; }
     fi

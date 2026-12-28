@@ -23,6 +23,10 @@ namespace TrayCommands
     constexpr UINT kMenuIdSettings = 1017;
     // The app last in the foreground: excluded, or included again.
     constexpr UINT kMenuIdLastApp = 1018;
+    // The hint to star the project (common/star_hint.h): its page on
+    // GitHub, or not interested. Either way it doesn't come again.
+    constexpr UINT kMenuIdStar = 1019;
+    constexpr UINT kMenuIdNoStar = 1008;
     // A language the user writes in, ticked or not: kMenuIdWrittenBase +
     // Languages::Language; selecting one: kMenuIdSelectBase + the same.
     // Room for twenty languages each.

@@ -35,10 +35,12 @@ class Panel:
         self.slots = None
         self.active = False
         self.cursor = None
+        self.menu = {}
         self.service = IBus.PanelService.new(bus.get_connection())
         self.service.connect('update-lookup-table', self._update)
         self.service.connect('hide-lookup-table', self._hide)
         self.service.connect('set-cursor-location', self._cursor)
+        self.service.connect('register-properties', self._properties)
         bus.request_name(IBus.SERVICE_PANEL, IBus.BusNameFlag.REPLACE_EXISTING)
 
     def _update(self, _service, table, visible):
@@ -53,6 +55,13 @@ class Panel:
 
     def _cursor(self, _service, x, y, w, h):
         self.cursor = (x, y, w, h)
+
+    def _properties(self, _service, properties):
+        self.menu = {}
+        i = 0
+        while (prop := properties.get(i)) is not None:
+            self.menu[prop.get_key()] = prop.get_label().get_text()
+            i += 1
 
     def click(self, index):
         self.service.candidate_clicked(index, 1, 0)
@@ -510,6 +519,44 @@ def excluded_app(d):
     os.remove(path)
 
 
+def star_line(d):
+    """The menu's line about a star on GitHub: after a week, until it's
+    clicked. The page opens in a stand-in for the browser."""
+    data = os.environ['XDG_DATA_HOME']
+    path = os.path.join(data, 'tapcorrect', 'star_hint.txt')
+    opened = os.path.join(data, 'opened')
+    browser = os.path.join(data, 'browser.sh')
+    os.makedirs(os.path.join(data, 'applications'), exist_ok=True)
+    with open(browser, 'w') as file:
+        file.write(f'#!/bin/sh\necho "$1" >"{opened}"\n')
+    os.chmod(browser, 0o755)
+    with open(os.path.join(data, 'applications', 'test-browser.desktop'), 'w') as file:
+        file.write(f'[Desktop Entry]\nType=Application\nName=Test\nExec={browser} %u\nMimeType=x-scheme-handler/https;\n')
+    with open(os.path.join(os.environ['XDG_CONFIG_HOME'], 'mimeapps.list'), 'w') as file:
+        file.write('[Default Applications]\nx-scheme-handler/https=test-browser.desktop\n')
+
+    def menu():
+        d.panel.menu = {}
+        d.start('password'); time.sleep(0.3)
+        d.start(); time.sleep(0.5)
+        return d.panel.menu
+
+    shown = menu()
+    d.check("star: not in a new user's menu", 'enabled' in shown and 'star' not in shown, 'no star', shown)
+    noted = open(path).read() if os.path.exists(path) else ''
+    d.check('star: the week starts with the engine', noted.startswith('since='), 'since=', noted)
+    with open(path, 'w') as file:
+        file.write(f'since={int(time.time()) - 8 * 86400}\n')
+    shown = menu()
+    d.check('star: in the menu after a week', shown.get('star', '').startswith('\U0001F7E1 '), 'a yellow dot', shown)
+    d.panel.service.property_activate('star', IBus.PropState.UNCHECKED)
+    time.sleep(1)
+    page = open(opened).read().strip() if os.path.exists(opened) else ''
+    d.check('star: a click opens the page', page == 'https://github.com/tapcorrect/TapCorrect', 'the page', page)
+    shown = menu()
+    d.check('star: gone after the click', 'enabled' in shown and 'star' not in shown, 'no star', shown)
+
+
 def slow_app(d):
     """An app that answers later than a key waits: words may stay as typed,
     but nothing else may change."""
@@ -589,6 +636,7 @@ def main():
             if 'en' in suites:
                 english(driver)
                 excluded_app(driver)
+                star_line(driver)
                 if driver.window is not None:
                     window_bar(driver)
             if 'de' in suites:

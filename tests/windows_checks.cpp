@@ -21,6 +21,8 @@
 #include "../src/tray/entry_watch.h"
 #include "../src/tray/installer_file.h"
 #include "../src/tray/last_check.h"
+#include "../src/tray/star_hint_store.h"
+#include "../src/common/star_hint.h"
 
 #include <windows.h>
 #include <atomic>
@@ -130,6 +132,45 @@ static void TestLastCheck()
     Check(L"last check: two days is a date", german(at(2026, 12, 30, 23, 58), now) == start + L"30.12.2026, 23:58");
     Check(L"last check: a clock set back is a date", german(at(2027, 1, 2, 9, 0), now) == start + L"02.01.2027, 09:00");
     Check(L"last check: English", LastCheck::Text(at(2027, 1, 1, 0, 1), now, false, L"en-GB") == L"Last checked: today, 00:01");
+}
+
+static void TestStarHint()
+{
+    constexpr long long now = 1'800'000'000;
+    constexpr long long day = 24 * 60 * 60;
+    Check(L"star hint: not in the first week", !StarHint::IsDue(now - 7 * day + 1, false, now));
+    Check(L"star hint: after a week", StarHint::IsDue(now - 7 * day, false, now));
+    Check(L"star hint: never once answered", !StarHint::IsDue(now - 100 * day, true, now));
+    Check(L"star hint: not without a start", !StarHint::IsDue(0, false, now));
+    Check(L"star hint: not with a clock set back", !StarHint::IsDue(now + 100 * day, false, now));
+
+    const wchar_t *key = L"Software\\PredictiveInputTest_StarHint";
+    auto clean = [&] { RegDeleteTreeW(HKEY_CURRENT_USER, key); };
+    auto noteInstall = [&](long long at)
+    {
+        ULONGLONG ticks = at == 0 ? 0 : (static_cast<ULONGLONG>(at) + 11'644'473'600ULL) * 10'000'000ULL;
+        RegSetKeyValueW(HKEY_CURRENT_USER, key, L"InstalledAt", REG_QWORD, &ticks, sizeof(ticks));
+    };
+    clean();
+    StarHintStore::NoteStart(now, key);
+    Check(L"star hint: a new user isn't asked at once", !StarHintStore::IsDue(now, key));
+    // The same start again, as after every update and sign-in.
+    noteInstall(now);
+    StarHintStore::NoteStart(now + 6 * day, key);
+    Check(L"star hint: an update doesn't start the week again", StarHintStore::IsDue(now + 7 * day, key));
+    StarHintStore::SetAnswered(key);
+    StarHintStore::NoteStart(now + 8 * day, key);
+    Check(L"star hint: an answer stays", !StarHintStore::IsDue(now + 400 * day, key));
+    clean();
+    noteInstall(now - 3 * day);
+    StarHintStore::NoteStart(now, key);
+    Check(L"star hint: installed three days ago, four to go",
+        !StarHintStore::IsDue(now + 4 * day - 1, key) && StarHintStore::IsDue(now + 4 * day, key));
+    clean();
+    noteInstall(0);
+    StarHintStore::NoteStart(now, key);
+    Check(L"star hint: a user from long ago has had the week", StarHintStore::IsDue(now, key));
+    clean();
 }
 
 static void TestUpdateManifest()
@@ -613,6 +654,7 @@ void RunWindowsChecks()
     TestHighlightColors();
     TestUpdateManifest();
     TestLastCheck();
+    TestStarHint();
     TestEntryWatch();
     TestInstallerFile();
     TestProcessSecurity();

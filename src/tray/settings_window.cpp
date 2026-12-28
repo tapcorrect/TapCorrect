@@ -79,6 +79,9 @@ namespace
         kIdShortcutRestore,
         kIdWordsSearch,
         kIdShortcutSearch,
+        kIdStar,
+        kIdNoStar,
+        kIdStarLink,
         kIdSwatchBase = 200,
         kIdKeyFieldBase = 300,
         kIdWrittenBase = 400,
@@ -179,6 +182,12 @@ namespace
         return CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE, a.c_str(), static_cast<int>(a.size()),
             b.c_str(), static_cast<int>(b.size()), nullptr, nullptr, 0) == CSTR_LESS_THAN;
     }
+    // The card about a star on GitHub, on the General page while it's due,
+    // and the quiet line at the bottom of the Updates page, always there.
+    HWND g_starTitle, g_starText, g_star, g_noStar, g_starLink;
+    bool g_starCard = false;
+    constexpr RECT kStarCard{ kContentLeft, 368, kContentLeft + kContentWidth, 488 };
+    constexpr int kStarLineTop = kClientHeight - 44;
     HWND g_checkUpdates, g_updateNow, g_updateStatus, g_version, g_lastCheck;
     HWND g_diagnostics, g_diagnosticsOpen, g_diagnosticsFolder, g_diagnosticsClear;
     // Each row's title and subtitle, for the layout: {title, subtitle, control}.
@@ -458,6 +467,12 @@ namespace
                 L"Die drei W\x00F6rter \x00FC" L"ber dem Cursor. Ohne Leiste korrigiert die Leertaste trotzdem."));
         g_guide = Button(kGeneral, kIdGuide, Pick(L"Open the quick guide", L"Kurzanleitung \x00F6" L"ffnen"));
 
+        g_starTitle = Label(kGeneral, Pick(L"Do you like TapCorrect?", L"Gef\x00E4llt dir TapCorrect?"));
+        g_starText = Label(kGeneral, Pick(L"A star on GitHub helps others find it.",
+            L"Ein Stern auf GitHub hilft anderen, es zu finden."), true);
+        g_noStar = Button(kGeneral, kIdNoStar, Pick(L"No thanks", L"Nein danke"));
+        g_star = Add(kGeneral, L"BUTTON", Pick(L"Give a star", L"Stern geben"), BS_OWNERDRAW | WS_TABSTOP, kIdStar);
+
         // Language: the languages written, then detection and the one to start with.
         g_writtenLabel = Label(kLanguage, Pick(L"I write in", L"Ich schreibe auf"));
         g_writtenOrder = TrayLanguages::InOrder();
@@ -570,6 +585,9 @@ namespace
         g_updateStatus = Label(kUpdates, L"", true);
         g_version = Label(kUpdates, L"", true);
         g_lastCheck = Label(kUpdates, L"", true);
+        g_starLink = Add(kUpdates, WC_LINK, Pick(L"Free and open source. <a>Give a star on GitHub</a>",
+            L"Kostenlos und quelloffen. <a>Stern auf GitHub geben</a>"), WS_TABSTOP, kIdStarLink);
+        g_secondary.push_back(g_starLink);
 
         // Diagnostics (its own build only)
         g_rowDiagnostics = MakeRow(kDiagnostics, kIdDiagnostics,
@@ -632,6 +650,13 @@ namespace
         PlaceRow(g_rowAutoStart, top + kRowHeight);
         PlaceRow(g_rowShowPopup, top + 2 * kRowHeight);
         Place(g_guide, kContentLeft, top + 3 * kRowHeight + 20, 200, 32);
+
+        const int cardLeft = kStarCard.left + 16;
+        const int cardWidth = kStarCard.right - kStarCard.left - 32;
+        Place(g_starTitle, cardLeft + 26, kStarCard.top + 14, cardWidth - 26, 20);
+        Place(g_starText, cardLeft, kStarCard.top + 40, cardWidth, 20);
+        Place(g_noStar, cardLeft + cardWidth - 268, kStarCard.bottom - 14 - 32, 130, 32);
+        Place(g_star, cardLeft + cardWidth - 130, kStarCard.bottom - 14 - 32, 130, 32);
 
         Place(g_writtenLabel, kContentLeft, top + 8, kContentWidth, 20);
         for (int i = 0; i < LanguageState::kLanguageCount; ++i)
@@ -713,6 +738,7 @@ namespace
         Place(g_updateStatus, kContentLeft + 202, top + kRowHeight + 22, kContentWidth - 202, 20);
         Place(g_version, kContentLeft, top + kRowHeight + 64, kContentWidth, 20);
         Place(g_lastCheck, kContentLeft, top + kRowHeight + 86, kContentWidth, 20);
+        Place(g_starLink, kContentLeft + 22, kStarLineTop, kContentWidth - 22, 20);
 
         PlaceRow(g_rowDiagnostics, top);
         Place(g_diagnosticsOpen, kContentLeft, top + kRowHeight + 16, 150, 32);
@@ -997,8 +1023,11 @@ namespace
         FillShortcuts();
     }
 
+    void UpdateStarCard();
+
     void UpdateStates()
     {
+        UpdateStarCard();
         SetWindowTextW(g_rowEnabled.sub, (std::wstring(Pick(L"Corrects as you type in every app. Shortcut: ",
             L"Korrigiert beim Tippen in jeder App. Umschalten: ")) + ShortcutNote(Shortcuts::Action::ToggleEnabled)).c_str());
         SetWindowTextW(g_languageNote, (std::wstring(Pick(L"Switch at any time: ", L"Umschalten jederzeit: ")) +
@@ -1093,6 +1122,24 @@ namespace
         }
     }
 
+    // The card's controls, shown and hidden together (the card itself is
+    // drawn with the background).
+    void UpdateStarCard()
+    {
+        bool due = g_page == kGeneral && g_hooks.starHintDue != nullptr && g_hooks.starHintDue();
+        // A button that goes takes the focus along: back to the pages.
+        HWND focus = GetFocus();
+        if (!due && (focus == g_star || focus == g_noStar))
+            SetFocus(g_nav);
+        for (HWND control : { g_starTitle, g_starText, g_star, g_noStar })
+            ShowWindow(control, due ? SW_SHOW : SW_HIDE);
+        if (due != g_starCard)
+        {
+            g_starCard = due;
+            InvalidateRect(g_window, nullptr, TRUE);
+        }
+    }
+
     void ShowPage(int page)
     {
         g_page = page;
@@ -1152,6 +1199,62 @@ namespace
     Gdiplus::Color Argb(COLORREF color, BYTE alpha = 255)
     {
         return Gdiplus::Color(alpha, GetRValue(color), GetGValue(color), GetBValue(color));
+    }
+
+    // The card's border and star, and the star of the quiet line, behind
+    // the controls.
+    void DrawStars(HDC dc)
+    {
+        Gdiplus::Graphics graphics(dc);
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        auto star = [&](int x, int y, COLORREF color)
+        {
+            RECT area{ Scale(x), Scale(y), Scale(x + 18), Scale(y + 20) };
+            HGDIOBJ old = SelectObject(dc, g_iconFont);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, color);
+            DrawTextW(dc, L"\xE735", 1, &area, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            SelectObject(dc, old);
+        };
+        if (g_starCard)
+        {
+            Gdiplus::Pen border(Gdiplus::Color(255, 205, 205, 210), static_cast<float>((std::max)(1, Scale(1))));
+            FillRoundRect(graphics, nullptr, &border,
+                Gdiplus::RectF(static_cast<float>(Scale(kStarCard.left)), static_cast<float>(Scale(kStarCard.top)),
+                    static_cast<float>(Scale(kStarCard.right - kStarCard.left) - 1),
+                    static_cast<float>(Scale(kStarCard.bottom - kStarCard.top) - 1)),
+                static_cast<float>(Scale(8)));
+            graphics.Flush(Gdiplus::FlushIntentionSync);
+            star(kStarCard.left + 16, kStarCard.top + 14, RGB(240, 173, 0));
+        }
+        if (g_page == kUpdates)
+            star(kContentLeft, kStarLineTop - 2, kSecondaryText);
+    }
+
+    // The card's main button, in the window's blue.
+    void DrawStarButton(const DRAWITEMSTRUCT *item)
+    {
+        RECT r = item->rcItem;
+        FillRect(item->hDC, &r, g_whiteBrush);
+        Gdiplus::Graphics graphics(item->hDC);
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        Gdiplus::SolidBrush fill(Argb((item->itemState & ODS_SELECTED) ? RGB(0, 84, 158) : kAccent));
+        FillRoundRect(graphics, &fill, nullptr, Gdiplus::RectF(0, 0, static_cast<float>(r.right - r.left - 1),
+            static_cast<float>(r.bottom - r.top - 1)), static_cast<float>(Scale(4)));
+        graphics.Flush(Gdiplus::FlushIntentionSync);
+        wchar_t text[64] = {};
+        GetWindowTextW(item->hwndItem, text, ARRAYSIZE(text));
+        SetBkMode(item->hDC, TRANSPARENT);
+        SetTextColor(item->hDC, RGB(255, 255, 255));
+        HGDIOBJ old = SelectObject(item->hDC, g_font);
+        DrawTextW(item->hDC, text, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(item->hDC, old);
+        if (item->itemState & ODS_FOCUS)
+        {
+            RECT focus = r;
+            InflateRect(&focus, -Scale(3), -Scale(3));
+            DrawFocusRect(item->hDC, &focus);
+        }
     }
 
     void DrawToggle(const DRAWITEMSTRUCT *item)
@@ -1496,6 +1599,8 @@ namespace
             }
             break;
         case kIdEnabled: Send(kMenuIdEnabled); break;
+        case kIdStar: Send(kMenuIdStar); break;
+        case kIdNoStar: Send(kMenuIdNoStar); break;
         case kIdAutoStart: Send(kMenuIdAutoStart); break;
         case kIdShowPopup: Send(kMenuIdShowPopup); break;
         case kIdGuide: Send(kMenuIdGuide); break;
@@ -1661,6 +1766,8 @@ namespace
                 if (index >= 0 && !(hit.flags & LVHT_ONITEMSTATEICON))
                     ListView_SetCheckState(g_shortcutList, index, !ListView_GetCheckState(g_shortcutList, index));
             }
+            if (header->idFrom == kIdStarLink && (header->code == NM_CLICK || header->code == NM_RETURN))
+                Send(kMenuIdStar);
             // A click on the word itself checks it too, not only on the box.
             if (header->hwndFrom == g_words && header->code == NM_CLICK)
             {
@@ -1681,6 +1788,8 @@ namespace
                 DrawNavItem(item);
             else if (item->CtlID >= kIdSwatchBase && item->CtlID < kIdSwatchBase + HighlightColors::kCount)
                 DrawSwatch(item, static_cast<int>(item->CtlID - kIdSwatchBase));
+            else if (item->CtlID == kIdStar)
+                DrawStarButton(item);
             else
                 DrawToggle(item);
             return TRUE;
@@ -1716,6 +1825,7 @@ namespace
             RECT content = client;
             content.left = nav.right;
             FillRect(dc, &content, g_whiteBrush);
+            DrawStars(dc);
             return 1;
         }
 
@@ -1744,6 +1854,7 @@ namespace
             g_listedApps.clear();
             g_listedWords.clear();
             g_checkedWords.clear();
+            g_starCard = false;
             return 0;
         }
         return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -1766,7 +1877,7 @@ namespace SettingsWindow
         static bool registered = false;
         if (!registered)
         {
-            INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES };
+            INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES | ICC_LINK_CLASS };
             InitCommonControlsEx(&controls);
             WNDCLASSEXW windowClass{};
             windowClass.cbSize = sizeof(windowClass);
@@ -1903,6 +2014,15 @@ namespace SettingsWindow
                     ListView_SetCheckState(g_words, i, TRUE);
             }
             save(kFiles[page]);
+            // The page with the card about the star, whether it's due or not.
+            if (page == kGeneral)
+            {
+                auto due = g_hooks.starHintDue;
+                g_hooks.starHintDue = [] { return true; };
+                ShowPage(page);
+                save(L"general-star");
+                g_hooks.starHintDue = due;
+            }
             // And searching: umlauts found without typing them, the checked
             // words still counted on the button while they're hidden.
             if (page == kWords)

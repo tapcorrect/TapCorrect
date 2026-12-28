@@ -814,21 +814,24 @@ try {
             $title = [PiE2E]::WindowTitle([PiE2E]::Target)
             if ($title -match '(?s)\|[^|]*\|([^|]*)$') { $matches[1] } else { '' }
         }
+        # Says when a key would reach the field: the test waits for it.
+        $ready = "<script>(function ready(){var t=document.querySelector('textarea');if(document.readyState==='complete'&&document.hasFocus()&&document.activeElement===t)" +
+            "requestAnimationFrame(function(){if(!t.value)document.title='$marker||';});else setTimeout(ready,50);})();</script>"
         if ($Field -eq "textarea" -and $App -eq "firefox") {
             # Firefox: the text is mirrored into the window title, between
             # bars (its UI Automation tree isn't reliable for a textarea),
             # and the field takes the focus again whenever the window gets
             # it, so the text service sees a focus change in the page.
-            Set-Content -Path $page -Encoding ASCII -Value ("<!doctype html><title>$marker||</title><textarea id=t autofocus style='width:600px;height:200px'></textarea>" +
+            Set-Content -Path $page -Encoding ASCII -Value ("<!doctype html><title>$marker</title><textarea id=t autofocus style='width:600px;height:200px'></textarea>" +
                 "<script>var t=document.getElementById('t');t.addEventListener('input',function(){document.title='$marker|'+t.value.split(String.fromCharCode(10)).join(String.fromCharCode(8629))+'|';});" +
-                "window.addEventListener('focus',function(){t.blur();t.focus();});</script>$autocomplete$navigation")
+                "window.addEventListener('focus',function(){t.blur();t.focus();});</script>$ready$autocomplete$navigation")
             # A title holds no line break: the page writes it as U+21B5.
             $script:ReadText = {
                 $title = [PiE2E]::WindowTitle([PiE2E]::Target)
                 if ($title -match '(?s)\|(.*)\|') { $matches[1].Replace([char]0x00A0, ' ').Replace([string][char]0x21B5, "`n") } else { $null }
             }
         } elseif ($Field -eq "textarea" -or $Field -eq "brake") {
-            Set-Content -Path $page -Encoding ASCII -Value "<!doctype html><title>$marker</title><textarea autofocus style='width:600px;height:200px'></textarea>$autocomplete$navigation"
+            Set-Content -Path $page -Encoding ASCII -Value "<!doctype html><title>$marker</title><textarea autofocus style='width:600px;height:200px'></textarea>$ready$autocomplete$navigation"
         } elseif ($Field -eq "rich") {
             # Paragraph markup like a rich-text editor's; its text is
             # mirrored into the window title, between bars.
@@ -1062,6 +1065,13 @@ try {
     # Page load + autofocus: where the window was slow to come, so is its
     # page, and a key typed before that is lost.
     Start-Sleep -Milliseconds $(if ($App -eq "marktext") { 4000 } else { [int][Math]::Max(1500, [Math]::Min(8000, $windowMs / 2)) })
+    # A fixed time is not enough on a busy PC: the plain text area says when
+    # it has the focus.
+    if ($Field -in @("textarea", "brake") -and $App -in @("edge", "chrome", "firefox")) {
+        for ($i = 0; $i -lt 300 -and [PiE2E]::WindowTitle($hwnd) -notmatch '\|'; $i++) { Start-Sleep -Milliseconds 100 }
+        Write-Host "The field was ready $($sinceStart.ElapsedMilliseconds - $windowMs) ms after the window came ($i waits)."
+        if ([PiE2E]::WindowTitle($hwnd) -notmatch '\|') { throw "The page's field never got the focus - nothing was typed." }
+    }
     # This editor comes over the network, and keys before it's there are lost.
     if ($Field -eq "prosemirror" -or $Field -eq "atlaskit" -or $Field -eq "slate" -or $Field -eq "lexical" -or $Field -eq "quill" -or $Field -eq "react" -or $App -eq "firefox") {
         for ($i = 0; $i -lt 150 -and [PiE2E]::WindowTitle($hwnd) -notmatch '\|'; $i++) { Start-Sleep -Milliseconds 200 }

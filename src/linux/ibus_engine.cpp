@@ -33,6 +33,8 @@
 #include "key_handler.h"
 #include "keyboard_rows.h"
 #include "linux_settings.h"
+#include "../common/star_hint.h"
+#include "star_hint_file.h"
 #include "system_accent.h"
 #include "pending_text.h"
 #include "typed_keys.h"
@@ -709,8 +711,12 @@ public:
         TheShared().focused = this;
         TheShared().app.FieldFocused();
         _keys.OnFocusChanged();
-        if (_properties == nullptr)
+        // The line about the star comes after a week and goes once answered.
+        if (bool star = StarHintFile::IsDue(StarHintFile::Now()); _properties == nullptr || star != _starInMenu)
+        {
+            _starInMenu = star;
             BuildProperties();
+        }
         ibus_engine_register_properties(_ibus, _properties);
         // Ask the app for the text around the caret from now on.
         ibus_engine_get_surrounding_text(_ibus, nullptr, nullptr, nullptr);
@@ -770,6 +776,12 @@ public:
         else if (prop == "settings")
         {
             OpenSettingsWindow();
+            return;
+        }
+        else if (prop == "star")
+        {
+            StarHintFile::SetAnswered();
+            g_app_info_launch_default_for_uri_async(StarHint::kUrl, nullptr, nullptr, nullptr, nullptr);
             return;
         }
         else if (prop.rfind("language.", 0) == 0 && on)
@@ -931,6 +943,8 @@ private:
     {
         bool german = GermanTexts();
         const LinuxSettings &settings = TheShared().host.Settings();
+        if (_properties != nullptr)
+            g_object_unref(_properties);
         _properties = ibus_prop_list_new();
         g_object_ref_sink(_properties);
         ibus_prop_list_append(_properties, ibus_property_new("enabled", PROP_TYPE_TOGGLE,
@@ -955,6 +969,11 @@ private:
             ibus_prop_list_append(_properties, ibus_property_new("settings", PROP_TYPE_NORMAL,
                 ibus_text_new_from_static_string(german ? "Einstellungen..." : "Settings..."), nullptr, nullptr, TRUE, TRUE,
                 PROP_STATE_UNCHECKED, nullptr));
+        // The menu shows only text: the yellow dot is a character (U+1F7E1).
+        if (_starInMenu)
+            ibus_prop_list_append(_properties, ibus_property_new("star", PROP_TYPE_NORMAL,
+                ibus_text_new_from_static_string(german ? "\xF0\x9F\x9F\xA1 Stern auf GitHub geben" : "\xF0\x9F\x9F\xA1 Give a star on GitHub"),
+                nullptr, nullptr, TRUE, TRUE, PROP_STATE_UNCHECKED, nullptr));
     }
 
     struct Tap
@@ -974,6 +993,7 @@ private:
     KeyHandler _keys;
     IBusLookupTable *_table = nullptr;
     IBusPropList *_properties = nullptr;
+    bool _starInMenu = false;
     std::wstring _lastBefore;
     // Nothing reported after the caret at the last read.
     bool _nothingAfter = true;
@@ -1139,6 +1159,7 @@ int main(int argc, char **argv)
     // The word lists before the first key: loading them takes longer than a
     // key waits for the app, and the first word would stay as typed.
     TheShared().session.EnsureDictionariesLoaded();
+    StarHintFile::NoteStart(StarHintFile::Now());
     TheShared().session.Read({}, true);
     IBusFactory *factory = ibus_factory_new(ibus_bus_get_connection(bus));
     ibus_factory_add_engine(factory, kEngineName, tapcorrect_engine_get_type());

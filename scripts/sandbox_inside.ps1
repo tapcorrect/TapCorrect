@@ -318,6 +318,13 @@ try {
                 $installedAt = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).InstalledAt
             }
             Report "install: the install time is noted" ([int64]$installedAt -gt 0) "$installedAt"
+            # The hint about a star on GitHub waits a week from here. (The
+            # installer tested with -UpdateFiles is the older one.)
+            if (-not $UpdateFiles) {
+                $starSince = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).StarHintSince
+                $age = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [int64]$starSince
+                Report "star hint: the week starts with the install" ($age -ge 0 -and $age -lt 3600) "$age s ago"
+            }
             # Windows loads a newly installed text service into an app that
             # is already open once it has the focus again (Edge here): then
             # it's current and needs no restart. Only an app that really runs
@@ -523,6 +530,16 @@ try {
         $changed = & $asUser '/change /tn "TapCorrect Update" /disable'
         $task = Get-ScheduledTask -TaskName "TapCorrect Update" -ErrorAction SilentlyContinue
         Report "update task: a standard user can't change it" ($changed -notlike "0 *" -and $task.State -ne "Disabled") "$changed; $($task.State)"
+        # The week before the hint about a star counts from the install, not
+        # from the update.
+        for ($i = 0; $i -lt 40; $i++) {
+            $values = Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue
+            if ($values.StarHintSince) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        $off = [int64]$values.StarHintSince - [Math]::Floor([decimal][int64]$values.InstalledAt / 10000000 - 11644473600)
+        $ago = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [int64]$values.StarHintSince
+        Report "star hint: an update doesn't start the week again" ([int64]$values.InstalledAt -gt 0 -and $off -eq 0) "off by $off s, started $ago s ago"
         Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 2
     }
@@ -630,6 +647,12 @@ try {
     if (Test-Path $diagnosticsFile) { Copy-Item $diagnosticsFile (Join-Path $results "diagnostics.log") -Force }
 
     if ($Setup) {
+        # The first week is over: the menu and the settings show the hint
+        # about a star on GitHub.
+        if (-not $UpdateFiles) {
+            Set-ItemProperty "HKCU:\Software\PredictiveInput" -Name StarHintSince -Type QWord `
+                -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 8 * 86400)
+        }
         # A fresh tray for the menu picture below.
         $tray = Join-Path $install "PredictiveInputTray.exe"
         Get-Process PredictiveInputTray -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -652,7 +675,13 @@ public static class TrayMenuShot {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr menu, uint id, uint flags);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    // Whether the open menu (its window) has the command (MN_GETHMENU).
+    public static bool HasItem(IntPtr menuWindow, uint id) {
+        return GetMenuState(SendMessageW(menuWindow, 0x01E1, IntPtr.Zero, IntPtr.Zero), id, 0) != 0xFFFFFFFF;
+    }
 }
 "@
         $trayWindow = [TrayMenuShot]::FindWindowW("PredictiveInputTrayWindow", $null)
@@ -676,6 +705,10 @@ public static class TrayMenuShot {
                 $shot.Save((Join-Path $results "tray-menu.png"))
             } catch { Write-Host "tray menu picture: $_" }
             $g.Dispose(); $shot.Dispose()
+            # kMenuIdStar and, to know the question works, kMenuIdSettings.
+            if (-not $UpdateFiles) {
+                Report "star hint: in the menu after a week" ([TrayMenuShot]::HasItem($menuWindow, 1017) -and [TrayMenuShot]::HasItem($menuWindow, 1019))
+            }
             Add-Type -AssemblyName System.Windows.Forms
             [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
         }
@@ -751,6 +784,31 @@ public static class SettingsUi {
         for ($i = 0; $i -lt 40 -and [SettingsUi]::Window() -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
         Report "settings: a second start opens the window" ([SettingsUi]::Window() -ne [IntPtr]::Zero)
         if ([SettingsUi]::Window() -ne [IntPtr]::Zero) {
+            if (-not $UpdateFiles) {
+                # The card on the General page: "No thanks", and it is gone,
+                # from the menu too. kIdStar 130, kIdNoStar 131, kIdStarLink 132.
+                $card = "(Gef.llt dir TapCorrect|Do you like TapCorrect)"
+                $before = [SettingsUi]::Texts()
+                [SettingsUi]::Click(131)
+                Start-Sleep -Milliseconds 700
+                $after = [SettingsUi]::Texts()
+                $answered = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).StarHintAnswered
+                Report "star hint: the card goes with an answer" ($before -match $card -and $after -notmatch $card -and $answered -eq 1) "answered: $answered"
+                Report "star hint: the quiet line stays" ([SettingsUi]::ShowPageWith(132) -and [SettingsUi]::Texts() -match "GitHub")
+                [TrayMenuShot]::PostMessageW($trayWindow, 0x8001, [IntPtr]::Zero, [IntPtr]0x0205) | Out-Null
+                $menuWindow = [IntPtr]::Zero
+                for ($i = 0; $i -lt 20 -and $menuWindow -eq [IntPtr]::Zero; $i++) {
+                    Start-Sleep -Milliseconds 250
+                    $menuWindow = [TrayMenuShot]::FindWindowW("#32768", $null)
+                }
+                Report "star hint: not in the menu any more" ($menuWindow -ne [IntPtr]::Zero -and
+                    [TrayMenuShot]::HasItem($menuWindow, 1017) -and -not [TrayMenuShot]::HasItem($menuWindow, 1019))
+                [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
+                Start-Sleep -Milliseconds 300
+                # The menu took the focus: a second start brings the window back.
+                Start-Process -FilePath $tray
+                Start-Sleep -Seconds 1
+            }
             $found = [SettingsUi]::ShowPageWith($idWordsSearch)
             Start-Sleep -Milliseconds 500
             $rows = [SettingsUi]::Rows($idWords)

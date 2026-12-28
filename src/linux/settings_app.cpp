@@ -15,6 +15,7 @@
 #include <gio/gdesktopappinfo.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -27,6 +28,8 @@
 #include "learned_words.h"
 #include "list_search.h"
 #include "linux_settings.h"
+#include "../common/star_hint.h"
+#include "star_hint_file.h"
 #include "system_accent.h"
 #include "text_shortcuts.h"
 #include "utf8.h"
@@ -280,12 +283,19 @@ public:
         gtk_toggle_button_set_active(_swatches[_settings.color], TRUE);
         ShowColor();
         _filling = false;
+        ShowStarCard();
         FillApps();
         FillShortcuts();
         FillWords();
     }
 
     // For the self-test: the controls a person would use.
+    bool StarCardShown() const { return gtk_widget_get_visible(_starCard); }
+    void ClickStar(bool yes) { g_signal_emit_by_name(yes ? _star : _noStar, "clicked"); }
+    void ClickStarLine() { g_signal_emit_by_name(_starLine, "activate-link", StarHint::kUrl, nullptr); }
+    // The self-test opens no browser: the addresses that would open.
+    bool opensPages = true;
+    std::vector<std::string> opened;
     AdwSwitchRow *EnabledRow() const { return _enabled; }
     GtkCheckButton *WrittenCheck(Languages::Language language) const
     {
@@ -403,6 +413,92 @@ private:
         rows.push_back(row);
     }
 
+    void OpenPage(const char *address)
+    {
+        opened.push_back(address);
+        if (!opensPages)
+            return;
+        GtkUriLauncher *launcher = gtk_uri_launcher_new(address);
+        gtk_uri_launcher_launch(launcher, _window, nullptr, nullptr, nullptr);
+        g_object_unref(launcher);
+    }
+
+    void ShowStarCard() { gtk_widget_set_visible(_starCard, StarHintFile::IsDue(StarHintFile::Now())); }
+
+    // Either answer: the card and the menu's line don't come again.
+    void AnswerStar(bool yes)
+    {
+        StarHintFile::SetAnswered();
+        ShowStarCard();
+        if (yes)
+            OpenPage(StarHint::kUrl);
+    }
+
+    // The card about a star on GitHub (common/star_hint.h), shown after a
+    // week of use until it's answered.
+    void BuildStarCard()
+    {
+        AdwPreferencesGroup *group = Group(kGeneral, nullptr, nullptr);
+        _starCard = GTK_WIDGET(group);
+        GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        gtk_widget_add_css_class(card, "card");
+        GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        gtk_widget_set_margin_start(inner, 14);
+        gtk_widget_set_margin_end(inner, 14);
+        gtk_widget_set_margin_top(inner, 12);
+        gtk_widget_set_margin_bottom(inner, 12);
+        gtk_box_append(GTK_BOX(card), inner);
+
+        GtkWidget *title = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        GtkWidget *icon = gtk_image_new_from_icon_name("starred-symbolic");
+        gtk_widget_add_css_class(icon, "warning");
+        gtk_box_append(GTK_BOX(title), icon);
+        GtkWidget *question = gtk_label_new(T("Do you like TapCorrect?", "Gef\xC3\xA4llt dir TapCorrect?"));
+        gtk_widget_add_css_class(question, "heading");
+        gtk_box_append(GTK_BOX(title), question);
+        gtk_box_append(GTK_BOX(inner), title);
+        GtkWidget *text = gtk_label_new(T("A star on GitHub helps others find it.",
+            "Ein Stern auf GitHub hilft anderen, es zu finden."));
+        gtk_label_set_xalign(GTK_LABEL(text), 0);
+        gtk_label_set_wrap(GTK_LABEL(text), TRUE);
+        gtk_widget_add_css_class(text, "dim-label");
+        gtk_box_append(GTK_BOX(inner), text);
+
+        GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_widget_set_halign(buttons, GTK_ALIGN_END);
+        _noStar = gtk_button_new_with_label(T("No thanks", "Nein danke"));
+        _star = gtk_button_new_with_label(T("Give a star", "Stern geben"));
+        gtk_widget_add_css_class(_star, "suggested-action");
+        g_signal_connect(_noStar, "clicked", G_CALLBACK(+[](GtkButton *, gpointer self) {
+            static_cast<SettingsWindow *>(self)->AnswerStar(false);
+        }), this);
+        g_signal_connect(_star, "clicked", G_CALLBACK(+[](GtkButton *, gpointer self) {
+            static_cast<SettingsWindow *>(self)->AnswerStar(true);
+        }), this);
+        gtk_box_append(GTK_BOX(buttons), _noStar);
+        gtk_box_append(GTK_BOX(buttons), _star);
+        gtk_box_append(GTK_BOX(inner), buttons);
+        adw_preferences_group_add(group, card);
+    }
+
+    // The quiet line at the end of the General page, always there (Linux
+    // has no Updates page: apt updates).
+    void BuildStarLine()
+    {
+        std::string text = T("Free and open source.", "Kostenlos und quelloffen.");
+        text += " <a href=\"" + std::string(StarHint::kUrl) + "\">" + T("Give a star on GitHub", "Stern auf GitHub geben") + "</a>";
+        _starLine = gtk_label_new(nullptr);
+        gtk_label_set_markup(GTK_LABEL(_starLine), text.c_str());
+        gtk_label_set_xalign(GTK_LABEL(_starLine), 0);
+        gtk_widget_add_css_class(_starLine, "dim-label");
+        gtk_widget_add_css_class(_starLine, "caption");
+        g_signal_connect(_starLine, "activate-link", G_CALLBACK(+[](GtkLabel *, const char *, gpointer self) -> gboolean {
+            static_cast<SettingsWindow *>(self)->AnswerStar(true);
+            return TRUE;
+        }), this);
+        adw_preferences_group_add(Group(kGeneral, nullptr, nullptr), _starLine);
+    }
+
     void BuildGeneral()
     {
         AdwPreferencesGroup *group = Group(kGeneral, nullptr, nullptr);
@@ -421,6 +517,8 @@ private:
             g_object_unref(launcher);
         }), nullptr);
         adw_preferences_group_add(guideGroup, guide);
+        BuildStarCard();
+        BuildStarLine();
     }
 
     void BuildLanguage()
@@ -1046,6 +1144,10 @@ private:
 
     AdwSwitchRow *_enabled = nullptr;
     AdwSwitchRow *_bar = nullptr;
+    GtkWidget *_starCard = nullptr;
+    GtkWidget *_star = nullptr;
+    GtkWidget *_noStar = nullptr;
+    GtkWidget *_starLine = nullptr;
     std::vector<std::pair<Languages::Language, GtkCheckButton *>> _written;
     AdwSwitchRow *_autoDetect = nullptr;
     AdwComboRow *_language = nullptr;
@@ -1223,6 +1325,45 @@ namespace
         window.SearchApps("");
         window.ShowPage(kGeneral);
 
+        // The star: a week after the start, until either answer.
+        window.opensPages = false;
+        std::filesystem::path starFile = LinuxPaths::DataFolder() / "star_hint.txt";
+        long long now = StarHintFile::Now();
+        constexpr long long day = 24 * 60 * 60;
+        auto startedAgo = [&](long long seconds) {
+            WriteWholeFile(starFile, "since=" + std::to_string(now - seconds) + "\n");
+            StarHintFile::NoteStart(now); // as at every start: changes nothing
+            window.Reload();
+        };
+        Check("no star card for a new user", !window.StarCardShown(), ReadWholeFile(starFile));
+        startedAgo(6 * day);
+        Check("no star card after six days", !window.StarCardShown());
+        startedAgo(8 * day);
+        Check("the star card after a week", window.StarCardShown(), ReadWholeFile(starFile));
+        window.ClickStar(false);
+        window.Reload();
+        Check("no thanks: gone for good, nothing opened", !window.StarCardShown() && window.opened.empty()
+            && !StarHintFile::IsDue(now + 1000 * day), ReadWholeFile(starFile));
+        startedAgo(8 * day);
+        window.ClickStar(true);
+        Check("a star: the project's page opens, the card goes", !window.StarCardShown() && window.opened.size() == 1
+            && window.opened[0] == StarHint::kUrl);
+        startedAgo(8 * day);
+        window.ClickStarLine();
+        Check("the quiet line does the same", !window.StarCardShown() && window.opened.size() == 2);
+        std::filesystem::path marker = LinuxPaths::ConfigFolder() / "setup-done";
+        std::error_code error;
+        bool hadMarker = std::filesystem::exists(marker, error);
+        std::filesystem::remove(starFile, error);
+        AppendToFile(marker, "1\n");
+        std::filesystem::last_write_time(marker, std::filesystem::file_time_type::clock::now() - std::chrono::hours(24 * 9), error);
+        StarHintFile::NoteStart(now);
+        Check("a user from before counts from the setup", StarHintFile::IsDue(now), ReadWholeFile(starFile));
+        if (!hadMarker)
+            std::filesystem::remove(marker, error);
+        std::filesystem::remove(starFile, error);
+        window.Reload();
+
         window.TypeShortcut("x1", "nope");
         Check("a shortcut with a digit is refused", !window.ShortcutMessage().empty(), window.ShortcutMessage());
         window.TypeShortcut("Hlw", "Hallo Welt");
@@ -1291,6 +1432,7 @@ namespace
             gtk_window_present(g_window->Window());
             return;
         }
+        StarHintFile::NoteStart(StarHintFile::Now());
         g_window = new SettingsWindow(app);
         gtk_window_present(g_window->Window());
         if (g_shots.empty() && !g_selfTest)

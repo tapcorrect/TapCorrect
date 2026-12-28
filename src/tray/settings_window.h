@@ -22,6 +22,8 @@ namespace SettingsWindow
         // The learned words, newest first, and forgetting some of them.
         std::vector<std::wstring> (*learnedWords)() = nullptr;
         void (*forgetWords)(const std::vector<std::wstring> &words) = nullptr;
+        // Whether the card about a star on GitHub shows (common/star_hint.h).
+        bool (*starHintDue)() = nullptr;
         // Excluding an app, or including it again.
         void (*setExcluded)(const AppExclusions::App &app, bool excluded) = nullptr;
         // Whether a global shortcut could be registered (another app may own
