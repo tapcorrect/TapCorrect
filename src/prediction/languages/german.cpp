@@ -74,6 +74,7 @@ namespace
         }
         float BorrowedStemCount(const std::wstring &lowerWord, const Dictionary &other, const WordCounts &otherCounts) const override;
         std::wstring StandardSpellingOf(const std::wstring &lowerWord, bool capitalized) const override;
+        std::wstring WrittenFormOf(const std::wstring &lowerWord) const override;
 
     private:
         // How much more common the spelling with the sharp s has to be. The
@@ -83,6 +84,11 @@ namespace
         // A capital the list doesn't have with ss may be a name or a town
         // ("Strauss", "Assen"): the counts have to prefer the sharp s.
         static constexpr float kSharpSNameRatio = 2.0f;
+        // How much more common the form with the e has to be: the spoken
+        // ones are 25 to 700 times rarer, real words ("neun" and "neuen",
+        // "zehn" and "Zehen") at most three times.
+        static constexpr int kWrittenFormRatio = 20;
+        static constexpr size_t kWrittenFormMinLength = 4;
         // A word only the counts know.
         static constexpr float kSharpSMinCount = 50.0f;
         bool IsKnownSmall(const std::wstring &lowerWord) const;
@@ -594,6 +600,23 @@ namespace
             }
         }
         return best;
+    }
+
+    std::wstring GermanRules::WrittenFormOf(const std::wstring &lowerWord) const
+    {
+        // Spoken German drops the e of -en after an h or a vowel ("gehn",
+        // "gesehn", "schaun", "freun"), and film subtitles write it that way.
+        // Only a word the list has small: "Schrein" is no "schreien".
+        size_t n = lowerWord.size();
+        if (n < kWrittenFormMinLength || lowerWord[n - 1] != L'n')
+            return {};
+        bool dropsE = lowerWord[n - 2] == L'h' ||
+            (lowerWord[n - 2] == L'u' && (lowerWord[n - 3] == L'a' || lowerWord[n - 3] == L'e'));
+        if (!dropsE || !IsKnownSmall(lowerWord))
+            return {};
+        std::wstring written = lowerWord.substr(0, n - 1) + L"en";
+        return IsKnownSmall(written) && _words.FrequencyOf(written) >= _words.FrequencyOf(lowerWord) * kWrittenFormRatio
+            ? written : std::wstring();
     }
 
     float GermanRules::BorrowedStemCount(const std::wstring &lowerWord, const Dictionary &other, const WordCounts &otherCounts) const

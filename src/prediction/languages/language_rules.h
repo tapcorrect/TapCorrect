@@ -147,6 +147,13 @@ public:
         (void)capitalized;
         return {};
     }
+    // The written form of a spoken one the list also has: German "gehn" is
+    // "gehen". Lowercase, empty if there is none.
+    virtual std::wstring WrittenFormOf(const std::wstring &lowerWord) const
+    {
+        (void)lowerWord;
+        return {};
+    }
     // A borrowed word with this language's ending: the best count the
     // borrowed language has for a stem of the word (German "switch-en",
     // "ge-merged"), 0 if the language doesn't put its endings on borrowed

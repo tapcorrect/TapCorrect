@@ -1173,3 +1173,27 @@ en | 1 dior | 1 door
 de | 1 dior | 1 Dior
 de | 1 wiso | 1 wiso
 en/qwertz | 1 ostly | 1 mostly
+
+# Spoken forms without the e of -en, all in the list because film subtitles
+# write them: the written form. Real words of the same shape stay.
+de | 1 gehn | 1 gehen
+de | Gehn | Gehen
+de | 1 GEHN | 1 GEHEN
+de | 1 sehn | 1 sehen
+de | 1 stehn | 1 stehen
+de | 1 ziehn | 1 ziehen
+de | 1 verstehn | 1 verstehen
+de | 1 gesehn | 1 gesehen
+de | 1 geschehn | 1 geschehen
+de | 1 schaun | 1 schauen
+de | 1 freun | 1 freuen
+de | 1 ruhn | 1 ruhen
+de | 1 blühn | 1 blühen
+de | 1 zehn | 1 zehn
+de | 1 neun | 1 neun
+de | 1 braun | 1 braun
+de | 1 kühn | 1 kühn
+de | 1 Schrein | 1 Schrein
+de | 1 Hohn | 1 Hohn
+de | 1 Sehnsucht | 1 Sehnsucht
+de | 1 Bahn | 1 Bahn

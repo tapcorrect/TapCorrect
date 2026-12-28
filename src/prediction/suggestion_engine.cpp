@@ -1157,6 +1157,17 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         }
     }
 
+    // "gehn" is "gehen" (LanguageRules::WrittenFormOf).
+    bool spokenForm = false;
+    if (!contraction && !isLearned && !isExtraAsTyped && !HasInnerCapital(word))
+    {
+        if (std::wstring written = _rules->WrittenFormOf(lowerWord); !written.empty())
+        {
+            contraction = MatchLeadingCase(word, written);
+            spokenForm = true;
+        }
+    }
+
     // "genua" is "genau" with two letters swapped, not the city
     // (SwapOfRareCapitalWord). With a capital too ("Genua" is "Genau"): the
     // slip is far likelier than the rare word, which can still be kept
@@ -1626,7 +1637,7 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     {
         middle = *contraction;
         middleIsActive = true;
-        why = sharpS ? L"sharp s" : swappedLetters ? L"swapped letters" : L"contraction";
+        why = sharpS ? L"sharp s" : spokenForm ? L"spoken form" : swappedLetters ? L"swapped letters" : L"contraction";
         right = otherThan(middle);
     }
     else if (capitalized)
