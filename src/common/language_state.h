@@ -36,6 +36,13 @@ namespace LanguageState
     unsigned LanguagesSetting();
     void WriteLanguages(unsigned languages);
 
+    // Whether words of Hindi in Latin letters are left as typed
+    // (Languages::KeepsHinglishByDefault). Shared memory; off without the
+    // tray or under one built before the field.
+    bool IsHinglishOn();
+    bool IsHinglishSetting();
+    void WriteHinglish(bool on);
+
     // Tray-app-only: persists (registry, for next launch) and publishes
     // (shared memory, for every already-running TIP instance to pick up
     // immediately) a language change. Creates the shared-memory section on

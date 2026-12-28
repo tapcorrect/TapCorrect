@@ -790,6 +790,9 @@ namespace
             case kMenuIdAutoDetect:
                 LanguageState::WriteAutoDetect(!LanguageState::IsAutoDetectSetting());
                 break;
+            case kMenuIdHinglish:
+                LanguageState::WriteHinglish(!LanguageState::IsHinglishSetting());
+                break;
             case kMenuIdSettings:
                 ShowSettings(hwnd);
                 break;

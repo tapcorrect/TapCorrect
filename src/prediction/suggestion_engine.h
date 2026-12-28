@@ -120,6 +120,13 @@ public:
     void SetOtherLanguage(const Dictionary *other, int minFrequency = kOtherLanguageMinFrequency);
     static constexpr int kOtherLanguageMinFrequency = 1000;
 
+    // Words of a language written in between that has no engine of its own
+    // (Hindi in Latin letters, hi_Latn.txt), lowercase: left as typed, whatever they
+    // look like here ("aur" isn't "air"). A shortcut still wins, and a
+    // sentence still starts with a capital. nullptr: none.
+    using KeptWords = std::shared_ptr<const std::unordered_set<std::wstring>>;
+    void SetKeptWords(KeptWords words) { _keptWords = std::move(words); }
+
     // Whether typing this word and leaving it as it is counts toward
     // learning it from use (the text service learns it after
     // kTimesTypedToLearn), and whether a click on it teaches it even with no
@@ -411,6 +418,7 @@ private:
     std::shared_ptr<const WordCounts> _otherCounts;
     const Dictionary *_otherLanguage = nullptr;
     int _otherLanguageMinFrequency = kOtherLanguageMinFrequency;
+    KeptWords _keptWords;
 };
 
 // Where the word right before the end of text starts: letters and digits,

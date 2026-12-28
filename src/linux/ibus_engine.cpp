@@ -88,6 +88,7 @@ namespace
             choice.chosen = settings.language;
             choice.languages = settings.languages;
             choice.autoDetect = settings.autoDetect;
+            choice.hinglish = settings.hinglish;
             return choice;
         }
         long LearnedWordsVersion() override

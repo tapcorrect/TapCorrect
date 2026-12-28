@@ -169,6 +169,12 @@ namespace Languages
         return Language::English;
     }
 
+    // Hindi in Latin letters ("Hinglish") is no language of the table: it has
+    // no fixed spelling to correct to. Its words are left as typed
+    // (hi_Latn.txt, SuggestionEngine::SetKeptWords) where this is ticked, by
+    // default on a system set to India (region: its two-letter code).
+    inline bool KeepsHinglishByDefault(std::wstring_view region) { return region == L"IN"; }
+
     // Menus and lists: the Windows language first, then English, then the
     // rest in table order.
     inline std::array<Language, kCount> InDisplayOrder(unsigned short windowsLanguage)

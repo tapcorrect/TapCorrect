@@ -63,6 +63,15 @@ public domain under The Unlicense (https://unlicense.org; the repository's
 LICENSE file, there since its first commit). `en_US_names.txt` holds the same
 names, lowercased, each with a placeholder count.
 
+## Dakshina: Hindi in Latin letters (`hi_Latn.txt`)
+
+The Hindi part of the Dakshina dataset by Google Research,
+https://github.com/google-research-datasets/dakshina, licensed under
+CC BY-SA 4.0. `hi_Latn.txt` holds spellings from its romanization lexicon and
+its romanized sentences, lowercased, without the words the English list has,
+and the words of `tools/dictionaries/hinglish_extra.txt`, which were compiled
+for this project. No sentences are shipped.
+
 ## Made for this project
 
 `de_DE_names.txt` (German first names), `*_abbreviations.txt`,

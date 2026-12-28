@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "char_classes.h"
+#include "word_set.h"
 
 namespace
 {
@@ -68,6 +69,8 @@ void TypingSession::EnsureLoaded(Language language)
     SuggestionEngine &engine = _engines[static_cast<int>(language)];
     engine.SetLearnedWords(_learnedWords);
     engine.SetShortcuts(_shortcutsOn, _userShortcuts);
+    if (_hinglishOn)
+        engine.SetKeptWords(_hinglishWords);
     if (_haveKeyboardLayout)
         engine.SetKeyboardLayout(_keyboardLayout);
 }
@@ -113,6 +116,23 @@ void TypingSession::ReloadLearnedWordsIfChanged()
         _shortcutsOn = shortcutsOn;
         ForEachEngine([&](SuggestionEngine &engine) { engine.SetShortcuts(_shortcutsOn, _userShortcuts); });
     }
+}
+
+void TypingSession::KeepHinglish(bool on)
+{
+    if (on == _hinglishOn)
+        return;
+    if (on && _hinglishWords == nullptr)
+    {
+        _host.LoadingWordLists();
+        auto words = std::make_shared<std::unordered_set<std::wstring>>();
+        std::wstring file = _host.DictionaryFolder() + L"hi_Latn.txt";
+        if (!LoadWordSet(file, *words))
+            _host.Debug(L"Failed to load " + file);
+        _hinglishWords = std::move(words);
+    }
+    _hinglishOn = on;
+    ForEachEngine([&](SuggestionEngine &engine) { engine.SetKeptWords(on ? _hinglishWords : nullptr); });
 }
 
 void TypingSession::SetKeyboardLayout(const KeyboardLayout &layout)
@@ -176,6 +196,7 @@ TypingSession::WordAtCaret TypingSession::Read(std::wstring before, bool reaches
         if ((languages & Languages::Bit(info.language)) != 0)
             EnsureLoaded(info.language);
     }
+    KeepHinglish(choice.hinglish);
     // Only what was typed counts (_typedWords): right after a paste the
     // pasted text is all there is before the caret, and it would decide
     // the language ("und" became "understand" after pasted English). The

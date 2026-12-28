@@ -24,6 +24,7 @@
 #include "../src/prediction/suggestion_engine.h"
 #include "../src/prediction/utf8.h"
 #include "../src/prediction/word_counts.h"
+#include "../src/prediction/word_set.h"
 #ifdef _WIN32
 #include "windows_checks.h"
 #endif
@@ -1207,6 +1208,16 @@ static int Run(int argc, wchar_t **argv)
         }
         engines[static_cast<int>(info.language)].SetOtherLanguage(
             otherMin > 0 ? &engines[static_cast<int>(*info.borrowsFrom)].GetPredictor().GetDictionary() : nullptr, otherMin);
+    }
+    // PI_HINGLISH: with the words of Hindi in Latin letters left alone
+    // (the setting in the app), for measuring.
+    if (Env(L"PI_HINGLISH"))
+    {
+        auto words = std::make_shared<std::unordered_set<std::wstring>>();
+        if (!LoadWordSet(dictionaryDir + L"hi_Latn.txt", *words))
+            return 1;
+        for (SuggestionEngine &engine : engines)
+            engine.SetKeptWords(words);
     }
     // "de", "de/qwertz", "es": the language of a short code, else English.
     auto languageFor = [](const std::wstring &language)

@@ -332,6 +332,7 @@ struct TextService::Host : TypingHost
         choice.chosen = LanguageState::Read();
         choice.languages = LanguageState::ReadLanguages();
         choice.autoDetect = LanguageState::IsAutoDetectOn();
+        choice.hinglish = LanguageState::IsHinglishOn();
         return choice;
     }
     long LearnedWordsVersion() override { return LanguageState::LearnedWordsVersion(); }

@@ -1143,6 +1143,20 @@ try {
         [PiE2E]::TypeText("1 muchas gracias por tu ayuda tambien"); Settle 500
         [PiE2E]::Tap(0x20); Settle 700
         Check "es: tray on German, Spanish typed -> detected, accent put in" "1 muchas gracias por tu ayuda tambi${e}n "
+        # Hindi in Latin letters (offset 56): its words stay while it's
+        # ticked, in English text too.
+        [void][PiE2E]::SetSharedField(0, 0)
+        $previousHinglish = [PiE2E]::SetSharedField(56, 1)
+        Clear-Field
+        [PiE2E]::TypeText("1 yaar aur"); Settle 500
+        [PiE2E]::Tap(0x20); Settle 700
+        Check "hinglish: yaar aur + Space -> left alone" "1 yaar aur "
+        [void][PiE2E]::SetSharedField(56, 0)
+        Clear-Field
+        [PiE2E]::TypeText("1 aur"); Settle 500
+        [PiE2E]::Tap(0x20); Settle 700
+        Check "hinglish not ticked: aur + Space -> air" "1 air "
+        [void][PiE2E]::SetSharedField(56, $(if ($previousHinglish -eq 1) { 1 } else { 0 }))
         [void][PiE2E]::SetSharedField(0, $languageValue)
         Clear-Field
         Write-Host ""

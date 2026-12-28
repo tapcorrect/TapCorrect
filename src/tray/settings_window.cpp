@@ -55,6 +55,7 @@ namespace
         kIdShowPopup,
         kIdGuide,
         kIdAutoDetect,
+        kIdHinglish,
         kIdLanguage,
         kIdStrong,
         kIdApps,
@@ -127,7 +128,7 @@ namespace
     HWND g_enabled, g_enabledSub, g_autoStart, g_showPopup, g_guide;
     HWND g_autoDetect, g_language, g_languageSub, g_languageNote;
     // "I write in": a check box per language, in TrayLanguages::InOrder.
-    HWND g_writtenLabel, g_written[LanguageState::kLanguageCount];
+    HWND g_writtenLabel, g_written[LanguageState::kLanguageCount], g_hinglish;
     std::array<LanguageState::Language, LanguageState::kLanguageCount> g_writtenOrder;
     // The drop-down's languages, in its order: the ones written.
     std::vector<LanguageState::Language> g_languageChoices;
@@ -481,6 +482,8 @@ namespace
             g_written[i] = Add(kLanguage, L"BUTTON", TrayLanguages::Name(g_writtenOrder[i]), BS_CHECKBOX | WS_TABSTOP,
                 kIdWrittenBase + i);
         }
+        g_hinglish = Add(kLanguage, L"BUTTON", Pick(L"Hinglish (Hindi in Latin letters): words stay as typed",
+            L"Hinglisch (Hindi in lateinischer Schrift): W\x00F6rter bleiben wie getippt"), BS_CHECKBOX | WS_TABSTOP, kIdHinglish);
         g_rowAutoDetect = MakeRow(kLanguage, kIdAutoDetect, Pick(L"Detect the language", L"Sprache automatisch erkennen"),
             Pick(L"From the last words you typed, among the ticked languages.",
                 L"An den zuletzt getippten W\x00F6rtern, unter den angekreuzten Sprachen."));
@@ -661,7 +664,8 @@ namespace
         Place(g_writtenLabel, kContentLeft, top + 8, kContentWidth, 20);
         for (int i = 0; i < LanguageState::kLanguageCount; ++i)
             Place(g_written[i], kContentLeft + 2, top + 36 + i * 28, 240, 24);
-        const int languageTop = top + 36 + LanguageState::kLanguageCount * 28 + 12;
+        Place(g_hinglish, kContentLeft + 2, top + 36 + LanguageState::kLanguageCount * 28, kContentWidth - 2, 24);
+        const int languageTop = top + 36 + (LanguageState::kLanguageCount + 1) * 28 + 12;
         PlaceRow(g_rowAutoDetect, languageTop);
         // A drop-down list's height includes the open list: placed by hand.
         PlaceRow(g_rowLanguage, languageTop + kRowHeight, 160, 28);
@@ -1047,6 +1051,7 @@ namespace
             SendMessageW(g_written[i], BM_SETCHECK,
                 (written & LanguageState::Bit(g_writtenOrder[i])) != 0 ? BST_CHECKED : BST_UNCHECKED, 0);
         }
+        SendMessageW(g_hinglish, BM_SETCHECK, LanguageState::IsHinglishSetting() ? BST_CHECKED : BST_UNCHECKED, 0);
         LanguageState::Language selected = LanguageState::Read();
         g_languageChoices = TrayLanguages::Written();
         SendMessageW(g_rowLanguage.control, CB_RESETCONTENT, 0, 0);
@@ -1605,6 +1610,7 @@ namespace
         case kIdShowPopup: Send(kMenuIdShowPopup); break;
         case kIdGuide: Send(kMenuIdGuide); break;
         case kIdAutoDetect: Send(kMenuIdAutoDetect); break;
+        case kIdHinglish: Send(kMenuIdHinglish); break;
         case kIdLanguage:
             if (code == CBN_SELCHANGE)
             {

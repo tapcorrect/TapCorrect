@@ -22,6 +22,8 @@ struct LinuxSettings
     // Languages::Bit of each language written; language always counts.
     unsigned languages = 0;
     bool autoDetect = true;
+    // Words of Hindi in Latin letters are left as typed.
+    bool hinglish = false;
     bool shortcuts = false;
     bool bar = true;
     // The color of the word Space takes (HighlightPalette::kPresets), and

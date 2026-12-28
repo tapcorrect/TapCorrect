@@ -277,6 +277,7 @@ public:
         for (auto &[language, check] : _written)
             gtk_check_button_set_active(check, (_settings.languages & Languages::Bit(language)) != 0);
         adw_switch_row_set_active(_autoDetect, _settings.autoDetect);
+        adw_switch_row_set_active(_hinglish, _settings.hinglish);
         adw_switch_row_set_active(_shortcutsOn, _settings.shortcuts);
         FillLanguageChoice();
         adw_switch_row_set_active(_strongColor, _settings.strongColor);
@@ -306,6 +307,7 @@ public:
     }
     AdwComboRow *LanguageRow() const { return _language; }
     AdwSwitchRow *StrongColorRow() const { return _strongColor; }
+    AdwSwitchRow *HinglishRow() const { return _hinglish; }
     GtkToggleButton *Swatch(int index) const { return _swatches[index]; }
     std::string ColorCaption() const { return gtk_label_get_text(_colorName); }
     const std::vector<Languages::Language> &LanguageChoices() const { return _languageChoices; }
@@ -542,6 +544,8 @@ private:
         AdwPreferencesGroup *choice = Group(kLanguage, nullptr, nullptr);
         _autoDetect = SwitchRow(choice, T("Detect the language", "Sprache automatisch erkennen"), T("From the last words you typed, among the ticked languages.",
             "An den zuletzt getippten W\xC3\xB6rtern, unter den angekreuzten Sprachen."), &LinuxSettings::autoDetect);
+        _hinglish = SwitchRow(choice, T("Hinglish", "Hinglisch"), T("Words of Hindi in Latin letters stay as typed.",
+            "Hindi in lateinischer Schrift: diese W\xC3\xB6rter bleiben wie getippt."), &LinuxSettings::hinglish);
         _language = ADW_COMBO_ROW(adw_combo_row_new());
         adw_preferences_row_set_title(ADW_PREFERENCES_ROW(_language), T("Language", "Sprache"));
         adw_preferences_group_add(choice, GTK_WIDGET(_language));
@@ -1150,6 +1154,7 @@ private:
     GtkWidget *_starLine = nullptr;
     std::vector<std::pair<Languages::Language, GtkCheckButton *>> _written;
     AdwSwitchRow *_autoDetect = nullptr;
+    AdwSwitchRow *_hinglish = nullptr;
     AdwComboRow *_language = nullptr;
     std::vector<Languages::Language> _languageChoices;
 
@@ -1260,6 +1265,11 @@ namespace
         Check("the last language stays ticked", SettingsText().find("languages=\n") == std::string::npos, SettingsText());
         for (const Languages::Info &info : Languages::kTable)
             gtk_check_button_set_active(window.WrittenCheck(info.language), info.tickedByDefault);
+        Check("Hinglish is off outside India", SettingsText().find("hinglish=0") != std::string::npos, SettingsText());
+        adw_switch_row_set_active(window.HinglishRow(), TRUE);
+        Check("Hinglish on writes hinglish=1", SettingsText().find("hinglish=1") != std::string::npos, SettingsText());
+        Check("the engine reads it", LinuxSettings::Load(LinuxPaths::SettingsFile()).hinglish);
+        adw_switch_row_set_active(window.HinglishRow(), FALSE);
 
         Check("a new user gets the strong accent", SettingsText().find("color=accent\nstrongcolor=1") != std::string::npos, SettingsText());
         gtk_toggle_button_set_active(window.Swatch(2), TRUE);

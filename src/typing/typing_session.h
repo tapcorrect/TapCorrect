@@ -31,6 +31,8 @@ public:
         Languages::Language chosen = Languages::Language::English;
         unsigned languages = Languages::Bit(Languages::Language::English);
         bool autoDetect = true;
+        // Words of Hindi in Latin letters are left as typed.
+        bool hinglish = false;
     };
     virtual LanguageChoice ReadLanguageChoice() = 0;
     // Changes whenever the learned words or the shortcuts file change.
@@ -288,6 +290,11 @@ private:
     long _learnedWordsVersion = -1;
     UserShortcuts _userShortcuts;
     bool _shortcutsOn = false;
+    // LanguageChoice::hinglish as the engines have it, and its words, read
+    // the first time it's on.
+    void KeepHinglish(bool on);
+    bool _hinglishOn = false;
+    SuggestionEngine::KeptWords _hinglishWords;
 
     Bar _bar;
 

@@ -7,7 +7,7 @@ What TapCorrect can do in which language, and what was tested. The same list wit
 | German | Tested | 97% | Measured, tested in apps, used every day. Swiss spelling with ss too |
 | English | Tested | 96% | Measured and tested in apps. American and British spelling |
 | Spanish | Partly tested | 97% | Measured and tried in apps, not yet checked by a native speaker |
-| Hinglish (Hindi in Latin letters) | Planned |  | Today many words are changed wrongly |
+| Hinglish (Hindi in Latin letters) | Partly tested |  | Its words stay as you type them (a tick in the settings). Measured, not yet checked by a native speaker |
 | French | Not supported |  | Tried briefly: changes many words wrongly |
 | Italian | Not supported |  | Tried briefly: changes many words wrongly |
 | Dutch | Not supported |  | Tried briefly: changes many words wrongly |

@@ -688,5 +688,33 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
         Check(L"keys: on a quick page all three", typing.first == 0 && typing.backspaces == 20 && typing.text == L"he want didn't some ");
     }
 
+    // Hindi in Latin letters: left alone while it's ticked, from the next
+    // word on, in a language loaded later too, and no longer after.
+    {
+        Typist hindi(dictionaryFolder);
+        auto typed = [&](const wchar_t *text)
+        {
+            hindi.Start(L"1 ");
+            hindi.Type(text);
+            return hindi.field.text;
+        };
+        Check(L"hinglish off: aur becomes air", typed(L"aur ") == L"1 air ");
+        hindi.host.choice.hinglish = true;
+        std::wstring sentence = typed(L"yaar kya hai aur teh office ");
+        Check(L"hinglish: its words stay, English typos are fixed", sentence == L"1 yaar kya hai aur the office ");
+        hindi.Start(L"");
+        hindi.Type(L"kya ");
+        CheckText(L"hinglish: a sentence starts with a capital", hindi, L"Kya ");
+        hindi.host.choice.languages |= Languages::Bit(Languages::Language::Spanish);
+        hindi.host.choice.chosen = Languages::Language::Spanish;
+        hindi.host.choice.autoDetect = false;
+        Check(L"hinglish: in a language loaded later too", typed(L"raha ") == L"1 raha ");
+        hindi.host.choice.chosen = Languages::Language::English;
+        hindi.host.choice.hinglish = false;
+        Check(L"hinglish off again: aur becomes air", typed(L"aur ") == L"1 air ");
+        Check(L"hinglish: by default in India only", Languages::KeepsHinglishByDefault(L"IN") &&
+            !Languages::KeepsHinglishByDefault(L"DE") && !Languages::KeepsHinglishByDefault(L""));
+    }
+
     RunCasesThroughKeys(t, casesPath);
 }

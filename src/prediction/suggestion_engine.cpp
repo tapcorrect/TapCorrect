@@ -331,7 +331,7 @@ bool SuggestionEngine::IsUnknownWord(const std::wstring &word) const
     std::wstring lower = ToLower(word);
     std::replace_if(lower.begin(), lower.end(), IsApostrophe, L'\'');
     return !_predictor.GetDictionary().Contains(lower) && !_names.Contains(lower) && !_abbreviations.contains(lower) &&
-        !(_learned.WordCount() > 0 && _learned.Contains(lower)) &&
+        !(_learned.WordCount() > 0 && _learned.Contains(lower)) && !(_keptWords != nullptr && _keptWords->contains(lower)) &&
         !(_otherLanguage != nullptr && _otherLanguage->FrequencyOf(lower) >= _otherLanguageMinFrequency);
 }
 
@@ -1089,6 +1089,9 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     {
         isAbbreviation = true;
     }
+    // A word of a language written in between (SetKeptWords).
+    if (_keptWords != nullptr && _keptWords->contains(lowerWord))
+        isAbbreviation = true;
     // The word before this one, lowercase ("" at the start).
     std::wstring previousWord;
     {

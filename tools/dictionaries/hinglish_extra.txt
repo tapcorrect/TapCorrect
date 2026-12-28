@@ -1,0 +1,23 @@
+# Everyday words the sources of hi_Latn.txt hardly have: chat spellings of
+# Hindi in Latin letters, and words of Indian English. Compiled for this
+# project. One line can hold several words.
+
+# Chat
+yaar yar yr bohot bhot bahot boht arre arey are oye haan haa hn nhi nai nahi naa mat
+kya kyaa kyu kyun kyon kab kaha kahan kaun kon kaise kaisa kaisi kese kitna kitni kitne konsa kaunsa
+acha achha accha achhe acche achi theek thik thk thoda thodi thode zyada jyada bilkul sahi galat
+aap tum tu hum mai mein main mera meri mere tera teri tere hamara tumhara apna apni apne mujhe mujhko tujhe tumhe hume usse isse usko isko unko inko
+hai hain h hu hoon hun ho tha thi the raha rahi rahe rha rhi rhe gaya gayi gaye gya gyi hua hui hue hoga hogi honge
+kar karo karna karne karke karta karti karte karunga karungi karenge krna kro kiya kiye kijiye diya dena lena liya leke deke
+bol bolo bola bolna bata batao batana bataya dekh dekho dekha dekhna sun suno suna chal chalo chalte jao jana jaana aao aana aaya aayi aaja
+milte milna milega milenge milo sakta sakti sakte chahiye chahie wala wali wale waala
+kal aaj abhi kabhi phir fir bas sirf lekin magar aur toh bhi matlab kyunki kyuki warna isliye
+bhai bhaiya behen didi dost beta baccha papa mummy ji sahab
+paisa paise kaam ghar khana pani chai log baat din raat subah shaam dil pyaar pyar zindagi
+namaste namaskar shukriya dhanyavad dhanyavaad badhai mubarak
+
+# Indian English
+lakh lakhs crore crores rupee rupees paise paisa gst upi aadhaar aadhar ncert neet jee cbse btech mtech
+dosa dosas idli idlis biryani paneer masala roti rotis naan chapati sabzi sabji thali thalis paratha samosa samosas
+kurta kurtas saree sarees lehenga salwar dupatta
+prepone preponed updation timepass tiffin tiffins dharna bandh babu panchayat mandir masjid gurdwara puja pooja

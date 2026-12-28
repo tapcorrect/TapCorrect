@@ -21,6 +21,8 @@ namespace TrayCommands
     constexpr UINT kMenuIdGuide = 1015;
     constexpr UINT kMenuIdAutoDetect = 1016;
     constexpr UINT kMenuIdSettings = 1017;
+    // Words of Hindi in Latin letters left as typed (settings window only).
+    constexpr UINT kMenuIdHinglish = 1060;
     // The app last in the foreground: excluded, or included again.
     constexpr UINT kMenuIdLastApp = 1018;
     // The hint to star the project (common/star_hint.h): its page on

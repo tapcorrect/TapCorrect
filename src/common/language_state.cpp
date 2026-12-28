@@ -56,6 +56,9 @@ namespace
         // The languages the user writes in (LanguageState::Bit); 0, a tray
         // built before the field, means English and German.
         LONG languages;
+        // 1: words of Hindi in Latin letters are left as typed
+        // (IsHinglishOn).
+        LONG hinglish;
     };
 
     HANDLE g_mappingHandle = nullptr;
@@ -205,6 +208,7 @@ namespace
             g_mappedState->autoDetectOff = ReadDwordFromRegistry(L"AutoDetectLanguage", 1) == 0 ? 1 : 0;
             g_mappedState->expandShortcuts = ReadDwordFromRegistry(L"ExpandShortcuts", 0) != 0 ? 1 : 0;
             g_mappedState->languages = static_cast<LONG>(LanguageState::LanguagesSetting());
+            g_mappedState->hinglish = LanguageState::IsHinglishSetting() ? 1 : 0;
         }
     }
 
@@ -441,6 +445,37 @@ namespace LanguageState
         EnsureMappingOpenForWrite();
         if (g_mappedState != nullptr)
             g_mappedState->languages = static_cast<LONG>(languages);
+    }
+
+    bool IsHinglishOn()
+    {
+        HANDLE mapping = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
+        if (mapping == nullptr)
+            return false;
+        bool result = false;
+        LPVOID view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedState));
+        if (view != nullptr)
+        {
+            result = static_cast<const SharedState *>(view)->hinglish == 1;
+            UnmapViewOfFile(view);
+        }
+        CloseHandle(mapping);
+        return result;
+    }
+
+    bool IsHinglishSetting()
+    {
+        wchar_t region[LOCALE_NAME_MAX_LENGTH] = {};
+        GetUserDefaultGeoName(region, LOCALE_NAME_MAX_LENGTH);
+        return ReadDwordFromRegistry(L"Hinglish", Languages::KeepsHinglishByDefault(region) ? 1 : 0) != 0;
+    }
+
+    void WriteHinglish(bool on)
+    {
+        WriteDwordToRegistry(L"Hinglish", on ? 1 : 0);
+        EnsureMappingOpenForWrite();
+        if (g_mappedState != nullptr)
+            g_mappedState->hinglish = on ? 1 : 0;
     }
 
     bool IsAutoDetectSetting()
