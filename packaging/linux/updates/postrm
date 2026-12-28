@@ -1,0 +1,9 @@
+#!/bin/sh
+# Without the package its key is gone too, and apt would complain about the
+# source at every update.
+set -e
+if [ "$1" = remove ] || [ "$1" = purge ]; then
+    rm -f /etc/apt/sources.list.d/tapcorrect.sources /etc/apt/apt.conf.d/52tapcorrect /var/lib/tapcorrect/updates-added
+    rmdir /var/lib/tapcorrect 2>/dev/null || true
+fi
+exit 0

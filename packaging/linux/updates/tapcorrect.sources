@@ -1,0 +1,8 @@
+# New versions of TapCorrect, signed. To stop them, add a line "Enabled: no";
+# TapCorrect doesn't change this file again.
+Types: deb
+URIs: https://tapcorrect.com/apt
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/tapcorrect-archive-keyring.gpg

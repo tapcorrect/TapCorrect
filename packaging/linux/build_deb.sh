@@ -16,6 +16,10 @@
 #   /usr/share/gnome-shell/extensions/tapcorrect@...    the bar in GNOME
 #   /etc/xdg/autostart/tapcorrect-setup.desktop         once per user at login
 #   /usr/share/doc/tapcorrect/                          licence and notices
+#
+# With TC_UPDATES=1 (the packages on tapcorrect.com) also the apt source new
+# versions come from, see updates/postinst. Leave it out for a package of
+# your own, or the next official version replaces it.
 set -euo pipefail
 build=$(realpath "$1")
 out=$(realpath -m "$2")
@@ -49,6 +53,20 @@ find "$root" -type d -exec chmod 0755 {} +
 find "$root/usr/share" "$root/etc" -type f -exec chmod 0644 {} +
 # Text files with Windows line ends would read as part of a value.
 find "$root/usr/share/ibus" "$root/usr/share/gnome-shell" "$root/usr/share/applications" "$root/etc" -type f -exec sed -i 's/\r$//' {} +
+
+if [ "${TC_UPDATES:-0}" = 1 ]; then
+    mkdir -p "$root/usr/share/keyrings" "$root/usr/share/tapcorrect/updates"
+    install -m 0644 "$here/tapcorrect-archive-keyring.gpg" "$root/usr/share/keyrings/"
+    for file in tapcorrect.sources 52tapcorrect; do
+        sed 's/\r$//' "$here/updates/$file" >"$root/usr/share/tapcorrect/updates/$file"
+    done
+    for script in postinst postrm; do
+        sed 's/\r$//' "$here/updates/$script" >"$root/DEBIAN/$script"
+        chmod 0755 "$root/DEBIAN/$script"
+    done
+    find "$root/usr/share/keyrings" "$root/usr/share/tapcorrect/updates" -type d -exec chmod 0755 {} +
+    chmod 0644 "$root/usr/share/tapcorrect/updates/"*
+fi
 
 # The libraries the programs link, with the versions this build needs.
 mkdir -p "$work/shlibs/debian"

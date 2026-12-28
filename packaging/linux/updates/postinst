@@ -1,0 +1,13 @@
+#!/bin/sh
+# Adds the source of new versions, once: what the user changes or deletes
+# afterwards stays that way across updates.
+set -e
+given=/usr/share/tapcorrect/updates
+marker=/var/lib/tapcorrect/updates-added
+if [ "$1" = configure ] && [ ! -e "$marker" ]; then
+    mkdir -p /var/lib/tapcorrect /etc/apt/sources.list.d /etc/apt/apt.conf.d
+    install -m 0644 "$given/tapcorrect.sources" /etc/apt/sources.list.d/tapcorrect.sources
+    install -m 0644 "$given/52tapcorrect" /etc/apt/apt.conf.d/52tapcorrect
+    : >"$marker"
+fi
+exit 0

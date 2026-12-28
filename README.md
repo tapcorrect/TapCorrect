@@ -40,8 +40,9 @@ Nothing you type leaves your PC. There is no telemetry and no account. The
 only network requests are the Windows tray's update check, which reads one small
 signed text file with the newest version number, and for a newer version the
 download of the signed installer. Updates install in the background, without
-a prompt or notification. On Linux TapCorrect makes no network requests at
-all. Learned words are stored
+a prompt or notification. On Linux TapCorrect itself makes no network requests;
+the system's package manager looks for new versions in the apt source the
+package adds. Learned words are stored
 in `%LOCALAPPDATA%\PredictiveInput\learned_words.txt`, a plain text file you
 can read and delete (on Linux `~/.local/share/tapcorrect/learned_words.txt`).
 
@@ -77,8 +78,13 @@ Other desktops and distributions may work, but aren't tested yet.
 
 On, off, language and settings are in the input menu at the top right
 ("TC"). The keys are the same as on Windows: Space, Backspace, Esc and Ctrl
-tapped. There are no automatic updates on Linux yet: install a newer `.deb`
-the same way, then log out and in. To remove it: `sudo apt remove tapcorrect`.
+tapped. To remove it: `sudo apt remove tapcorrect`.
+
+New versions install by themselves through Ubuntu's automatic updates, from a
+signed apt source, and apply from the next login. (Versions up to
+2026.12.27.2023 don't have it yet: install a newer `.deb` once by hand.) To
+stop them, add the line `Enabled: no` to
+`/etc/apt/sources.list.d/tapcorrect.sources`.
 
 ## Licence
 
@@ -136,7 +142,8 @@ Tests:
   (ProseMirror, Slate, Lexical, Quill), so your own keyboard and mouse stay
   free.
 - `tests/linux_e2e/run.sh` types into a GTK field through IBus on a virtual
-  screen; `installed.sh` checks the package in a headless GNOME Shell. The
+  screen; `installed.sh` checks the package in a headless GNOME Shell;
+  `updates.sh` lets an older package update itself. The
   head of each script says what it needs.
 - `scripts\measure_rules.ps1` measures how many typos of each kind get fixed
   and how many correct words get changed by mistake.
@@ -183,7 +190,8 @@ Nomen und automatischer Spracherkennung. Auf Wunsch schreibt es auch Kürzel aus
 **Linux:** getestet mit Ubuntu 24.04 (64 Bit, normaler Desktop). Paket von
 [tapcorrect.com/download](https://tapcorrect.com/download#linux) laden, mit
 `sudo apt install ./tapcorrect_*_amd64.deb` installieren, einmal ab- und
-wieder anmelden. Updates kommen dort noch nicht von selbst.
+wieder anmelden. Updates kommen
+danach von selbst, über die automatischen Updates von Ubuntu.
 
 Nichts, was du tippst, verlässt deinen PC. Kein Konto, keine Telemetrie.
 

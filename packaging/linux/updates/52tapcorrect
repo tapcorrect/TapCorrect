@@ -1,0 +1,2 @@
+// The system's automatic updates install new versions of TapCorrect too.
+Unattended-Upgrade::Origins-Pattern { "origin=TapCorrect,suite=stable"; };
