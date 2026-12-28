@@ -28,6 +28,7 @@ English, German and Spanish, in browsers, Word, Notepad, chat apps and web edito
 - **Detects the language:** tick the languages you write in (English,
   German, Spanish; Spanish is on by default on a Spanish Windows); the tray
   sets one, and three clearly typed words of another switch it for that text.
+  [Which languages are tested](docs/LANGUAGES.md), and which aren't supported.
 - **Stays out of the way:** never in password, URL, e-mail or number
   fields; an app can be excluded with one click in the tray menu; Ctrl+Shift+Q turns it
   off, Ctrl+Shift+W switches the language.
