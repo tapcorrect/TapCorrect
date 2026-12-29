@@ -84,6 +84,9 @@ namespace
         kIdStar,
         kIdNoStar,
         kIdStarLink,
+        kIdBarTheme,
+        kIdBarCompact,
+        kIdBarOpacity,
         kIdSwatchBase = 200,
         kIdKeyFieldBase = 300,
         kIdWrittenBase = 400,
@@ -199,8 +202,8 @@ namespace
         HWND sub;
         HWND control;
     };
-    Row g_rowEnabled, g_rowAutoStart, g_rowShowPopup, g_rowAutoDetect, g_rowLanguage, g_rowStrong, g_rowCheckUpdates,
-        g_rowDiagnostics, g_rowShortcuts;
+    Row g_rowEnabled, g_rowAutoStart, g_rowShowPopup, g_rowAutoDetect, g_rowLanguage, g_rowStrong, g_rowBarTheme,
+        g_rowBarOpacity, g_rowBarCompact, g_rowCheckUpdates, g_rowDiagnostics, g_rowShortcuts;
 
     // The Keys page: a field per key (KeyFieldProc), the first one Space's,
     // which can't be changed (action Count). Clicked, a field records the
@@ -499,8 +502,31 @@ namespace
             g_swatches[i] = Add(kAppearance, L"BUTTON", ColorName(i), BS_OWNERDRAW | WS_TABSTOP, kIdSwatchBase + i);
         g_colorName = Label(kAppearance, L"", true);
         g_rowStrong = MakeRow(kAppearance, kIdStrong, Pick(L"Strong colors", L"Kr\x00E4" L"ftige Farben"),
-            Pick(L"The full color with white letters instead of a light tint.",
-                L"Die volle Farbe mit wei\x00DF" L"er Schrift statt eines hellen Tons."));
+            Pick(L"The full color instead of a soft tint.",
+                L"Die volle Farbe statt eines sanften Tons."));
+        g_rowBarTheme = {
+            Label(kAppearance, Pick(L"Theme", L"Design")),
+            Label(kAppearance, Pick(L"Follow Windows' dark or light theme, or pick one.",
+                L"Folgt dem Windows-Design oder legt hell oder dunkel fest."), true),
+            Add(kAppearance, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, kIdBarTheme)
+        };
+        SendMessageW(g_rowBarTheme.control, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(Pick(L"Follow Windows", L"Wie Windows")));
+        SendMessageW(g_rowBarTheme.control, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(Pick(L"Dark", L"Dunkel")));
+        SendMessageW(g_rowBarTheme.control, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(Pick(L"Light", L"Hell")));
+        g_rowBarOpacity = {
+            Label(kAppearance, Pick(L"Opacity", L"Deckkraft")),
+            Label(kAppearance, Pick(L"How opaque the suggestion bar is.",
+                L"Wie deckend die Vorschlagsleiste ist."), true),
+            Add(kAppearance, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP, kIdBarOpacity)
+        };
+        SendMessageW(g_rowBarOpacity.control, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(Pick(L"100% (Solid)", L"100% (Deckend)")));
+        SendMessageW(g_rowBarOpacity.control, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"90%"));
+        SendMessageW(g_rowBarOpacity.control, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"80%"));
+        SendMessageW(g_rowBarOpacity.control, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"70%"));
+        SendMessageW(g_rowBarOpacity.control, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"60%"));
+        g_rowBarCompact = MakeRow(kAppearance, kIdBarCompact, Pick(L"Compact bar", L"Kompakte Leiste"),
+            Pick(L"Smaller text and tighter spacing around the suggestions.",
+                L"Kleinere Schrift und engere Abst\x00E4nde um die Vorschl\x00E4ge."));
 
         // Keys
         g_keysNote = Label(kKeys, Pick(L"Click a field, then press the new key. Esc cancels.",
@@ -678,6 +704,11 @@ namespace
             Place(g_swatches[i], kContentLeft + i * (kSwatch + 12), top + 38, kSwatch, kSwatch);
         Place(g_colorName, kContentLeft, top + 38 + kSwatch + 8, kContentWidth, 20);
         PlaceRow(g_rowStrong, top + 120);
+        PlaceRow(g_rowBarTheme, top + 120 + kRowHeight, 160, 28);
+        Place(g_rowBarTheme.control, kContentLeft + kContentWidth - 160, top + 120 + kRowHeight + 17, 160, 160);
+        PlaceRow(g_rowBarOpacity, top + 120 + 2 * kRowHeight, 160, 28);
+        Place(g_rowBarOpacity.control, kContentLeft + kContentWidth - 160, top + 120 + 2 * kRowHeight + 17, 160, 200);
+        PlaceRow(g_rowBarCompact, top + 120 + 3 * kRowHeight);
 
         constexpr int kKeyRow = 44;
         constexpr int kFieldWidth = 210;
@@ -1077,6 +1108,10 @@ namespace
         SetWindowTextW(g_colorName, ColorName(color));
         // White has no strong version.
         SetToggle(g_rowStrong.control, highlight.strong, color != 0);
+        SendMessageW(g_rowBarTheme.control, CB_SETCURSEL, static_cast<WPARAM>(LanguageState::BarThemeSetting()), 0);
+        SendMessageW(g_rowBarOpacity.control, CB_SETCURSEL,
+            static_cast<WPARAM>(LanguageState::BarOpacityPresetIndex(LanguageState::BarOpacitySetting())), 0);
+        SetToggle(g_rowBarCompact.control, LanguageState::IsBarCompactSetting());
 
         if (Updater::IsAvailableInThisBuild())
         {
@@ -1307,7 +1342,10 @@ namespace
         Gdiplus::Graphics graphics(item->hDC);
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         bool strong = LanguageState::HighlightSetting().strong;
-        COLORREF fill = HighlightColors::Resolve(index, strong).fill;
+        LanguageState::BarTheme theme = LanguageState::BarThemeSetting();
+        bool darkMode = theme == LanguageState::BarTheme::Dark ||
+            (theme == LanguageState::BarTheme::Auto && HighlightColors::SystemUsesDarkMode());
+        COLORREF fill = HighlightColors::ResolveForTheme(index, strong, darkMode).fill;
         float size = static_cast<float>(r.right - r.left);
         float inset = static_cast<float>(Scale(5));
         Gdiplus::SolidBrush brush(Argb(fill));
@@ -1623,6 +1661,23 @@ namespace
             }
             break;
         case kIdStrong: Send(kMenuIdHighlightStrong); break;
+        case kIdBarTheme:
+            if (code == CBN_SELCHANGE)
+            {
+                LRESULT index = SendMessageW(g_rowBarTheme.control, CB_GETCURSEL, 0, 0);
+                if (index >= 0 && index < 3)
+                    Send(kMenuIdBarThemeBase + static_cast<UINT>(index));
+            }
+            break;
+        case kIdBarOpacity:
+            if (code == CBN_SELCHANGE)
+            {
+                LRESULT index = SendMessageW(g_rowBarOpacity.control, CB_GETCURSEL, 0, 0);
+                if (index >= 0 && index < LanguageState::kBarOpacityPresetCount)
+                    Send(kMenuIdBarOpacityBase + static_cast<UINT>(index));
+            }
+            break;
+        case kIdBarCompact: Send(kMenuIdBarCompact); break;
         case kIdAppsSort:
             if (code == CBN_SELCHANGE)
             {

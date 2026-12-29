@@ -64,9 +64,36 @@ namespace Bar
     };
     Layout LayOut(const std::array<Size, 3> &textSizes, int dpi);
 
+    // Proportions for the inset-pill bar layout (comfortable or compact),
+    // given at 96 DPI.
+    struct PillMetrics
+    {
+        int outerPadX;
+        int outerPadY;
+        int segmentGap;
+        int padX;
+        int padY;
+        int minSegmentWidth;
+        int margin;
+        int pillRadius;
+    };
+    PillMetrics MetricsFor(bool compact);
+
+    // Inset-pill layout: visibleCount (2 or 3) pills spaced inside the bar,
+    // with hit-test segments meeting half-way across each gap so clicks
+    // between pills still register. Unused segments have equal left/right.
+    struct PillLayout
+    {
+        std::array<Rect, 3> segments{};
+        std::array<Rect, 3> pills{};
+        Size size;
+    };
+    PillLayout LayOutPills(const std::array<Size, 3> &textSizes, int visibleCount, int dpi, bool compact);
+
     // The bar's top left: centered above the caret, below it when there
     // is no room above, kept inside the work area left and right.
     Point Place(const Rect &caret, Size bar, const Rect &workArea, int dpi);
+    Point Place(const Rect &caret, Size bar, const Rect &workArea, int dpi, bool compact);
 
     // The segment a point relative to the bar is in, -1 for none.
     int HitTest(const Layout &layout, int x, int y);

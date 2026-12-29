@@ -2,6 +2,7 @@
 // look at the bar without typing: bar_shot.exe <out.png>
 // The bar shows for a moment in the bottom right corner of the main
 // monitor (it never takes the focus), is captured, and hidden again.
+#include "../common/highlight_colors.h"
 #include "../ui/candidate_window.h"
 
 #include <windows.h>
@@ -21,8 +22,11 @@ namespace
         const wchar_t *middle;
         const wchar_t *right;
         bool active;
-        COLORREF fill;
-        COLORREF text;
+        bool dark;
+        bool compact;
+        BYTE opacity;
+        int preset;
+        bool strong;
     };
 
     void Pump()
@@ -65,7 +69,7 @@ namespace
         HDC memory = CreateCompatibleDC(screen);
         HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
         HGDIOBJ old = SelectObject(memory, bitmap);
-        BitBlt(memory, 0, 0, width, height, screen, rect.left, rect.top, SRCCOPY);
+        BitBlt(memory, 0, 0, width, height, screen, rect.left, rect.top, SRCCOPY | CAPTUREBLT);
         SelectObject(memory, old);
         auto result = std::unique_ptr<Gdiplus::Bitmap>(Gdiplus::Bitmap::FromHBITMAP(bitmap, nullptr));
         DeleteObject(bitmap);
@@ -105,26 +109,32 @@ int wmain(int argc, wchar_t **argv)
     ULONG_PTR token = 0;
     Gdiplus::GdiplusStartup(&token, &input, nullptr);
 
-    const COLORREF white = RGB(255, 255, 255), dark = RGB(28, 28, 30);
-    const COLORREF blue = RGB(0, 103, 192);
     const State states[] = {
-        { L"\"hallo\"", L"Hallo", L"", true, white, dark },
-        { L"\"hall\"", L"Hall", L"Hallo", true, white, dark },
-        { L"\"hal\"", L"halt", L"Hallo", false, white, dark },
-        { L"\"teh\"", L"The", L"Tehran", true, blue, white },
+        // Light theme (comfortable): active 2-slot, active 3-slot, inactive, strong blue.
+        { L"\"hallo\"", L"Hallo", L"", true, false, false, 255, 0, false },
+        { L"\"hall\"", L"Hall", L"Hallo", true, false, false, 255, 0, false },
+        { L"\"hal\"", L"halt", L"Hallo", false, false, false, 255, 0, false },
+        { L"\"teh\"", L"The", L"Tehran", true, false, false, 255, 1, true },
+        // Dark theme (comfortable & compact): neutral, strong blue, strong yellow (dark text), 80% opacity.
+        { L"\"teh\"", L"the", L"they", true, true, false, 255, 0, false },
+        { L"\"teh\"", L"the", L"they", true, true, true, 255, 1, true },
+        { L"\"recieve\"", L"receive", L"", true, true, true, 255, 3, true },
+        { L"\"definately\"", L"definitely", L"defiantly", true, true, true, 204, 1, false },
     };
 
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    RECT caret{ work.right - 200, work.bottom - 20, work.right - 199, work.bottom - 2 };
+    RECT caret{ work.right - 220, work.bottom - 24, work.right - 219, work.bottom - 6 };
 
     std::vector<std::unique_ptr<Gdiplus::Bitmap>> shots;
     {
         CandidateWindow bar;
         for (const State &state : states)
         {
+            HighlightColors::Colors colors = HighlightColors::ResolveForTheme(state.preset, state.strong, state.dark);
+            bar.SetAppearance(state.dark, state.compact, state.opacity);
             bar.SetCandidates(state.left, state.middle, state.right, state.active);
-            bar.SetActiveColors(state.fill, state.text);
+            bar.SetActiveColors(colors.fill, colors.text);
             bar.ShowAt(caret);
             Pump();
             HWND hwnd = FindBar();
@@ -135,8 +145,8 @@ int wmain(int argc, wchar_t **argv)
         Pump();
     }
 
-    int width = 0, height = 0;
-    const int gap = 8;
+    int width = 0, height = 16;
+    const int gap = 10;
     for (auto &shot : shots)
     {
         width = (std::max)(width, static_cast<int>(shot->GetWidth()));
@@ -145,13 +155,14 @@ int wmain(int argc, wchar_t **argv)
     bool saved = false;
     if (!shots.empty())
     {
-        Gdiplus::Bitmap sheet(width, height, PixelFormat32bppARGB);
+        const int pad = 16;
+        Gdiplus::Bitmap sheet(width + pad * 2, height + pad, PixelFormat32bppARGB);
         Gdiplus::Graphics graphics(&sheet);
-        graphics.Clear(Gdiplus::Color(255, 255, 255, 255));
-        int y = 0;
+        graphics.Clear(Gdiplus::Color(255, 120, 124, 134));
+        int y = pad;
         for (auto &shot : shots)
         {
-            graphics.DrawImage(shot.get(), 0, y, shot->GetWidth(), shot->GetHeight());
+            graphics.DrawImage(shot.get(), pad, y, shot->GetWidth(), shot->GetHeight());
             y += static_cast<int>(shot->GetHeight()) + gap;
         }
         CLSID png{};

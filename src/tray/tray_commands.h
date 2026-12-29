@@ -37,4 +37,9 @@ namespace TrayCommands
     // Highlight color: kMenuIdHighlightBase + preset index, and soft/strong.
     constexpr UINT kMenuIdHighlightStrong = 1099;
     constexpr UINT kMenuIdHighlightBase = 1100;
+    // Suggestion bar appearance: theme (Auto/Dark/Light), compact density,
+    // and opacity preset (kMenuIdBarOpacityBase + preset index).
+    constexpr UINT kMenuIdBarThemeBase = 1120;
+    constexpr UINT kMenuIdBarCompact = 1125;
+    constexpr UINT kMenuIdBarOpacityBase = 1130;
 }

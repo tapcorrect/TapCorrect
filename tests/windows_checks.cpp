@@ -48,6 +48,22 @@ static void TestHighlightColors()
     Check(L"color: white has no strong version", Resolve(0, true).fill == RGB(255, 255, 255));
     Check(L"color: an unknown one is white", Resolve(kCount, true).fill == RGB(255, 255, 255));
     Check(L"color: the default is the accent", kDefault == kAccent && kDefaultStrong);
+
+    // Theme-aware highlight colors: dark neutral uses an elevated dark fill,
+    // strong yellow uses dark text for contrast, and soft dark tints stay
+    // darker than the text drawn on them.
+    Colors darkNeutral = ResolveForTheme(0, false, true);
+    Check(L"color dark: neutral uses dark fill with white text",
+        GetRValue(darkNeutral.fill) < 80 && darkNeutral.text == RGB(255, 255, 255));
+    Colors darkYellow = ResolveForTheme(3, true, true);
+    Check(L"color dark: strong yellow uses dark text for contrast", GetRValue(darkYellow.text) < 40);
+    Colors lightYellow = ResolveForTheme(3, true, false);
+    Check(L"color light: strong yellow uses dark text for contrast", GetRValue(lightYellow.text) < 40);
+    Colors darkBlue = ResolveForTheme(1, true, true);
+    Check(L"color dark: strong blue uses white text", darkBlue.text == RGB(255, 255, 255));
+    Colors darkSoftBlue = ResolveForTheme(1, false, true);
+    Check(L"color dark: soft blue is darker than its text",
+        GetBValue(darkSoftBlue.fill) < GetBValue(darkSoftBlue.text));
 }
 
 // An installer deletes its entry and writes it anew within milliseconds:

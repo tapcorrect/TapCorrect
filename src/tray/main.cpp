@@ -849,6 +849,9 @@ namespace
                 LanguageState::WriteHighlight(highlight);
                 break;
             }
+            case kMenuIdBarCompact:
+                LanguageState::WriteBarCompact(!LanguageState::IsBarCompactSetting());
+                break;
             default:
                 if (LOWORD(wParam) >= kMenuIdSelectBase && LOWORD(wParam) < kMenuIdSelectBase + LanguageState::kLanguageCount)
                     SetLanguage(Languages::FromValue(LOWORD(wParam) - kMenuIdSelectBase));
@@ -860,6 +863,17 @@ namespace
                     LanguageState::Highlight highlight = LanguageState::HighlightSetting();
                     highlight.color = LOWORD(wParam) - kMenuIdHighlightBase;
                     LanguageState::WriteHighlight(highlight);
+                }
+                else if (LOWORD(wParam) >= kMenuIdBarThemeBase && LOWORD(wParam) < kMenuIdBarThemeBase + 3)
+                {
+                    LanguageState::WriteBarTheme(
+                        static_cast<LanguageState::BarTheme>(LOWORD(wParam) - kMenuIdBarThemeBase));
+                }
+                else if (LOWORD(wParam) >= kMenuIdBarOpacityBase &&
+                         LOWORD(wParam) < kMenuIdBarOpacityBase + LanguageState::kBarOpacityPresetCount)
+                {
+                    int index = static_cast<int>(LOWORD(wParam) - kMenuIdBarOpacityBase);
+                    LanguageState::WriteBarOpacity(LanguageState::kBarOpacityPresets[index]);
                 }
                 break;
             }

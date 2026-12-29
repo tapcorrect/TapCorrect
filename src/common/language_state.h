@@ -134,6 +134,46 @@ namespace LanguageState
     Highlight HighlightSetting();
     void WriteHighlight(const Highlight &highlight);
 
+    // The suggestion bar's visual theme (Auto follows Windows' app theme),
+    // compact density (tighter spacing and height), and window opacity
+    // (153..255; default 255 = solid so text contrast is unchanged unless
+    // the user lowers it).
+    enum class BarTheme : int
+    {
+        Auto = 0,
+        Dark = 1,
+        Light = 2,
+    };
+    constexpr int kDefaultBarOpacity = 255;
+    constexpr int kMinBarOpacity = 153;
+    constexpr int kBarOpacityPresetCount = 5;
+    inline constexpr int kBarOpacityPresets[kBarOpacityPresetCount] = { 255, 230, 204, 179, 153 };
+    int BarOpacityPresetIndex(int opacity);
+
+    BarTheme ReadBarTheme();
+    BarTheme BarThemeSetting();
+    void WriteBarTheme(BarTheme theme);
+
+    bool IsBarCompact();
+    bool IsBarCompactSetting();
+    void WriteBarCompact(bool compact);
+
+    int ReadBarOpacity();
+    int BarOpacitySetting();
+    void WriteBarOpacity(int opacity);
+
+    // Everything the text service needs to paint the bar, read in one
+    // shared-memory view so typing doesn't open the mapping several times
+    // per keystroke.
+    struct BarAppearance
+    {
+        Highlight highlight;
+        BarTheme theme = BarTheme::Auto;
+        bool compact = false;
+        int opacity = kDefaultBarOpacity;
+    };
+    BarAppearance ReadBarAppearance();
+
     // Whether the text service records what it did to the local diagnostics
     // file (common/diagnostics.h). Shared memory only, no registry fallback:
     // nothing is recorded without the tray running - only it creates the

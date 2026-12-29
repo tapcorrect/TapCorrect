@@ -60,4 +60,25 @@ void RunBarChecks()
     Check(L"bar: a segment's right edge belongs to the next", Bar::HitTest(layout, 88, 10) == 1);
     Check(L"bar: hit in the last segment", Bar::HitTest(layout, 247, 34) == 2);
     Check(L"bar: outside is no segment", Bar::HitTest(layout, 248, 10) == -1 && Bar::HitTest(layout, 10, 35) == -1);
+
+    // Inset-pill layout: comfortable vs compact, collapsed empty third slot,
+    // and contiguous hit-test segments across the gaps.
+    const std::array<Bar::Size, 3> sample{ Bar::Size{ 60, 15 }, Bar::Size{ 10, 15 }, Bar::Size{ 80, 15 } };
+    Bar::PillLayout comfy = Bar::LayOutPills(sample, 3, 96, false);
+    Bar::PillLayout compact = Bar::LayOutPills(sample, 3, 96, true);
+    Check(L"bar pills: compact is shorter than comfortable", compact.size.height < comfy.size.height);
+    Check(L"bar pills: compact is narrower than comfortable", compact.size.width < comfy.size.width);
+    Check(L"bar pills: hit segments cover full width without gaps",
+        comfy.segments[0].left == 0 && comfy.segments[0].right == comfy.segments[1].left &&
+        comfy.segments[1].right == comfy.segments[2].left && comfy.segments[2].right == comfy.size.width);
+    Check(L"bar pills: pills sit inset from bar edges",
+        comfy.pills[0].left > 0 && comfy.pills[0].top > 0 && comfy.pills[2].right < comfy.size.width);
+
+    Bar::PillLayout twoSlot = Bar::LayOutPills(sample, 2, 96, true);
+    Check(L"bar pills: collapsed third slot has zero width",
+        twoSlot.segments[2].left == twoSlot.segments[2].right && twoSlot.pills[2].left == twoSlot.pills[2].right);
+    Check(L"bar pills: two-slot bar ends at second segment", twoSlot.segments[1].right == twoSlot.size.width);
+
+    Bar::Point compactAbove = Bar::Place(Bar::Rect{ 500, 400, 502, 420 }, compact.size, work, 96, true);
+    Check(L"bar pills: compact margin above caret", compactAbove.y == 400 - compact.size.height - 8);
 }

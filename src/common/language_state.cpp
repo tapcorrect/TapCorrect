@@ -59,6 +59,12 @@ namespace
         // 1: words of Hindi in Latin letters are left as typed
         // (IsHinglishOn).
         LONG hinglish;
+        // Suggestion bar theme (BarTheme: 0 = Auto, 1 = Dark, 2 = Light).
+        LONG barTheme;
+        // 1: tighter padding and height (IsBarCompact).
+        LONG barCompact;
+        // Window opacity (153..255); 0 means the default (kDefaultBarOpacity).
+        LONG barOpacity;
     };
 
     HANDLE g_mappingHandle = nullptr;
@@ -209,6 +215,9 @@ namespace
             g_mappedState->expandShortcuts = ReadDwordFromRegistry(L"ExpandShortcuts", 0) != 0 ? 1 : 0;
             g_mappedState->languages = static_cast<LONG>(LanguageState::LanguagesSetting());
             g_mappedState->hinglish = LanguageState::IsHinglishSetting() ? 1 : 0;
+            g_mappedState->barTheme = static_cast<LONG>(LanguageState::BarThemeSetting());
+            g_mappedState->barCompact = LanguageState::IsBarCompactSetting() ? 1 : 0;
+            g_mappedState->barOpacity = static_cast<LONG>(LanguageState::BarOpacitySetting());
         }
     }
 
@@ -573,6 +582,125 @@ namespace LanguageState
             g_mappedState->highlightColor = highlight.color;
             g_mappedState->highlightStrong = highlight.strong ? 1 : 0;
         }
+    }
+
+    static BarTheme ClampBarTheme(long value)
+    {
+        if (value == static_cast<long>(BarTheme::Dark))
+            return BarTheme::Dark;
+        if (value == static_cast<long>(BarTheme::Light))
+            return BarTheme::Light;
+        return BarTheme::Auto;
+    }
+
+    static int ClampBarOpacity(long value)
+    {
+        if (value <= 0)
+            return kDefaultBarOpacity;
+        if (value < kMinBarOpacity)
+            return kMinBarOpacity;
+        if (value > 255)
+            return 255;
+        return static_cast<int>(value);
+    }
+
+    int BarOpacityPresetIndex(int opacity)
+    {
+        int bestIndex = 0;
+        int bestDist = 256;
+        for (int i = 0; i < kBarOpacityPresetCount; ++i)
+        {
+            int dist = opacity > kBarOpacityPresets[i] ? (opacity - kBarOpacityPresets[i]) : (kBarOpacityPresets[i] - opacity);
+            if (dist < bestDist)
+            {
+                bestDist = dist;
+                bestIndex = i;
+            }
+        }
+        return bestIndex;
+    }
+
+    BarTheme ReadBarTheme()
+    {
+        return ReadBarAppearance().theme;
+    }
+
+    BarTheme BarThemeSetting()
+    {
+        return ClampBarTheme(static_cast<long>(ReadDwordFromRegistry(L"BarTheme", static_cast<DWORD>(BarTheme::Auto))));
+    }
+
+    void WriteBarTheme(BarTheme theme)
+    {
+        DWORD value = static_cast<DWORD>(ClampBarTheme(static_cast<long>(theme)));
+        WriteDwordToRegistry(L"BarTheme", value);
+        EnsureMappingOpenForWrite();
+        if (g_mappedState != nullptr)
+            g_mappedState->barTheme = static_cast<LONG>(value);
+    }
+
+    bool IsBarCompact()
+    {
+        return ReadBarAppearance().compact;
+    }
+
+    bool IsBarCompactSetting()
+    {
+        return ReadDwordFromRegistry(L"BarCompact", 0) != 0;
+    }
+
+    void WriteBarCompact(bool compact)
+    {
+        WriteDwordToRegistry(L"BarCompact", compact ? 1 : 0);
+        EnsureMappingOpenForWrite();
+        if (g_mappedState != nullptr)
+            g_mappedState->barCompact = compact ? 1 : 0;
+    }
+
+    int ReadBarOpacity()
+    {
+        return ReadBarAppearance().opacity;
+    }
+
+    int BarOpacitySetting()
+    {
+        return ClampBarOpacity(static_cast<long>(ReadDwordFromRegistry(L"BarOpacity", kDefaultBarOpacity)));
+    }
+
+    void WriteBarOpacity(int opacity)
+    {
+        int clamped = ClampBarOpacity(opacity);
+        WriteDwordToRegistry(L"BarOpacity", static_cast<DWORD>(clamped));
+        EnsureMappingOpenForWrite();
+        if (g_mappedState != nullptr)
+            g_mappedState->barOpacity = static_cast<LONG>(clamped);
+    }
+
+    BarAppearance ReadBarAppearance()
+    {
+        BarAppearance result;
+        result.highlight = HighlightSetting();
+        result.theme = BarThemeSetting();
+        result.compact = IsBarCompactSetting();
+        result.opacity = BarOpacitySetting();
+
+        HANDLE mapping = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
+        if (mapping == nullptr)
+            return result;
+
+        LPVOID view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedState));
+        if (view != nullptr)
+        {
+            const SharedState *state = static_cast<const SharedState *>(view);
+            result.highlight.color = state->highlightColor;
+            result.highlight.strong = state->highlightStrong != 0;
+            result.theme = ClampBarTheme(state->barTheme);
+            result.compact = state->barCompact != 0;
+            result.opacity = ClampBarOpacity(state->barOpacity);
+            UnmapViewOfFile(view);
+        }
+        CloseHandle(mapping);
+        return result;
     }
 }
 

@@ -1151,8 +1151,12 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
         // over their cursor on every keystroke.
         if (LanguageState::IsPopupVisible() && !_clickedSinceKey)
         {
-            LanguageState::Highlight highlight = LanguageState::ReadHighlight();
-            HighlightColors::Colors colors = HighlightColors::Resolve(highlight.color, highlight.strong);
+            LanguageState::BarAppearance appearance = LanguageState::ReadBarAppearance();
+            bool darkMode = appearance.theme == LanguageState::BarTheme::Dark ||
+                (appearance.theme == LanguageState::BarTheme::Auto && CandidateWindow::SystemUsesDarkMode());
+            HighlightColors::Colors colors = HighlightColors::ResolveForTheme(
+                appearance.highlight.color, appearance.highlight.strong, darkMode);
+            _caretOverlay.SetAppearance(darkMode, appearance.compact, static_cast<BYTE>(appearance.opacity));
             _caretOverlay.SetActiveColors(colors.fill, colors.text);
             _caretOverlay.SetCandidates(L"\"" + bar.word + L"\"", bar.middle, bar.right, bar.middleActive);
             _caretOverlay.ShowAt(rect);
