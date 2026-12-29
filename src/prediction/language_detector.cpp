@@ -198,6 +198,14 @@ LanguageDetector::Language LanguageDetector::Likeliest(std::wstring_view textBef
     return Pick(textBeforeCaret, first, typed, lastWordTyped, allowed, 0.0f, 0);
 }
 
+float LanguageDetector::Against(Language a, Language b, const std::vector<CountedWord> &words) const
+{
+    float evidence = 0.0f;
+    for (const CountedWord &counted : words)
+        evidence += counted.weight * PairEvidence(a, b, counted.word);
+    return evidence;
+}
+
 LanguageDetector::Language LanguageDetector::Pick(std::wstring_view textBeforeCaret, Language selected,
     const TypedWords *typed, bool lastWordTyped, unsigned allowed, float bias, int wordsToSwitch) const
 {
@@ -205,7 +213,7 @@ LanguageDetector::Language LanguageDetector::Pick(std::wstring_view textBeforeCa
     // one, word by word (with two languages exactly the German/English
     // evidence above): it takes over when its evidence beats the tray's
     // bias and enough words are clearly not the selected one's. Of several,
-    // the one with the most evidence: that tells related languages apart.
+    // the one that wins against the others.
     // Asking for words clear against every language taking part instead
     // left Spanish next to Portuguese and Italian, which share most words,
     // in the tray's language half the time.
@@ -222,7 +230,6 @@ LanguageDetector::Language LanguageDetector::Pick(std::wstring_view textBeforeCa
 
     std::vector<CountedWord> words = CountedWords(textBeforeCaret, typed, lastWordTyped);
     Language detected = selected;
-    float best = bias;
     for (int c = 0; c < candidateCount; ++c)
     {
         Language language = candidates[c];
@@ -245,11 +252,13 @@ LanguageDetector::Language LanguageDetector::Pick(std::wstring_view textBeforeCa
             if (said >= settings.clearWordEvidence)
                 ++clear;
         }
-        if (evidence > best && clear >= wordsToSwitch)
-        {
-            best = evidence;
+        if (clear < wordsToSwitch || evidence <= bias)
+            continue;
+        // Of two that may both take over, their own counts decide: next to
+        // the tray's language close relatives look alike, their shared words
+        // all say "not the tray's" as loudly as a word can (the cap).
+        if (detected == selected || Against(language, detected, words) > 0.0f)
             detected = language;
-        }
     }
     return detected;
 }

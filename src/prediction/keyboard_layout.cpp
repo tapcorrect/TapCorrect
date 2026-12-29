@@ -26,7 +26,12 @@ KeyboardLayout::KeyboardLayout(std::wstring_view top, std::wstring_view middle, 
     _rows[0] = ToLower(top);
     _rows[1] = ToLower(middle);
     _rows[2] = ToLower(bottom);
-    _cyrillic = std::any_of(_rows[0].begin(), _rows[0].end(), IsCyrillic);
+    // The first key may be a mark (Greek: the question mark).
+    for (wchar_t key : _rows[0])
+    {
+        if (AlphabetOf(key) != Alphabet::Latin)
+            _alphabet = AlphabetOf(key);
+    }
 
     // Key i of a row touches keys i-1 and i+1 beside it, keys i and i+1 of
     // the row above (shifted left of it), and keys i-1 and i of the row
@@ -86,7 +91,7 @@ bool KeyboardLayout::AreAdjacent(wchar_t a, wchar_t b) const
     a = static_cast<wchar_t>(Casing::Lower(a));
     b = static_cast<wchar_t>(Casing::Lower(b));
     // The bits mean the letters of the keyboard's own alphabet.
-    if (IsCyrillic(a) != _cyrillic || IsCyrillic(b) != _cyrillic)
+    if (AlphabetOf(a) != _alphabet || AlphabetOf(b) != _alphabet)
         return false;
     int bitA = LetterBitIndex(a), bitB = LetterBitIndex(b);
     if (bitA != kOtherLetterBit && bitB != kOtherLetterBit)

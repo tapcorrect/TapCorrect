@@ -74,7 +74,7 @@ private:
     // (as bits, letter_mask.h) and lengths alone - cheap, so that most of a
     // bucket never needs the real distance.
     float LowerBound(uint32_t letters, size_t length, uint32_t otherLetters, size_t otherLength,
-        bool cyrillic) const;
+        Alphabet alphabet) const;
 
     const Dictionary &_dictionary;
     KeyboardLayout _keyboard;

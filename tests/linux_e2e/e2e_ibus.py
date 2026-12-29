@@ -411,9 +411,14 @@ def english(d):
 
     # A word no list knows, finished three times, is learned.
     for _ in range(3):
-        d.start(); d.type('1 Qwzxvy ')
+        d.start(); d.type('1 Qwzxvy '); d.settle('1 Qwzxvy ')
     learned = os.path.join(os.environ['XDG_DATA_HOME'], 'tapcorrect', 'learned_words.txt')
-    words = open(learned, encoding='utf-8').read() if os.path.exists(learned) else ''
+    # The keys are still on their way on a busy PC.
+    for _ in range(50):
+        words = open(learned, encoding='utf-8').read() if os.path.exists(learned) else ''
+        if 'Qwzxvy' in words:
+            break
+        time.sleep(0.1)
     d.check('typed three times: learned', 'Qwzxvy' in words, 'Qwzxvy in the file', words)
 
     # Off: every key is the app's.

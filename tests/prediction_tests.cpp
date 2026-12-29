@@ -69,12 +69,17 @@ namespace
     // The Spanish engine, for the audits' keyboard (AuditKeyboard).
     const SuggestionEngine *g_spanishEngine = nullptr;
     const SuggestionEngine *g_swedishEngine = nullptr;
+    const SuggestionEngine *g_norwegianEngine = nullptr;
+    const SuggestionEngine *g_danishEngine = nullptr;
 
     const SuggestionEngine *g_indonesianEngine = nullptr;
     const SuggestionEngine *g_polishEngine = nullptr;
     const SuggestionEngine *g_ukrainianEngine = nullptr;
     const SuggestionEngine *g_russianEngine = nullptr;
     const SuggestionEngine *g_turkishEngine = nullptr;
+    const SuggestionEngine *g_czechEngine = nullptr;
+    const SuggestionEngine *g_greekEngine = nullptr;
+    const SuggestionEngine *g_romanianEngine = nullptr;
     const SuggestionEngine *g_frenchEngine = nullptr;
     const SuggestionEngine *g_dutchEngine = nullptr;
     const SuggestionEngine *g_portugueseEngine = nullptr;
@@ -115,7 +120,8 @@ namespace
                 : Languages::FromShortCode(fields[0].substr(0, fields[0].find(L'/')));
             std::wstring keyboard = fields.empty() || fields[0].find(L'/') == std::wstring::npos
                 ? L"qwerty" : fields[0].substr(fields[0].find(L'/') + 1);
-            static constexpr std::wstring_view kKeyboards[] = { L"qwerty", L"qwertz", L"es", L"it", L"pt", L"fr", L"sv", L"ru", L"uk", L"tr", L"swiss" };
+            static constexpr std::wstring_view kKeyboards[] = { L"qwerty", L"qwertz", L"es", L"it", L"pt", L"fr", L"sv", L"ru", L"uk", L"tr", L"cs", L"ro", L"el",
+                L"da", L"nb", L"swiss" };
             if (fields.size() < 3 || fields.size() > 4 || !language ||
                 std::find(std::begin(kKeyboards), std::end(kKeyboards), keyboard) == std::end(kKeyboards))
             {
@@ -867,7 +873,7 @@ namespace
         const bool turkish = &engine == g_turkishEngine;
         Casing::DottedIScope dottedI(turkish);
         // A Cyrillic or Turkish keyboard's own letters, else the Latin ones.
-        const std::wstring letters = turkish || keyboard.IsCyrillicLayout() ? keyboard.Keys()
+        const std::wstring letters = turkish || keyboard.LettersAlphabet() != Alphabet::Latin ? keyboard.Keys()
             : std::wstring(L"abcdefghijklmnopqrstuvwxyz") + wchar_t(0x00E4) + wchar_t(0x00F6) + wchar_t(0x00FC) +
                 wchar_t(0x00F1);
 
@@ -1451,6 +1457,30 @@ namespace
         // Turkish without its marks: sicak, agac
         run(L"Turkish", L"s\x0131" L"cak 500\na\x011F" L"a\x00E7 700\n", TurkishKeyboard(), {
             { L"sicak", L"s\x0131" L"cak" }, { L"agac", L"a\x011F" L"a\x00E7" } });
+        // Czech and Romanian without theirs: prilis, zlutoucky; tara, si asa
+        run(L"Czech", L"p\x0159\x00EDli\x0161 900\n\x017Elu\x0165ou\x010Dk\x00FD 300\n", CzechKeyboard(), {
+            { L"prilis", L"p\x0159\x00EDli\x0161" }, { L"zlutoucky", L"\x017Elu\x0165ou\x010Dk\x00FD" } });
+        run(L"Romanian", L"\x021B" L"ar\x0103 900\n\x00EEn\x021B" L"elege 800\n", RomanianKeyboard(), {
+            { L"tara", L"\x021B" L"ar\x0103" }, { L"intelege", L"\x00EEn\x021B" L"elege" } });
+        // Greek: the tonos left out, the common sigma at the end, a
+        // neighbouring key, two letters swapped (kalimera, dromos)
+        run(L"Greek", L"\x03BA\x03B1\x03BB\x03B7\x03BC\x03AD\x03C1\x03B1 5000\n\x03B4\x03C1\x03CC\x03BC\x03BF\x03C2 900\n", GreekKeyboard(), {
+            { L"\x03BA\x03B1\x03BB\x03B7\x03BC\x03B5\x03C1\x03B1", L"\x03BA\x03B1\x03BB\x03B7\x03BC\x03AD\x03C1\x03B1" },
+            { L"\x03B4\x03C1\x03CC\x03BC\x03BF\x03C3", L"\x03B4\x03C1\x03CC\x03BC\x03BF\x03C2" },
+            { L"\x03BA\x03B1\x03BB\x03B7\x03BD\x03AD\x03C1\x03B1", L"\x03BA\x03B1\x03BB\x03B7\x03BC\x03AD\x03C1\x03B1" },
+            { L"\x03BA\x03B1\x03BB\x03BC\x03B7\x03AD\x03C1\x03B1", L"\x03BA\x03B1\x03BB\x03B7\x03BC\x03AD\x03C1\x03B1" } });
+        bool more = true;
+        for (wchar_t c : { 0x010D, 0x010F, 0x011B, 0x0148, 0x0159, 0x0161, 0x0165, 0x016F, 0x017E, 0x0103, 0x0219, 0x021B,
+                0x03B1, 0x03C3, 0x03C9, 0x03CA, 0x03AC, 0x03AD, 0x03AE, 0x03AF, 0x03CC, 0x03CD, 0x03CE })
+        {
+            wchar_t small = static_cast<wchar_t>(c);
+            more = more && Casing::Upper(small) != small && Casing::Lower(Casing::Upper(small)) == small &&
+                Casing::Base(Casing::Base(small)) == Casing::Base(small);
+        }
+        Check(L"alphabets: every Czech, Romanian and Greek small letter has its capital", more);
+        Check(L"alphabets: the final sigma has the same capital", Casing::Upper(0x03C2) == 0x03A3 && Casing::Lower(0x03A3) == 0x03C3);
+        Check(L"alphabets: neighbouring keys on a Greek keyboard",
+            GreekKeyboard().AreAdjacent(0x03BC, 0x03BD) && !GreekKeyboard().AreAdjacent(0x03B1, 0x03BC) && !GreekKeyboard().AreAdjacent(L'a', 0x03C3));
     }
 
     // Ukrainian: its alphabet is its own, and the apostrophe in any of its
@@ -1485,6 +1515,30 @@ namespace
         Check(L"uk: words the list has are not unknown words", !ukrainian.IsUnknownWord(L"\x043C'\x044F\x0447") &&
             !ukrainian.IsUnknownWord(L"\x043C\x2019\x044F\x0447") && !ukrainian.IsUnknownWord(L"\x043C\x02BC\x044F\x0447") &&
             !ukrainian.IsUnknownWord(L"\x043F\x0440\x0438\x0432\x0456\x0442"));
+    }
+
+    // Greek: an alphabet of its own, so the script picks it; the Greek
+    // question mark ends a sentence, capitals stay.
+    void RunGreekChecks(std::array<SuggestionEngine, Languages::kCount> &engines)
+    {
+        using Language = LanguageDetector::Language;
+        LanguageDetector detector;
+        for (int i = 0; i < LanguageDetector::kLanguageCount; ++i)
+            detector.SetDictionary(static_cast<Language>(i), &engines[i].GetPredictor().GetDictionary());
+        const unsigned greek = LanguageDetector::Bit(Language::Greek);
+        const unsigned all = LanguageDetector::kAllLanguages;
+        const std::wstring text = L"\x0394\x03B5\x03BD \x03BE\x03AD\x03C1\x03C9 \x03C4\x03B9 \x03BD\x03B1";
+        for (Language tray : { Language::English, Language::German, Language::Russian, Language::Turkish })
+        {
+            Check(L"detect: Greek with the tray on " + std::wstring(Languages::InfoOf(tray).englishName),
+                detector.Likeliest(text, Language::Greek, nullptr, true, greek) == Language::Greek &&
+                    detector.Detect(text, tray, nullptr, true, all) == Language::Greek);
+        }
+        Check(L"detect: German with the tray on Greek",
+            detector.Detect(L"Ich glaube, das ist", Language::Greek, nullptr, true, all) == Language::German);
+        Check(L"detect: English with the tray on Greek",
+            detector.Detect(L"I think this is", Language::Greek, nullptr, true, all) == Language::English);
+        Check(L"el: Greek words are in Greek letters only", LanguageDetector::WithLettersOf(L"\x03BA\x03B1\x03BB\x03AC", greek) == greek);
     }
 
     // Turkish: detection next to the others, and the two letters i where
@@ -1529,6 +1583,50 @@ namespace
             Casing::Lower(L'I') == L'i' && engines[static_cast<int>(Language::English)].Suggest(L"1 Internet", true).middle != L"\x0130nternet");
     }
 
+    // Romanian: detection next to the others, Italian above all, and the
+    // letters old keyboards write. Its cases are in suggestion_cases.txt.
+    void RunRomanianChecks(std::array<SuggestionEngine, Languages::kCount> &engines)
+    {
+        using Language = LanguageDetector::Language;
+        LanguageDetector detector(engines[static_cast<int>(Language::English)].GetPredictor().GetDictionary(),
+            engines[static_cast<int>(Language::German)].GetPredictor().GetDictionary());
+        for (const Languages::Info &info : Languages::kTable)
+            detector.SetDictionary(info.language, &engines[static_cast<int>(info.language)].GetPredictor().GetDictionary());
+        const unsigned all = LanguageDetector::kAllLanguages;
+        const unsigned noRomanian = all & ~LanguageDetector::Bit(Language::Romanian);
+        Check(L"detect: Romanian with the tray on English",
+            detector.Detect(L"Nu \x0219tiu ce s\x0103 fac", Language::English, nullptr, true, all) == Language::Romanian);
+        Check(L"detect: Romanian typed without marks",
+            detector.Detect(L"Eu nu stiu ce vrei sa", Language::English, nullptr, true, all) == Language::Romanian);
+        for (const Languages::Info &info : Languages::kTable)
+        {
+            if (info.language == Language::Romanian || info.script != Languages::Script::Latin)
+                continue;
+            Check(L"detect: Romanian with the tray on " + std::wstring(info.englishName),
+                detector.Detect(L"Ast\x0103zi este o zi foarte frumoas\x0103", info.language, nullptr, true, all) == Language::Romanian);
+        }
+        Check(L"detect: German with the tray on Romanian",
+            detector.Detect(L"Ich glaube, das ist", Language::Romanian, nullptr, true, all) == Language::German);
+        Check(L"detect: English with the tray on Romanian",
+            detector.Detect(L"I think this is", Language::Romanian, nullptr, true, all) == Language::English);
+        Check(L"detect: Italian with the tray on Romanian",
+            detector.Detect(L"Non so che cosa fare", Language::Romanian, nullptr, true, all) == Language::Italian);
+        Check(L"detect: Romanian not ticked: never Romanian",
+            detector.Detect(L"Nu \x0219tiu ce s\x0103 fac", Language::German, nullptr, true, noRomanian) != Language::Romanian);
+
+        const Dictionary &words = engines[static_cast<int>(Language::Romanian)].GetPredictor().GetDictionary();
+        bool cedilla = false;
+        for (wchar_t first : { L's', L't', L'a' })
+        {
+            for (size_t length = 2; length < 16; ++length)
+            {
+                for (uint32_t index : words.WordsBucket(first, length))
+                    cedilla = cedilla || words.WordAt(index).find_first_of(L"\x015F\x0163") != std::wstring_view::npos;
+            }
+        }
+        Check(L"ro: the list writes s and t with a comma, not a cedilla", !cedilla);
+    }
+
     // Swedish: detection next to the others, German above all, and the
     // words with a colon the case file can't type one key at a time.
     void RunSwedishChecks(SuggestionEngine &english, SuggestionEngine &german, SuggestionEngine &spanish,
@@ -1557,6 +1655,103 @@ namespace
             detector.Detect(L"Er hat in der", Language::German, nullptr, true, all) == Language::German);
     }
 
+    // Czech: detection next to the others, Polish the closest of them. Its
+    // cases are in suggestion_cases.txt.
+    void RunCzechChecks(std::array<SuggestionEngine, Languages::kCount> &engines)
+    {
+        using Language = LanguageDetector::Language;
+        LanguageDetector detector(engines[static_cast<int>(Language::English)].GetPredictor().GetDictionary(),
+            engines[static_cast<int>(Language::German)].GetPredictor().GetDictionary());
+        for (const Languages::Info &info : Languages::kTable)
+        {
+            if (info.language != Language::English && info.language != Language::German)
+                detector.SetDictionary(info.language, &engines[static_cast<int>(info.language)].GetPredictor().GetDictionary());
+        }
+        const unsigned all = LanguageDetector::kAllLanguages;
+        const unsigned noCzech = all & ~LanguageDetector::Bit(Language::Czech);
+        Check(L"detect: Czech with the tray on English",
+            detector.Detect(L"Nev\x00EDm, co to je", Language::English, nullptr, true, all) == Language::Czech);
+        Check(L"detect: Czech with the tray on German",
+            detector.Detect(L"Moc r\x00E1" L"da t\x011B zase vid\x00EDm", Language::German, nullptr, true, all) == Language::Czech);
+        Check(L"detect: Czech typed without marks",
+            detector.Detect(L"nevim jestli to bude dneska", Language::English, nullptr, true, all) == Language::Czech);
+        Check(L"detect: Czech with the tray on Polish",
+            detector.Detect(L"Kdy\x017E jsem byl mal\x00FD", Language::Polish, nullptr, true, all) == Language::Czech);
+        Check(L"detect: German with the tray on Czech",
+            detector.Detect(L"Ich glaube, das ist", Language::Czech, nullptr, true, all) == Language::German);
+        Check(L"detect: English with the tray on Czech",
+            detector.Detect(L"I think this is", Language::Czech, nullptr, true, all) == Language::English);
+        Check(L"detect: Polish with the tray on Czech",
+            detector.Detect(L"Nie wiem co to jest", Language::Czech, nullptr, true, all) == Language::Polish);
+        Check(L"detect: Czech not ticked: never Czech",
+            detector.Detect(L"Nev\x00EDm, co to je", Language::German, nullptr, true, noCzech) != Language::Czech);
+        SuggestionEngine &czech = engines[static_cast<int>(Language::Czech)];
+        Check(L"cs: words the list has are not unknown words", !czech.IsUnknownWord(L"d\x011Bkuji"));
+    }
+
+    // Norwegian: detection next to the others, Swedish and German above all.
+    void RunNorwegianChecks(std::array<SuggestionEngine, Languages::kCount> &engines)
+    {
+        using Language = LanguageDetector::Language;
+        LanguageDetector detector(engines[static_cast<int>(Language::English)].GetPredictor().GetDictionary(),
+            engines[static_cast<int>(Language::German)].GetPredictor().GetDictionary());
+        for (int i = 0; i < LanguageDetector::kLanguageCount; ++i)
+            detector.SetDictionary(static_cast<Language>(i), &engines[i].GetPredictor().GetDictionary());
+        const unsigned all = LanguageDetector::kAllLanguages;
+        const unsigned noNorwegian = all & ~LanguageDetector::Bit(Language::Norwegian);
+        Check(L"detect: Norwegian with the tray on English",
+            detector.Detect(L"Jeg vet ikke hva det er", Language::English, nullptr, true, all) == Language::Norwegian);
+        Check(L"detect: Norwegian with the tray on German",
+            detector.Detect(L"Vi skal g\x00E5 og spise", Language::German, nullptr, true, all) == Language::Norwegian);
+        Check(L"detect: Norwegian with the tray on Swedish",
+            detector.Detect(L"Jeg vet ikke hvorfor de gj\x00F8r", Language::Swedish, nullptr, true, all) == Language::Norwegian);
+        Check(L"detect: Swedish with the tray on Norwegian",
+            detector.Detect(L"Jag vet inte vad det \x00E4r", Language::Norwegian, nullptr, true, all) == Language::Swedish);
+        const struct { Language other; const wchar_t *text; const wchar_t *name; } others[] = {
+            { Language::English, L"I think this is", L"English" },
+            { Language::German, L"Ich glaube, das ist", L"German" },
+            { Language::Dutch, L"Ik weet niet wat", L"Dutch" },
+            { Language::Spanish, L"No s\x00E9 lo que quieres", L"Spanish" },
+            { Language::Italian, L"Non ho visto niente di", L"Italian" },
+            { Language::French, L"Je ne sais pas ce que", L"French" },
+            { Language::Polish, L"Nie wiem co to jest", L"Polish" },
+        };
+        for (const auto &o : others)
+        {
+            Check(std::wstring(L"detect: ") + o.name + L" with the tray on Norwegian",
+                detector.Detect(o.text, Language::Norwegian, nullptr, true, all) == o.other);
+        }
+        Check(L"detect: Norwegian not ticked: never Norwegian",
+            detector.Detect(L"Jeg vet ikke hva det er", Language::German, nullptr, true, noNorwegian) != Language::Norwegian);
+        SuggestionEngine &norwegian = engines[static_cast<int>(Language::Norwegian)];
+        Check(L"nb: a compound is not an unknown word to learn", !norwegian.IsUnknownWord(L"sykehusseng"));
+    }
+
+    // Danish: detection next to the others, Swedish above all.
+    void RunDanishChecks(std::array<SuggestionEngine, Languages::kCount> &engines)
+    {
+        using Language = LanguageDetector::Language;
+        LanguageDetector detector;
+        for (int i = 0; i < LanguageDetector::kLanguageCount; ++i)
+            detector.SetDictionary(static_cast<Language>(i), &engines[i].GetPredictor().GetDictionary());
+        const unsigned all = LanguageDetector::kAllLanguages;
+        const unsigned noDanish = all & ~LanguageDetector::Bit(Language::Danish);
+        const wchar_t *danish = L"Jeg ved ikke hvad det er";
+        for (Language tray : { Language::English, Language::German, Language::Swedish })
+        {
+            Check(L"detect: Danish with the tray on " + std::wstring(Languages::InfoOf(tray).englishName),
+                detector.Detect(danish, tray, nullptr, true, all) == Language::Danish);
+        }
+        Check(L"detect: Swedish with the tray on Danish",
+            detector.Detect(L"Jag vet inte vad det \x00E4r", Language::Danish, nullptr, true, all) == Language::Swedish);
+        Check(L"detect: German with the tray on Danish",
+            detector.Detect(L"Ich glaube, das ist", Language::Danish, nullptr, true, all) == Language::German);
+        Check(L"detect: English with the tray on Danish",
+            detector.Detect(L"I think this is", Language::Danish, nullptr, true, all) == Language::English);
+        Check(L"detect: Danish not ticked: never Danish",
+            detector.Detect(danish, Language::German, nullptr, true, noDanish) != Language::Danish);
+    }
+
     KeyboardLayout AuditKeyboard(const SuggestionEngine &engine)
     {
         return &engine == g_spanishEngine ? SpanishKeyboard()
@@ -1569,6 +1764,11 @@ namespace
             : &engine == g_russianEngine ? RussianKeyboard()
             : &engine == g_indonesianEngine ? KeyboardLayout::Qwerty()
             : &engine == g_turkishEngine ? TurkishKeyboard()
+            : &engine == g_czechEngine ? CzechKeyboard()
+            : &engine == g_greekEngine ? GreekKeyboard()
+            : &engine == g_norwegianEngine ? NorwegianKeyboard()
+            : &engine == g_danishEngine ? DanishKeyboard()
+            : &engine == g_romanianEngine ? RomanianKeyboard()
             : &engine == g_swedishEngine ? SwedishKeyboard() : KeyboardLayout::Qwertz();
     }
 }
@@ -1807,6 +2007,8 @@ static int Run(int argc, wchar_t **argv)
     g_spanishEngine = &spanish;
     SuggestionEngine &swedish = engines[static_cast<int>(Languages::Language::Swedish)];
     g_swedishEngine = &swedish;
+    g_norwegianEngine = &engines[static_cast<int>(Languages::Language::Norwegian)];
+    g_danishEngine = &engines[static_cast<int>(Languages::Language::Danish)];
     SuggestionEngine &indonesian = engines[static_cast<int>(Languages::Language::Indonesian)];
     g_indonesianEngine = &indonesian;
     SuggestionEngine &polish = engines[static_cast<int>(Languages::Language::Polish)];
@@ -1816,6 +2018,9 @@ static int Run(int argc, wchar_t **argv)
     g_russianEngine = &engines[static_cast<int>(Languages::Language::Russian)];
     SuggestionEngine &turkish = engines[static_cast<int>(Languages::Language::Turkish)];
     g_turkishEngine = &turkish;
+    g_czechEngine = &engines[static_cast<int>(Languages::Language::Czech)];
+    g_greekEngine = &engines[static_cast<int>(Languages::Language::Greek)];
+    g_romanianEngine = &engines[static_cast<int>(Languages::Language::Romanian)];
     SuggestionEngine &french = engines[static_cast<int>(Languages::Language::French)];
     g_frenchEngine = &french;
     SuggestionEngine &dutch = engines[static_cast<int>(Languages::Language::Dutch)];
@@ -1964,6 +2169,11 @@ static int Run(int argc, wchar_t **argv)
     RunSwedishChecks(english, german, spanish, italian, swedish);
     RunUkrainianChecks(english, german, ukrainian, engines[static_cast<int>(Languages::Language::Russian)]);
     RunTurkishChecks(engines);
+    RunCzechChecks(engines);
+    RunGreekChecks(engines);
+    RunNorwegianChecks(engines);
+    RunDanishChecks(engines);
+    RunRomanianChecks(engines);
 
     wprintf(L"%d passed, %d failed\n", PassedChecks(), FailedChecks());
     return FailedChecks();

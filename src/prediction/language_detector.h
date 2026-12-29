@@ -136,6 +136,9 @@ private:
     // The words that count, nearest the caret first, with their weight.
     std::vector<CountedWord> CountedWords(std::wstring_view text, const TypedWords *typed, bool lastWordTyped) const;
 
+    // How much more the words speak for a than for b.
+    float Against(Language a, Language b, const std::vector<CountedWord> &words) const;
+
     Language Pick(std::wstring_view text, Language selected, const TypedWords *typed, bool lastWordTyped,
         unsigned allowed, float bias, int wordsToSwitch) const;
 

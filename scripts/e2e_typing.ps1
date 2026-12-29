@@ -1193,7 +1193,11 @@ try {
             @{ Name = "pl"; Number = 7; Typed = "zrobic"; Expected = "zrobi$([char]0x0107)" },
             @{ Name = "sv"; Number = 8; Typed = "ocksa"; Expected = "ocks$([char]0x00E5)" },
             @{ Name = "id"; Number = 11; Typed = "tdak"; Expected = "tidak" },
-            @{ Name = "tr"; Number = 12; Typed = "guzel"; Expected = "g$([char]0x00FC)zel" })
+            @{ Name = "tr"; Number = 12; Typed = "guzel"; Expected = "g$([char]0x00FC)zel" },
+            @{ Name = "cs"; Number = 13; Typed = "prilis"; Expected = "p$([char]0x0159)$([char]0x00ED)li$([char]0x0161)" },
+            @{ Name = "nb"; Number = 15; Typed = "ogsa"; Expected = "ogs$([char]0x00E5)" },
+            @{ Name = "da"; Number = 16; Typed = "ogsa"; Expected = "ogs$([char]0x00E5)" },
+            @{ Name = "ro"; Number = 17; Typed = "multumesc"; Expected = "mul$([char]0x021B)umesc" })
         foreach ($other in $others) {
             Clear-Field
             [void][PiE2E]::SetSharedField(52, 3 -bor (1 -shl $other.Number))
@@ -1218,7 +1222,11 @@ try {
         $keyboards = @(
             @{ Name = "ru"; Number = 10; Layout = "00000419"; Tray = 0; Keys = "ghbdnt"; Expected = -join [char[]](0x43F, 0x440, 0x438, 0x432, 0x435, 0x442) },
             @{ Name = "uk"; Number = 9; Layout = "00000422"; Tray = 0; Keys = "ghbdns"; Expected = -join [char[]](0x43F, 0x440, 0x438, 0x432, 0x456, 0x442) },
-            @{ Name = "tr"; Number = 12; Layout = "0000041F"; Tray = 12; Keys = "isik"; Expected = -join [char[]](0x131, 0x15F, 0x131, 0x6B) })
+            @{ Name = "tr"; Number = 12; Layout = "0000041F"; Tray = 12; Keys = "isik"; Expected = -join [char[]](0x131, 0x15F, 0x131, 0x6B) },
+            @{ Name = "el"; Number = 14; Layout = "00000408"; Tray = 0; Keys = "kalhmera"; Expected = -join [char[]](0x3BA, 0x3B1, 0x3BB, 0x3B7, 0x3BC, 0x3AD, 0x3C1, 0x3B1) },
+            # Czech has marked letters where others have digits: e with caron
+            # is on the 2, and the 1 writes a plus.
+            @{ Name = "cs"; Number = 13; Layout = "00000405"; Tray = 13; Keys = "m2sot"; Expected = "m$([char]0x011B)sto"; Before = "+" })
         foreach ($keyboard in $keyboards) {
             [void][PiE2E]::SetSharedField(52, 3 -bor (1 -shl $keyboard.Number))
             [void][PiE2E]::SetSharedField(0, $keyboard.Tray)
@@ -1227,7 +1235,8 @@ try {
             Clear-Field
             [PiE2E]::TypeText("1 $($keyboard.Keys)"); Settle 900
             [PiE2E]::Tap(0x20); Settle 700
-            Check "$($keyboard.Name) keyboard: keys $($keyboard.Keys) + Space -> corrected" "1 $($keyboard.Expected) "
+            $before = if ($keyboard.Before) { $keyboard.Before } else { "1" }
+            Check "$($keyboard.Name) keyboard: keys $($keyboard.Keys) + Space -> corrected" "$before $($keyboard.Expected) "
         }
         [void][PiE2E]::SwitchLayout($hwnd, $null)
         [void][PiE2E]::SetSharedField(52, 7)

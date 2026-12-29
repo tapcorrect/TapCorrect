@@ -2018,3 +2018,416 @@ tr/tr | 1 anlayamıyorsunuz | 1 anlayamıyorsunuz
 tr/tr | 1 Bartın | 1 Bartın
 tr/tr | 1 Hatay | 1 Hatay
 tr/tr | 1 Arif | 1 Arif
+
+# Czech. Very often typed without its accents and carons ...
+cs/cs | 1 dekuji | 1 děkuji
+cs/cs | 1 prosim | 1 prosím
+cs/cs | 1 protoze | 1 protože
+cs/cs | 1 kdyz | 1 když
+cs/cs | 1 neni | 1 není
+cs/cs | 1 nevim | 1 nevím
+cs/cs | 1 diky | 1 díky
+cs/cs | 1 vsechno | 1 všechno
+cs/cs | 1 clovek | 1 člověk
+cs/cs | 1 vubec | 1 vůbec
+cs/cs | 1 zitra | 1 zítra
+cs/cs | 1 krasny | 1 krásný
+cs/cs | 1 jeste | 1 ještě
+cs/cs | 1 stesti | 1 štěstí
+cs/cs | 1 muzes | 1 můžeš
+cs/cs | 1 prijit | 1 přijít
+# ... on an English keyboard too.
+cs | 1 rikam | 1 říkám
+cs | 1 proc | 1 proč
+# Common typos: swapped, neighbouring key, left out, doubled.
+cs/cs | 1 dnse | 1 dnes
+cs/cs | 1 protžoe | 1 protože
+cs/cs | 1 zítrs | 1 zítra
+cs/cs | 1 človk | 1 člověk
+cs/cs | 1 protožee | 1 protože
+cs/cs | 1 děkujii | 1 děkuji
+cs/cs | 1 všehcno | 1 všechno
+cs/cs | 1 pořád | 1 pořád
+# Common misspellings.
+cs/cs | 1 vyjímka | 1 výjimka
+cs/cs | 1 vyjimečně | 1 výjimečně
+cs/cs | 1 standartní | 1 standardní
+# Pairs that are two words both stay.
+cs/cs | 1 byt | 1 byt
+cs/cs | 1 být | 1 být
+cs/cs | 1 rada | 1 rada
+cs/cs | 1 ráda | 1 ráda
+cs/cs | 1 sam | 1 sam
+cs/cs | 1 sám | 1 sám
+cs/cs | 1 tvar | 1 tvar
+cs/cs | 1 tvář | 1 tvář
+cs/cs | 1 dal | 1 dal
+cs/cs | 1 dál | 1 dál
+cs/cs | 1 muže | 1 muže
+cs/cs | 1 může | 1 může
+cs/cs | 1 ze | 1 ze
+cs/cs | 1 že | 1 že
+# Forms the list may lack stay as typed.
+cs/cs | 1 neodpustil | 1 neodpustil
+cs/cs | 1 nejzajímavějším | 1 nejzajímavějším
+cs/cs | 1 zaznamenaném | 1 zaznamenaném
+cs/cs | 1 modelováním | 1 modelováním
+# Sentence start and names.
+cs/cs | ahoj | Ahoj
+cs/cs | Ahoj. jak | Ahoj. Jak
+cs/cs | 1 praha | 1 Praha
+cs/cs | 1 Petr | 1 Petr
+# Abbreviations, and the full stop after one doesn't end the sentence.
+cs/cs | 1 např | 1 např
+cs/cs | 1 tzv | 1 tzv
+cs/cs | 1 apod | 1 apod
+cs/cs | Např. dnes | Např. dnes
+# English words stay.
+cs/cs | 1 the | 1 the
+cs/cs | 1 WiFi | 1 WiFi
+
+# Greek. The tonos is left out most often; a Greek keyboard writes the final
+# sigma with a key of its own.
+el/el | 1 ειναι | 1 είναι
+el/el | 1 ευχαριστω | 1 ευχαριστώ
+el/el | 1 καλημερα | 1 καλημέρα
+el/el | 1 τωρα | 1 τώρα
+el/el | 1 ξερω | 1 ξέρω
+el/el | 1 δουλεια | 1 δουλειά
+el/el | 1 σημερα | 1 σήμερα
+el/el | 1 αυριο | 1 αύριο
+el/el | 1 γιατι | 1 γιατί
+el/el | 1 πολυ | 1 πολύ
+el/el | 1 ενταξει | 1 εντάξει
+el/el | 1 παρακαλω | 1 παρακαλώ
+el/el | 1 μητερα | 1 μητέρα
+el/el | 1 συγγνωμη | 1 συγγνώμη
+el/el | 1 τουσ | 1 τους
+el/el | 1 ελλαδα | 1 Ελλάδα
+el/el | 1 Ελλαδα | 1 Ελλάδα
+el/el | 1 γιαννης | 1 Γιάννης
+# Common typos: left out, neighbouring key, doubled, swapped, the final sigma.
+el/el | 1 παρκαλώ | 1 παρακαλώ
+el/el | 1 ευχσριστώ | 1 ευχαριστώ
+el/el | 1 καλημέτα | 1 καλημέρα
+el/el | 1 καλημρέα | 1 καλημέρα
+el/el | 1 σήμεραα | 1 σήμερα
+el/el | 1 αγαπώω | 1 αγαπώ
+el/el | 1 θέλλω | 1 θέλω
+el/el | 1 σπίιτι | 1 σπίτι
+el/el | 1 καλημέρσ | 1 καλημέρα
+el/el | 1 οικογένια | 1 οικογένεια
+el/el | 1 πρέπι | 1 πρέπει
+# Old accents on words of one syllable, and common misspellings.
+el/el | 1 τί | 1 τι
+el/el | 1 νά | 1 να
+el/el | 1 δέν | 1 δεν
+el/el | 1 πιό | 1 πιο
+el/el | 1 γιά | 1 για
+el/el | 1 συγνωμη | 1 συγγνώμη
+el/el | 1 πολί | 1 πολύ
+el/el | 1 είνε | 1 είναι
+el/el | 1 θέλο | 1 θέλω
+el/el | 1 είμε | 1 είμαι
+el/el | 1 εντάξη | 1 εντάξει
+# Both spellings of a pair stay.
+el/el | 1 που | 1 που
+el/el | 1 πού | 1 πού
+el/el | 1 πως | 1 πως
+el/el | 1 πώς | 1 πώς
+el/el | 1 η | 1 η
+el/el | 1 ή | 1 ή
+el/el | 1 μου | 1 μου
+el/el | 1 μού | 1 μού
+el/el | 1 άλλα | 1 άλλα
+el/el | 1 αλλά | 1 αλλά
+el/el | 1 νόμος | 1 νόμος
+el/el | 1 νομός | 1 νομός
+el/el | 1 πότε | 1 πότε
+el/el | 1 ποτέ | 1 ποτέ
+el/el | 1 έκτος | 1 έκτος
+el/el | 1 εκτός | 1 εκτός
+el/el | 1 πάρα | 1 πάρα
+el/el | 1 παρά | 1 παρά
+el/el | 1 ζέστη | 1 ζέστη
+el/el | 1 ζεστή | 1 ζεστή
+el/el | 1 μια | 1 μια
+el/el | 1 μία | 1 μία
+el/el | 1 πιο | 1 πιο
+el/el | 1 για | 1 για
+# A second accent before a weak pronoun, forms the list may lack, "again".
+el/el | 1 το αυτοκίνητό | 1 το αυτοκίνητό
+el/el | 1 ο άνθρωπός | 1 ο άνθρωπός
+el/el | 1 τηλεόρασή | 1 τηλεόρασή
+el/el | 1 ζωγραφίζαμε | 1 ζωγραφίζαμε
+el/el | 1 ποδηλατάκια | 1 ποδηλατάκια
+el/el | 1 ξαναδιαβάσαμε | 1 ξαναδιαβάσαμε
+el/el | 1 πορτοκαλιές | 1 πορτοκαλιές
+# Polytonic writing stays.
+el/el | 1 βασιλεὺς | 1 βασιλεὺς
+el/el | 1 εἶπαν | 1 εἶπαν
+el/el | 1 σκιές | 1 σκιές
+el/el | 1 ψηλότερός | 1 ψηλότερός
+# Elided words stay, and the word written onto one is corrected on its own.
+el/el | 1 σ' | 1 σ'
+el/el | 1 απ' | 1 απ'
+el/el | 1 γι' | 1 γι'
+el/el | 1 θ' | 1 θ'
+el/el | 1 σ'αγαπώ | 1 σ'αγαπώ
+el/el | 1 σ'αγαπω | 1 σ'αγαπώ
+el/el | 1 απ'εδώ | 1 απ'εδώ
+# A word all in capitals has no accents and stays.
+el/el | 1 ΚΑΛΗΜΕΡΑ | 1 ΚΑΛΗΜΕΡΑ
+el/el | 1 ΕΙΝΑΙ | 1 ΕΙΝΑΙ
+el/el | 1 ΤΟΥΣ | 1 ΤΟΥΣ
+el/el | 1 ΟΔΟΣ | 1 ΟΔΟΣ
+el/el | 1 ΔΕΝ | 1 ΔΕΝ
+# Sentence start: the Greek question mark is a semicolon.
+el/el | καλημέρα | Καλημέρα
+el/el | Γεια; τι | Γεια; Τι
+el/el | 1 κάνεις; καλά | 1 κάνεις; Καλά
+el/el | καλημέρα. ευχαριστώ | καλημέρα. Ευχαριστώ
+el/el | 1 καλημέρα, ευχαριστω | 1 καλημέρα, ευχαριστώ
+el/el | Γεια· τι | Γεια· τι
+# Abbreviations and chat short forms.
+el/el | 1 π.χ | 1 π.χ
+el/el | 1 κ.λπ | 1 κ.λπ
+el/el | 1 δλδ | 1 δλδ
+el/el | 1 τπτ | 1 τπτ
+el/el | 1 ό | 1 ό
+el/el | 1 οκ | 1 οκ
+# On an English keyboard the layout decides nothing: the tonos is restored too.
+el | 1 καλημερα | 1 καλημέρα
+el | 1 ευχαριστω | 1 ευχαριστώ
+
+# Norwegian (Bokmal). A word the list lacks is read with its letters put
+# back, also where they were written out; both words of a real pair stay.
+nb | 1 pa | 1 på
+nb | 1 nar | 1 når
+nb | 1 na | 1 nå
+nb | 1 ogsa | 1 også
+nb | 1 gjore | 1 gjøre
+nb | 1 vaere | 1 være
+nb | 1 horer | 1 hører
+nb | 1 maneder | 1 måneder
+nb | 1 forstar | 1 forstår
+nb | 1 selvfolgelig | 1 selvfølgelig
+nb | 1 sporsmal | 1 spørsmål
+nb | 1 onsker | 1 ønsker
+nb | 1 paa | 1 på
+nb | 1 gaar | 1 går
+nb | 1 kjaerlighet | 1 kjærlighet
+nb | 1 for | 1 for
+nb | 1 før | 1 før
+nb | 1 var | 1 var
+nb | 1 vår | 1 vår
+nb | 1 far | 1 far
+nb | 1 får | 1 får
+nb | 1 sa | 1 sa
+nb | 1 så | 1 så
+nb | 1 mor | 1 mor
+nb | 1 brak | 1 brak
+nb | 1 bråk | 1 bråk
+nb | 1 mate | 1 mate
+nb | 1 måte | 1 måte
+# Both definite forms, and the other pairs Bokmal allows.
+nb | 1 boka | 1 boka
+nb | 1 boken | 1 boken
+nb | 1 jenta | 1 jenta
+nb | 1 jenten | 1 jenten
+nb | 1 sjuk | 1 sjuk
+nb | 1 syk | 1 syk
+nb | 1 hjem | 1 hjem
+nb | 1 heim | 1 heim
+# Words written together and regular endings stay as typed.
+nb | 1 sykehusseng | 1 sykehusseng
+nb | 1 sjokoladekake | 1 sjokoladekake
+nb | 1 barnehagen | 1 barnehagen
+nb | 1 bilene | 1 bilene
+nb | 1 husets | 1 husets
+nb | 1 uvanlig | 1 uvanlig
+nb | 1 solhatten | 1 solhatten
+nb | 1 protestanten | 1 protestanten
+# Nynorsk and dialect words stay as typed.
+nb | 1 ikkje | 1 ikkje
+nb | 1 eg | 1 eg
+nb | 1 kva | 1 kva
+# Written together where Bokmal writes two words.
+nb | 1 idag | 1 i dag
+nb | 1 imorgen | 1 i morgen
+nb | 1 ihvertfall | 1 i hvert fall
+# Sentence start.
+nb | pa | På
+nb | jeg | Jeg
+nb | Ja. ogsa | Ja. Også
+# Names.
+nb | 1 norge | 1 Norge
+nb | 1 oslo | 1 Oslo
+nb | 1 ingrid | 1 Ingrid
+# Plain slips.
+nb | 1 ikek | 1 ikke
+nb | 1 ike | 1 ikke
+nb | 1 jeeg | 1 jeg
+nb | 1 tkak | 1 takk
+nb | 1 hyggelg | 1 hyggelig
+nb | 1 myee | 1 mye
+# Keys next to each other on a Norwegian keyboard.
+nb/nb | 1 ikje | 1 ikke
+nb/nb | 1 kanskhe | 1 kanskje
+# Abbreviations stay.
+nb | 1 osv | 1 osv
+nb | 1 dvs | 1 dvs
+nb | 1 pga | 1 pga
+nb | Se bl.a. det | Se bl.a. det
+nb | Se f.eks. det | Se f.eks. det
+
+# Danish. ae, o with stroke and a ring are typed on their keys, or without
+# them as two letters or the plain one.
+da/da | 1 paa | 1 på
+da/da | 1 ogsaa | 1 også
+da/da | 1 pa | 1 på
+da/da | 1 ogsa | 1 også
+da/da | 1 vaere | 1 være
+da/da | 1 goere | 1 gøre
+da/da | 1 maaske | 1 måske
+da/da | 1 foraeldre | 1 forældre
+da/da | 1 hjaelpe | 1 hjælpe
+da/da | 1 selvfoelgelig | 1 selvfølgelig
+da/da | 1 naar | 1 når
+da/da | 1 gar | 1 går
+da | 1 spoergsmaal | 1 spørgsmål
+# Common typos: swapped, neighbouring key, left out, doubled.
+da/da | 1 jge | 1 jeg
+da/da | 1 ikek | 1 ikke
+da/da | 1 hvorfro | 1 hvorfor
+da/da | 1 tilbge | 1 tilbage
+da/da | 1 venlug | 1 venlig
+da/da | 1 morgrn | 1 morgen
+da/da | 1 arbejed | 1 arbejde
+da/da | 1 sammne | 1 sammen
+da/da | 1 nohet | 1 noget
+da/da | 1 undskyl | 1 undskyld
+da/da | 1 problm | 1 problem
+da/da | 1 skolenn | 1 skolen
+da/da | 1 maden | 1 maden
+# Two words written as one.
+da/da | 1 idag | 1 i dag
+da/da | 1 imorgen | 1 i morgen
+da/da | 1 istedet | 1 i stedet
+# Pairs of real words that both stay.
+da/da | 1 for | 1 for
+da/da | 1 før | 1 før
+da/da | 1 har | 1 har
+da/da | 1 hår | 1 hår
+da/da | 1 var | 1 var
+da/da | 1 vær | 1 vær
+da/da | 1 brud | 1 brud
+da/da | 1 brug | 1 brug
+da/da | 1 sejl | 1 sejl
+da/da | 1 fejl | 1 fejl
+da/da | 1 nogen | 1 nogen
+da/da | 1 nogle | 1 nogle
+da/da | 1 ligge | 1 ligge
+da/da | 1 lægge | 1 lægge
+# Forms and compounds the list lacks stay as typed.
+da/da | 1 sygehussengene | 1 sygehussengene
+da/da | 1 cykelhjelmene | 1 cykelhjelmene
+da/da | 1 sommerhusets | 1 sommerhusets
+da/da | 1 børnehavebørnene | 1 børnehavebørnene
+# Names, sentence start, abbreviations.
+da/da | 1 danmark | 1 Danmark
+da/da | 1 København | 1 København
+da/da | hej. hvordan | hej. Hvordan
+da/da | det er godt. vi | det er godt. Vi
+da/da | jeg hedder peter. han | jeg hedder peter. Han
+da/da | det er bl.a. en | det er bl.a. en
+da/da | frugt, f.eks. æbler | frugt, f.eks. æbler
+da/da | 1 osv | 1 osv
+da/da | 1 dvs | 1 dvs
+da/da | 1 mvh | 1 mvh
+# English words stay.
+da/da | 1 meeting | 1 meeting
+da/da | 1 computer | 1 computer
+
+# Romanian. Very often typed without its marks ...
+ro/ro | 1 si | 1 și
+ro/ro | 1 in | 1 în
+ro/ro | 1 daca | 1 dacă
+ro/ro | 1 asa | 1 așa
+ro/ro | 1 esti | 1 ești
+ro/ro | 1 stiu | 1 știu
+ro/ro | 1 multumesc | 1 mulțumesc
+ro/ro | 1 facut | 1 făcut
+ro/ro | 1 cand | 1 când
+ro/ro | 1 viata | 1 viața
+ro/ro | 1 dupa | 1 după
+ro/ro | 1 fara | 1 fără
+ro/ro | 1 tara | 1 țară
+ro/ro | 1 sotie | 1 soție
+ro/ro | 1 dimineata | 1 dimineața
+ro/ro | 1 intelege | 1 înțelege
+# ... on an English keyboard too.
+ro | 1 multumesc | 1 mulțumesc
+ro | 1 astazi | 1 astăzi
+# Common typos: swapped, neighbouring key, left out, doubled.
+ro/ro | 1 pentur | 1 pentru
+ro/ro | 1 vreua | 1 vreau
+ro/ro | 1 pentrh | 1 pentru
+ro/ro | 1 frumos | 1 frumos
+ro/ro | 1 bnie | 1 bine
+ro/ro | 1 trebue | 1 trebuie
+ro/ro | 1 oamneii | 1 oamenii
+ro/ro | 1 familiee | 1 familie
+ro/ro | 1 prietne | 1 prieten
+# Words written together that are two.
+ro/ro | 1 deasemenea | 1 de asemenea
+ro/ro | 1 deobicei | 1 de obicei
+ro/ro | 1 defapt | 1 de fapt
+# Pairs that are two words both stay.
+ro/ro | 1 casa | 1 casa
+ro/ro | 1 casă | 1 casă
+ro/ro | 1 fata | 1 fata
+ro/ro | 1 față | 1 față
+ro/ro | 1 fată | 1 fată
+ro/ro | 1 sa | 1 sa
+ro/ro | 1 să | 1 să
+ro/ro | 1 ca | 1 ca
+ro/ro | 1 că | 1 că
+ro/ro | 1 peste | 1 peste
+ro/ro | 1 pește | 1 pește
+ro/ro | 1 pană | 1 pană
+ro/ro | 1 până | 1 până
+# The letters as old keyboards write them, with a cedilla, are right too.
+ro/ro | 1 şi | 1 şi
+ro/ro | 1 ţară | 1 ţară
+ro/ro | 1 aşa | 1 aşa
+ro/ro | 1 ţinând | 1 ţinând
+ro/ro | şi | Şi
+ro/ro | ţară | Ţară
+# The spelling from before 1993 stays.
+ro/ro | 1 sînt | 1 sînt
+ro/ro | 1 cînd | 1 cînd
+ro/ro | 1 sîntem | 1 sîntem
+# Words joined with a hyphen.
+ro/ro | 1 s-a | 1 s-a
+ro/ro | 1 într-un | 1 într-un
+ro/ro | 1 mi-a | 1 mi-a
+ro/ro | 1 n-am | 1 n-am
+# Forms of nouns and verbs stay as typed, listed or not.
+ro/ro | 1 calculatoarelor | 1 calculatoarelor
+ro/ro | 1 prietenilor | 1 prietenilor
+ro/ro | 1 neînțeles | 1 neînțeles
+ro/ro | 1 descărcaseră | 1 descărcaseră
+# Sentence start and names.
+ro/ro | bună | Bună
+ro/ro | Merci. bine | Merci. Bine
+ro/ro | în | În
+ro/ro | 1 mihai | 1 Mihai
+ro/ro | 1 românia | 1 România
+# Abbreviations are left as typed.
+ro/ro | 1 dvs | 1 dvs
+ro/ro | 1 nr | 1 nr
+ro/ro | 1 str | 1 str
+ro/ro | 1 pt | 1 pt
+# Roman numerals: "Carol al II".
+ro/ro | 1 II | 1 II

@@ -101,6 +101,15 @@ public:
     // without AltGr): a word that only lacks them is typed that way, however
     // many are missing and however rare the plain spelling looks.
     virtual bool MarksAreLeftOut() const { return false; }
+    // A word left as typed by the way it is written: in Greek one all in
+    // capitals (written without accents, so there is nothing to restore) or
+    // with the older polytonic accents.
+    virtual bool StaysAsTyped(const std::wstring &word, bool allCapitals) const
+    {
+        (void)word;
+        (void)allCapitals;
+        return false;
+    }
     // Whether nouns are written with a capital, so that a capital typed
     // mid-sentence says the word is meant as one (or as a name).
     virtual bool CapitalizesNouns() const { return false; }

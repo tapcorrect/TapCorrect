@@ -100,7 +100,8 @@ function StartWithTextService([switch]$WindowOnly) {
     $before = @(Get-Process msedge -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
     Start-Process -FilePath $edge -ArgumentList "--user-data-dir=`"$profileDir`"", "--no-first-run", "--no-default-browser-check",
         "--disable-features=msEdgeWelcomePage,msEdgeFRE", "--new-window", "about:blank"
-    for ($i = 0; $i -lt 120; $i++) {
+    # Long: on a busy PC the window comes to the front late.
+    for ($i = 0; $i -lt 360; $i++) {
         Start-Sleep -Milliseconds 500
         $window = Get-Process msedge -ErrorAction SilentlyContinue |
             Where-Object { $before -notcontains $_.Id -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1

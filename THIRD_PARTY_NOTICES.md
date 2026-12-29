@@ -14,7 +14,8 @@ sources as described above. This covers those files only, not the program.
 
 hermitdave/FrequencyWords, https://github.com/hermitdave/FrequencyWords,
 the files `content/2018/<language>/<language>_full.txt` for `en`, `de`, `es`,
-`it`, `pt`, `pt_br`, `nl`, `fr`, `pl`, `sv`, `uk`, `ru`, `id` and `tr`, derived from OpenSubtitles. The project's code
+`it`, `pt`, `pt_br`, `nl`, `fr`, `pl`, `sv`, `uk`, `ru`, `id`,
+`tr`, `cs`, `ro`, `el`, `da` and `no` (Norwegian), derived from OpenSubtitles. The project's code
 is under the MIT License; its content, which is what's used here, is under
 CC BY-SA 4.0. Copyright (c) 2016 Hermit Dave
 
@@ -34,9 +35,11 @@ which spellings its word list leaves out or adds
 Wikipedia's counts with those of FrequencyWords and Tatoeba, and words only
 Wikipedia has are in the list too.
 
-There are no such counts for Indonesian and Turkish: `id_ID_counts.bin` and
-`tr_TR_counts.bin` are made from their FrequencyWords files (above) and
-Tatoeba sentences (below).
+There are no such counts for Indonesian, Turkish, Czech, Romanian, Greek,
+Danish and Norwegian: their `_counts.bin` files are made from the
+FrequencyWords files (above) and Tatoeba sentences (below). The Norwegian list
+also uses the Danish FrequencyWords file and Tatoeba sentences, to leave Danish
+words out and as evidence for the capitals of names.
 
 ## Tatoeba: casing statistics (every language)
 

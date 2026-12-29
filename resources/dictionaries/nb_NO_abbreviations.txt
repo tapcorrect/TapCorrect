@@ -1,0 +1,90 @@
+# Common abbreviations, left exactly as typed (with or without their period):
+# without this list autocorrect would "fix" them to the closest word. One per
+# line, lowercase, without the period. Hand-picked; left out on purpose:
+# anything that's also a likely typo of a real word.
+# Written Swedish
+
+# Written Norwegian
+bl.a
+dvs
+osv
+mm
+m.m
+evt
+ev
+inkl
+ekskl
+pga
+p.g.a
+mht
+ifm
+iht
+ift
+mtp
+mao
+mfl
+ca
+kl
+nr
+st
+jf
+jfr
+obs
+ang
+vedr
+vdg
+avd
+avt
+kap
+fig
+tlf
+tel
+kr
+dr
+prof
+adv
+hr
+fru
+frk
+gt
+gml
+bm
+nn
+t.o.m
+f.o.m
+fom
+o.l
+e.l
+o.a
+f.eks
+feks
+mv
+m.v
+
+# Months and weekdays
+jan
+feb
+mar
+apr
+jun
+jul
+aug
+sep
+sept
+okt
+nov
+des
+tir
+fre
+
+# Nynorsk and dialect words: not in the list, but never changed
+ikkje
+eg
+kva
+kven
+frå
+noko
+nokon
+mykje
+berre
+dei

@@ -28,8 +28,13 @@ namespace Languages
         Russian = 10,
         Indonesian = 11,
         Turkish = 12,
+        Czech = 13,
+        Greek = 14,
+        Norwegian = 15,
+        Danish = 16,
+        Romanian = 17,
     };
-    constexpr int kCount = 13;
+    constexpr int kCount = 18;
     constexpr unsigned Bit(Language language) { return 1u << static_cast<int>(language); }
     constexpr unsigned kAll = (1u << kCount) - 1;
 
@@ -40,6 +45,7 @@ namespace Languages
     {
         Latin,
         Cyrillic,
+        Greek,
         Other,
     };
 
@@ -120,19 +126,25 @@ namespace Languages
             L"\x0456\x0457\x0454\x0491" }, // i, yi, ie, ghe with upturn
         { Language::Indonesian, L"id_ID", L"id", L"Indonesian", L"Indonesisch", L"Bahasa Indonesia", 0x21, false, false, Language::English, Script::Latin, false },
         { Language::Turkish, L"tr_TR", L"tr", L"Turkish", L"T\x00FCrkisch", L"T\x00FCrk\x00E7" L"e", 0x1F, false, false, Language::English, Script::Latin, false, true },
+        { Language::Czech, L"cs_CZ", L"cs", L"Czech", L"Tschechisch", L"\x010C" L"e\x0161tina", 0x05, false, false, Language::English, Script::Latin, false },
+        { Language::Greek, L"el_GR", L"el", L"Greek", L"Griechisch", L"\x0395\x03BB\x03BB\x03B7\x03BD\x03B9\x03BA\x03AC", 0x08, false, false, std::nullopt, Script::Greek, false },
+        { Language::Norwegian, L"nb_NO", L"nb", L"Norwegian", L"Norwegisch", L"Norsk", 0x14, false, false, Language::English, Script::Latin, false },
+        { Language::Danish, L"da_DK", L"da", L"Danish", L"D\x00E4nisch", L"Dansk", 0x06, false, false, Language::English, Script::Latin, false },
+        { Language::Romanian, L"ro_RO", L"ro", L"Romanian", L"Rum\x00E4nisch", L"Rom\x00E2n\x0103", 0x18, false, false, Language::English, Script::Latin, false },
     } };
 
     constexpr const Info &InfoOf(Language language) { return kTable[static_cast<int>(language)]; }
 
     // The script of a letter (call it for letters only): the Latin blocks,
-    // accented and extended letters included, Cyrillic, else Other.
+    // accented and extended letters included, Cyrillic, Greek, else Other.
     constexpr Script ScriptOf(wchar_t letter)
     {
         unsigned c = static_cast<unsigned>(letter);
         bool latin = c < 0x0250 || (c >= 0x1D00 && c < 0x1DC0) || (c >= 0x1E00 && c < 0x1F00) ||
             (c >= 0x2C60 && c < 0x2C80) || (c >= 0xA720 && c < 0xA800) || (c >= 0xAB30 && c < 0xAB70) ||
             (c >= 0xFB00 && c < 0xFB07) || (c >= 0xFF21 && c < 0xFF3B) || (c >= 0xFF41 && c < 0xFF5B);
-        return latin ? Script::Latin : c >= 0x0400 && c < 0x0530 ? Script::Cyrillic : Script::Other;
+        return latin ? Script::Latin : c >= 0x0400 && c < 0x0530 ? Script::Cyrillic
+            : (c >= 0x0370 && c < 0x0400) || (c >= 0x1F00 && c < 0x2000) ? Script::Greek : Script::Other;
     }
 
     // Those of the languages (Bit each) written in the script of the word's
@@ -153,7 +165,7 @@ namespace Languages
 
     // Whether every letter of a word is in a script one of the languages
     // (Bit each) is written in. A word in another alphabet (Cyrillic,
-    // Greek, Arabic, ...) is none of their business: no suggestion, no
+    // Arabic, ...) is none of their business: no suggestion, no
     // learning. isLetter: the caller's letter test (CharClasses).
     template <typename IsLetter> bool WrittenIn(std::wstring_view word, unsigned languages, IsLetter isLetter)
     {

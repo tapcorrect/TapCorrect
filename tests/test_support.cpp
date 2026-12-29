@@ -258,6 +258,48 @@ KeyboardLayout TurkishKeyboard()
     return KeyboardLayout(top, middle, bottom);
 }
 
+KeyboardLayout CzechKeyboard()
+{
+    // QWERTZ with u acute and u with ring; the other marked letters are on
+    // the number row, which is no letter row here.
+    const wchar_t top[] = { L'q', L'w', L'e', L'r', L't', L'z', L'u', L'i', L'o', L'p', 0x00FA, 0 };
+    const wchar_t middle[] = { L'a', L's', L'd', L'f', L'g', L'h', L'j', L'k', L'l', 0x016F, 0 };
+    return KeyboardLayout(top, middle, L"yxcvbnm");
+}
+
+KeyboardLayout RomanianKeyboard()
+{
+    const wchar_t top[] = { L'q', L'w', L'e', L'r', L't', L'y', L'u', L'i', L'o', L'p', 0x0103, 0x00EE, 0 };
+    const wchar_t middle[] = { L'a', L's', L'd', L'f', L'g', L'h', L'j', L'k', L'l', 0x0219, 0x021B, 0x00E2, 0 };
+    return KeyboardLayout(top, middle, L"zxcvbnm");
+}
+
+KeyboardLayout GreekKeyboard()
+{
+    // The question mark is where others have q; the tonos is a dead key
+    // right of lambda.
+    const wchar_t top[] = { L';', 0x03C2, 0x03B5, 0x03C1, 0x03C4, 0x03C5, 0x03B8, 0x03B9, 0x03BF, 0x03C0, 0 };
+    const wchar_t middle[] = { 0x03B1, 0x03C3, 0x03B4, 0x03C6, 0x03B3, 0x03B7, 0x03BE, 0x03BA, 0x03BB, 0 };
+    const wchar_t bottom[] = { 0x03B6, 0x03C7, 0x03C8, 0x03C9, 0x03B2, 0x03BD, 0x03BC, 0 };
+    return KeyboardLayout(top, middle, bottom);
+}
+
+KeyboardLayout DanishKeyboard()
+{
+    // a ring right of p; ae, then o with stroke, right of l.
+    const wchar_t top[] = { L'q', L'w', L'e', L'r', L't', L'y', L'u', L'i', L'o', L'p', 0x00E5, 0 };
+    const wchar_t middle[] = { L'a', L's', L'd', L'f', L'g', L'h', L'j', L'k', L'l', 0x00E6, 0x00F8, 0 };
+    return KeyboardLayout(top, middle, L"zxcvbnm");
+}
+
+KeyboardLayout NorwegianKeyboard()
+{
+    // As the Danish one, with those two the other way round.
+    const wchar_t top[] = { L'q', L'w', L'e', L'r', L't', L'y', L'u', L'i', L'o', L'p', 0x00E5, 0 };
+    const wchar_t middle[] = { L'a', L's', L'd', L'f', L'g', L'h', L'j', L'k', L'l', 0x00F8, 0x00E6, 0 };
+    return KeyboardLayout(top, middle, L"zxcvbnm");
+}
+
 KeyboardLayout SwissKeyboard()
 {
     KeyboardLayout keyboard = KeyboardLayout::Qwertz();
@@ -271,5 +313,7 @@ KeyboardLayout KeyboardNamed(const std::wstring &name)
         : name == L"it" ? ItalianKeyboard() : name == L"pt" ? PortugueseKeyboard()
         : name == L"fr" ? FrenchKeyboard()
         : name == L"ru" ? RussianKeyboard() : name == L"uk" ? UkrainianKeyboard() : name == L"tr" ? TurkishKeyboard()
+        : name == L"cs" ? CzechKeyboard() : name == L"ro" ? RomanianKeyboard() : name == L"el" ? GreekKeyboard()
+        : name == L"da" ? DanishKeyboard() : name == L"nb" ? NorwegianKeyboard()
         : name == L"sv" ? SwedishKeyboard() : name == L"swiss" ? SwissKeyboard() : KeyboardLayout::Qwerty();
 }

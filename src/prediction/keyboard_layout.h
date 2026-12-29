@@ -1,5 +1,7 @@
 #pragma once
 
+#include "letter_mask.h"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -27,8 +29,8 @@ public:
 
     bool AreAdjacent(wchar_t a, wchar_t b) const;
 
-    // Whether its letters are Cyrillic (letter_mask.h).
-    bool IsCyrillicLayout() const { return _cyrillic; }
+    // The alphabet its letters are in (letter_mask.h).
+    Alphabet LettersAlphabet() const { return _alphabet; }
 
     // The keys next to key (lowercase, any order); empty for a key the
     // rows don't have.
@@ -47,7 +49,7 @@ public:
 
 private:
     std::wstring _rows[3];
-    bool _cyrillic = false;
+    Alphabet _alphabet = Alphabet::Latin;
     bool _writesSharpS = true;
     std::unordered_map<wchar_t, std::wstring> _neighbors;
     // The same as bits (letter_mask.h), for AreAdjacent: autocorrect asks

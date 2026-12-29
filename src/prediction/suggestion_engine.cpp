@@ -153,6 +153,7 @@ namespace
         L"dhr", L"mevr", L"mw", L"drs", L"bijv", L"bv", L"blz", L"t.a.v", L"d.w.z", L"m.a.w", L"i.p.v",
         L"mme", L"mmes", L"mlle", L"mlles", L"cf", L"p.ex", L"boul",
         L"np", L"tzw", L"m.in", L"tj", L"ul", L"godz", L"zob", L"wg", L"\x015Bw",
+        L"f.eks", L"evt", L"jf", L"pga", L"mv", L"hhv", L"vedr",
         L"t.ex", L"bl.a", L"osv", L"dvs", L"m.fl", L"m.m", L"kl", L"t.o.m", L"fr.o.m", L"s.k",
         // Ukrainian: napr, dyv, vul, prosp, pl, obl, rr, st, im, prof and more.
         L"\x043D\x0430\x043F\x0440", L"\x0434\x0438\x0432", L"\x0432\x0443\x043B", L"\x043F\x0440\x043E\x0441\x043F", L"\x043F\x043B", L"\x043E\x0431\x043B", L"\x0440\x0440", L"\x0441\x0442", L"\x0456\x043C", L"\x043F\x0440\x043E\x0444", L"\x0434\x043E\x0446", L"\x0430\x043A\x0430\x0434", L"\x0442.\x0437\x0432", L"\x0442.\x0434", L"\x0442.\x043F",
@@ -161,6 +162,10 @@ namespace
         L"\x0443\x043B", L"\x0438\x043C", L"\x043F\x0440\x043E\x0444",
         L"dll", L"dsb", L"dst", L"tsb", L"yth", L"jl", L"bpk", L"sdr", L"hlm", L"a.n", L"s.d", L"u.p", L"d.a",
         L"vb", L"bkz", L"yy", L"sn", L"do\x00E7", L"cad", L"hz",
+        // Czech: napr, popr, mj, tzn, tzv, resp, cca.
+        L"nap\x0159", L"pop\x0159", L"mj", L"tzn", L"tzv", L"resp", L"cca",
+        // Norwegian.
+        L"f.eks", L"jf",
     };
 
     bool IsQuoteOrBracket(wchar_t c)
@@ -211,6 +216,13 @@ namespace
         wchar_t punctuation = text[i - 1];
         if (punctuation == L'!' || punctuation == L'?')
             return true;
+        // The Greek question mark: a semicolon after a Greek word, or the
+        // character of its own (0x037E).
+        if (punctuation == 0x037E ||
+            (punctuation == L';' && i >= 2 && Languages::ScriptOf(text[i - 2]) == Languages::Script::Greek))
+        {
+            return true;
+        }
         if (punctuation != L'.')
             return false; // includes ':' ';' ',' and the ellipsis character
 
@@ -818,7 +830,7 @@ std::pair<std::wstring, int> SuggestionEngine::CommonestWithInnerLetter(const st
 {
     // a-z and the umlauts and sharp s (0x00E4 0x00F6 0x00FC 0x00DF), for
     // every language; a letter the list doesn't have just finds nothing.
-    // The Cyrillic ones for a Cyrillic word.
+    // The Cyrillic or Greek ones for a word in those letters.
     static const std::wstring kCyrillic = []
     {
         std::wstring letters;
@@ -828,11 +840,20 @@ std::pair<std::wstring, int> SuggestionEngine::CommonestWithInnerLetter(const st
             letters += static_cast<wchar_t>(c);
         return letters;
     }();
+    static const std::wstring kGreek = []
+    {
+        std::wstring letters(1, wchar_t(0x0390));
+        for (wchar_t c = 0x03AC; c <= 0x03CE; ++c)
+            letters += c;
+        return letters;
+    }();
     static const std::wstring kLatin = std::wstring(L"abcdefghijklmnopqrstuvwxyz") + wchar_t(0x00E4) + wchar_t(0x00F6) +
         wchar_t(0x00FC) + wchar_t(0x00DF);
     // Turkish: c and s with cedilla, g with breve, i without a dot.
     static const std::wstring kTurkish = kLatin + wchar_t(0x00E7) + wchar_t(0x011F) + wchar_t(0x0131) + wchar_t(0x015F);
-    const std::wstring &kLetters = Languages::ScriptOf(lowerWord[0]) == Languages::Script::Cyrillic ? kCyrillic
+    const Languages::Script script = Languages::ScriptOf(lowerWord[0]);
+    const std::wstring &kLetters = script == Languages::Script::Cyrillic ? kCyrillic
+        : script == Languages::Script::Greek ? kGreek
         : _dottedI ? kTurkish : kLatin;
     const Dictionary &dictionary = _predictor.GetDictionary();
     std::pair<std::wstring, int> best{ L"", 0 };
@@ -1285,6 +1306,9 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         if (!dictionary.Contains(foreign) && _otherLanguage->FrequencyOf(foreign) >= _otherLanguageMinFrequency)
             isAbbreviation = true;
     }
+    // Written in a way the language leaves alone (LanguageRules::StaysAsTyped).
+    if (_rules->StaysAsTyped(word, allCapitals))
+        isAbbreviation = true;
     // A word of a language written in between (SetKeptWords).
     if (_keptWords != nullptr && _keptWords->contains(lowerWord))
         isAbbreviation = true;

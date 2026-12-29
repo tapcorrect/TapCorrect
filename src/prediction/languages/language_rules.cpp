@@ -1,17 +1,22 @@
 #include "language_rules.h"
 
+#include "danish.h"
 #include "dutch.h"
 #include "french.h"
 #include "german.h"
+#include "greek.h"
 #include "indonesian.h"
 #include "italian.h"
 #include "polish.h"
 #include "russian.h"
 #include "portuguese.h"
+#include "romanian.h"
 #include "spanish.h"
 #include "swedish.h"
 #include "ukrainian.h"
 #include "turkish.h"
+#include "czech.h"
+#include "norwegian.h"
 
 // The one place that knows which module belongs to which language.
 std::unique_ptr<LanguageRules> MakeLanguageRules(Languages::Language language, const Dictionary &words,
@@ -31,6 +36,11 @@ std::unique_ptr<LanguageRules> MakeLanguageRules(Languages::Language language, c
     case Languages::Language::Russian: return MakeRussianRules(words, std::move(counts));
     case Languages::Language::Indonesian: return MakeIndonesianRules(words, std::move(counts));
     case Languages::Language::Turkish: return MakeTurkishRules(words, std::move(counts));
+    case Languages::Language::Czech: return MakeCzechRules(words, std::move(counts));
+    case Languages::Language::Greek: return MakeGreekRules(words, std::move(counts));
+    case Languages::Language::Norwegian: return MakeNorwegianRules(words, std::move(counts));
+    case Languages::Language::Danish: return MakeDanishRules(words, std::move(counts));
+    case Languages::Language::Romanian: return MakeRomanianRules(words, std::move(counts));
     default: return std::make_unique<LanguageRules>();
     }
 }

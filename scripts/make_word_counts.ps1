@@ -46,7 +46,11 @@ public static class WordCountsMaker
             bool letter = (c >= 'a' && c <= 'z') || (c >= 0xDF && c <= 0xFF && c != 0xF7) || c == 0x153 ||
                 c == 0x105 || c == 0x107 || c == 0x119 || c == 0x142 || c == 0x144 || c == 0x15B || c == 0x17A || c == 0x17C ||
                 // Turkish, then Cyrillic with the Ukrainian letters.
-                c == 0x11F || c == 0x131 || c == 0x15F || (c >= 0x430 && c <= 0x45F) || c == 0x491;
+                c == 0x11F || c == 0x131 || c == 0x15F ||
+                // Czech and Romanian, Greek.
+                c == 0x10D || c == 0x10F || c == 0x11B || c == 0x148 || c == 0x159 || c == 0x161 || c == 0x165 || c == 0x16F ||
+                c == 0x17E || c == 0x103 || c == 0x219 || c == 0x21B || c == 0x390 || (c >= 0x3AC && c <= 0x3CE) ||
+                (c >= 0x430 && c <= 0x45F) || c == 0x491;
             if (!letter)
                 return false;
         }

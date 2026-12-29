@@ -59,6 +59,16 @@ add_library(PredictiveInputPrediction STATIC
     languages/indonesian.cpp
     languages/turkish.h
     languages/turkish.cpp
+    languages/czech.h
+    languages/czech.cpp
+    languages/greek.h
+    languages/greek.cpp
+    languages/norwegian.h
+    languages/norwegian.cpp
+    languages/danish.h
+    languages/danish.cpp
+    languages/romanian.h
+    languages/romanian.cpp
 )
 
 target_include_directories(PredictiveInputPrediction PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

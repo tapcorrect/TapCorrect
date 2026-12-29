@@ -1,0 +1,91 @@
+# Common abbreviations, left exactly as typed (with or without their period):
+# without this list autocorrect would "fix" them to the closest word. One per
+# line, lowercase, without the final period. Hand-picked; left out on purpose:
+# anything that's also a likely typo of a real word.
+
+# Written Danish
+bl.a
+bl
+dvs
+osv
+mv
+mfl
+m.m
+m.fl
+etc
+f.eks
+fx
+eks
+ca
+jf
+pga
+ift
+iht
+mht
+evt
+inkl
+ekskl
+excl
+vedr
+hhv
+fvt
+kl
+nr
+st
+kr
+stk
+tlf
+adr
+mio
+mia
+tidl
+opr
+maks
+pct
+vejl
+gns
+afd
+ang
+aht
+att
+cand
+dr
+prof
+hr
+fru
+frk
+skt
+
+# Months and weekdays
+jan
+feb
+mar
+apr
+jun
+jul
+aug
+sep
+sept
+okt
+nov
+dec
+ons
+tors
+fre
+
+# Chat
+mvh
+vh
+kh
+pls
+lol
+btw
+omg
+asap
+
+# Units
+km
+kg
+cm
+min
+sek

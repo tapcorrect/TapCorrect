@@ -82,6 +82,20 @@ namespace
         return bit == kOtherLetterBit ? kCyrillicTwinBits
             : ((kCyrillicTwinBits >> bit) & 1u) != 0 ? 1u << kOtherLetterBit : 0;
     }
+    // And for Greek: the vowels, and sigma with its form at a word's end.
+    constexpr uint32_t GreekBit(int letter) { return 1u << (letter - 0x03B1); }
+    constexpr uint32_t kGreekVowelBits = GreekBit(0x03B1) | GreekBit(0x03B5) | GreekBit(0x03B7) | GreekBit(0x03B9) |
+        GreekBit(0x03BF) | GreekBit(0x03C5) | GreekBit(0x03C9);
+    constexpr uint32_t GreekTwinsOf(int bit)
+    {
+        if (bit == kOtherLetterBit)
+            return kGreekVowelBits;
+        if (bit == 0x03C2 - 0x03B1)
+            return GreekBit(0x03C3);
+        if (bit == 0x03C3 - 0x03B1)
+            return GreekBit(0x03C2);
+        return ((kGreekVowelBits >> bit) & 1u) != 0 ? 1u << kOtherLetterBit : 0;
+    }
     template <typename TwinsOf> constexpr auto MakeAccentTwins(TwinsOf twinsOf)
     {
         struct Table { uint32_t bits[32]; } table{};
@@ -91,6 +105,7 @@ namespace
     }
     constexpr auto kAccentTwinTable = MakeAccentTwins(AccentTwinsOf);
     constexpr auto kCyrillicTwinTable = MakeAccentTwins(CyrillicTwinsOf);
+    constexpr auto kGreekTwinTable = MakeAccentTwins(GreekTwinsOf);
     // The bits of the umlauts (kExtraLetters), for a language that types
     // them as a, o and u.
     constexpr int kAUmlautBit = 26;
@@ -145,7 +160,7 @@ namespace
         TypedWord(std::wstring_view typed, const KeyboardLayout &keyboard, bool looseUmlauts = false)
             : _typed(typed), _looseUmlauts(looseUmlauts)
         {
-            const bool cyrillic = !typed.empty() && IsCyrillic(typed[0]);
+            const Alphabet alphabet = typed.empty() ? Alphabet::Latin : AlphabetOf(typed[0]);
             for (size_t i = 0; i < typed.size() && i < kMaxWordLength; ++i)
             {
                 // An "e" after "i" typed once too often costs the same: "ie"
@@ -155,7 +170,7 @@ namespace
                 _doubled[i] = i > 0 && (typed[i] == typed[i - 1] || (typed[i] == L'e' && typed[i - 1] == L'i'));
                 for (int bit = 0; bit < 32; ++bit)
                 {
-                    LettersOfBit letters = LettersFor(bit, cyrillic);
+                    LettersOfBit letters = LettersFor(bit, alphabet);
                     bool adjacent = (letters.first != 0 && keyboard.AreAdjacent(typed[i], letters.first)) ||
                         (letters.second != 0 && keyboard.AreAdjacent(typed[i], letters.second));
                     _substitute[i][bit] = adjacent ? kSubstituteAdjacentCost : kSubstituteDefaultCost;
@@ -287,7 +302,8 @@ namespace
         {
             if (!_looseUmlauts)
                 return Casing::Base(typed) == Casing::Base(candidate);
-            if (typed == 0x00E5 || typed == 0x00E4 || typed == 0x00F6 || typed == 0x00FC)
+            if (typed == 0x00E5 || typed == 0x00E4 || typed == 0x00F6 || typed == 0x00FC ||
+                typed == 0x00E6 || typed == 0x00F8)
                 return false;
             return Casing::BaseWithoutUmlauts(typed) == Casing::BaseWithoutUmlauts(candidate);
         }
@@ -307,7 +323,7 @@ bool RestoresMarks(std::wstring_view typed, std::wstring_view meant, bool looseU
     for (size_t i = 0; i < typed.size(); ++i)
     {
         if (typed[i] != meant[i] && !Casing::LacksMarkOf(typed[i], meant[i]) &&
-            !(looseUmlauts && Casing::UmlautOf(typed[i]) == meant[i]))
+            !(looseUmlauts && typed[i] == Casing::BaseWithoutUmlauts(meant[i])))
             return false;
     }
     return true;
@@ -338,9 +354,13 @@ void Autocorrector::SetUmlautsAreAccents(bool loose)
     _accentTwins[kOUmlautBit] |= 1u << (L'o' - L'a');
     _accentTwins[L'u' - L'a'] |= 1u << kUUmlautBit;
     _accentTwins[kUUmlautBit] |= 1u << (L'u' - L'a');
-    // g with breve shares the bit of the other letters.
-    _accentTwins[L'g' - L'a'] |= 1u << kOtherLetterBit;
-    _accentTwins[kOtherLetterBit] |= 1u << (L'g' - L'a');
+    // g with breve, d, r and t with caron, t with comma share the bit of the
+    // other letters.
+    for (wchar_t letter : { L'g', L'd', L'r', L't' })
+    {
+        _accentTwins[letter - L'a'] |= 1u << kOtherLetterBit;
+        _accentTwins[kOtherLetterBit] |= 1u << (letter - L'a');
+    }
 }
 
 void Autocorrector::SetKeyboardLayout(const KeyboardLayout &keyboard)
@@ -353,7 +373,7 @@ void Autocorrector::SetKeyboardLayout(const KeyboardLayout &keyboard)
         if (bit >= kOtherLetterBit)
         {
             // Hard sign and yi are keys like any other.
-            for (wchar_t letter : _keyboard.IsCyrillicLayout() ? _keyboard.Keys() : std::wstring())
+            for (wchar_t letter : _keyboard.LettersAlphabet() == Alphabet::Cyrillic ? _keyboard.Keys() : std::wstring())
             {
                 if (LetterBitIndex(letter) != kOtherLetterBit)
                     continue;
@@ -363,7 +383,7 @@ void Autocorrector::SetKeyboardLayout(const KeyboardLayout &keyboard)
             continue;
         }
         _nearMask[bit] = 1u << bit;
-        LettersOfBit letters = LettersFor(bit, _keyboard.IsCyrillicLayout());
+        LettersOfBit letters = LettersFor(bit, _keyboard.LettersAlphabet());
         for (wchar_t letter : { letters.first, letters.second })
         {
             for (wchar_t neighbor : _keyboard.NeighborsOf(letter))
@@ -373,7 +393,7 @@ void Autocorrector::SetKeyboardLayout(const KeyboardLayout &keyboard)
 }
 
 float Autocorrector::LowerBound(uint32_t letters, size_t length, uint32_t otherLetters, size_t otherLength,
-    bool cyrillic) const
+    Alphabet alphabet) const
 {
     // What the distance is at least, from the letters alone - no order, no
     // counts: a letter of one word that the other doesn't have must be
@@ -386,7 +406,8 @@ float Autocorrector::LowerBound(uint32_t letters, size_t length, uint32_t otherL
     // candidate may be, and this says so in a few dozen operations.
     // A letter that may be an accented form of one the other word has
     // (or the plain form of one) may cost as little as kAccentCost.
-    const uint32_t *twins = cyrillic ? kCyrillicTwinTable.bits : _accentTwins;
+    const uint32_t *twins = alphabet == Alphabet::Cyrillic ? kCyrillicTwinTable.bits
+        : alphabet == Alphabet::Greek ? kGreekTwinTable.bits : _accentTwins;
     auto cost = [&](uint32_t mine, uint32_t others)
     {
         float total = 0.0f;
@@ -441,7 +462,7 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
     // away. Comparing raw distance let whichever got scanned first
     // (shorter candidates, scanned first) win ties it shouldn't have.
     const uint32_t typedMask = LetterMask(lower);
-    const bool cyrillic = IsCyrillic(lower[0]);
+    const Alphabet alphabet = AlphabetOf(lower[0]);
     const TypedWord typedWord(lower, _keyboard, _looseUmlauts);
     _stats = {};
     auto isNoun = [&](std::wstring_view candidate)
@@ -463,7 +484,7 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
         // rest (a little leeway, so rounding never loses a candidate right
         // at the bar).
         float limit = (std::min)({ kMaxEditDistance, (1.0f - kConfidenceThreshold) * candidateMaxLen, sourceLimit }) + 0.01f;
-        if (LowerBound(typedMask, lower.size(), _dictionary.LettersAt(index), candidate.size(), cyrillic) > limit)
+        if (LowerBound(typedMask, lower.size(), _dictionary.LettersAt(index), candidate.size(), alphabet) > limit)
         {
             ++_stats.boundedOut;
             return;

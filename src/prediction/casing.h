@@ -4,8 +4,8 @@
 // std::towupper only know A-Z in the "C" locale, the one every process here
 // runs in (we're a guest in other apps: setlocale isn't ours to call) - so
 // "Über" was never found under "über", and got "corrected" to "Überraschung".
-// Covers Latin-1, the French oe ligature and y with diaeresis, the Polish and
-// Turkish letters and Cyrillic, which is all the word lists use; "ß" has
+// Covers Latin-1, the French oe ligature and y with diaeresis, the Polish,
+// Turkish, Czech and Romanian letters, Cyrillic and Greek, which is all the word lists use; "ß" has
 // no capital here and stays as it is.
 namespace Casing
 {
@@ -28,6 +28,16 @@ namespace Casing
         bool _before;
     };
 
+    // The small letters of Czech beyond Latin-1 (c, d, e, n, r, s, t and z
+    // with caron, u with ring) and of Romanian (a with breve, s and t with
+    // comma, and the t with cedilla older keyboards write; the s with cedilla
+    // is Turkish too). The capital comes right before each.
+    constexpr bool IsCzechOrRomanianSmall(wchar_t c)
+    {
+        return c == 0x010D || c == 0x010F || c == 0x011B || c == 0x0148 || c == 0x0159 || c == 0x0161 || c == 0x0165 ||
+            c == 0x016F || c == 0x017E || c == 0x0103 || c == 0x0219 || c == 0x021B || c == 0x0163;
+    }
+
     inline wchar_t Lower(wchar_t c)
     {
         if (c == L'I' && g_dottedI)
@@ -36,6 +46,17 @@ namespace Casing
             return L'i';
         if (c == 0x011E || c == 0x015E) // Turkish g with breve, s with cedilla
             return static_cast<wchar_t>(c + 1);
+        // Greek: the capitals, then those with a tonos.
+        if (c >= 0x0391 && c <= 0x03AB && c != 0x03A2)
+            return static_cast<wchar_t>(c + 0x20);
+        if (c == 0x0386)
+            return 0x03AC;
+        if (c >= 0x0388 && c <= 0x038A)
+            return static_cast<wchar_t>(c + 0x25);
+        if (c == 0x038C)
+            return 0x03CC;
+        if (c == 0x038E || c == 0x038F)
+            return static_cast<wchar_t>(c + 0x3F);
         // Cyrillic, with the letters only Ukrainian has.
         if (c >= 0x0400 && c <= 0x042F)
             return static_cast<wchar_t>(c + (c >= 0x0410 ? 0x20 : 0x50));
@@ -50,7 +71,7 @@ namespace Casing
         // Polish (Latin Extended-A): the capital comes right before the
         // small letter, o with acute is Latin-1.
         if (c == 0x0104 || c == 0x0106 || c == 0x0118 || c == 0x0141 || c == 0x0143 || c == 0x015A ||
-            c == 0x0179 || c == 0x017B)
+            c == 0x0179 || c == 0x017B || IsCzechOrRomanianSmall(static_cast<wchar_t>(c + 1)))
         {
             return static_cast<wchar_t>(c + 1);
         }
@@ -61,7 +82,8 @@ namespace Casing
     // vowels, n with tilde, c with cedilla and the Polish letters (a and e
     // with ogonek, l with stroke, the acutes and z with dot) become the
     // plain letter -
-    // what a keyboard without them types instead. The Turkish letters and
+    // what a keyboard without them types instead. The Danish and Norwegian ae
+    // and o with stroke (typed a and o), the Turkish letters and
     // the Cyrillic io, yi and ghe with upturn (typed ie, i and ghe) alike (Spanish "tambien" for
     // "tambi\u00e9n", "nino" for "ni\u00f1o"). The umlauts and sharp s stay
     // as they are: they're keys of their own on the keyboards that write
@@ -81,6 +103,10 @@ namespace Casing
         if (c == 0x00F1)
             return L'n';
         if (c >= 0x00F2 && c <= 0x00F5)
+            return L'o';
+        if (c == 0x00E6)
+            return L'a';
+        if (c == 0x00F8)
             return L'o';
         if (c >= 0x00F9 && c <= 0x00FB)
             return L'u';
@@ -106,6 +132,41 @@ namespace Casing
             return L'i';
         if (c == 0x015F)
             return L's';
+        if (c == 0x0103)
+            return L'a';
+        if (c == 0x010D)
+            return L'c';
+        if (c == 0x010F)
+            return L'd';
+        if (c == 0x011B)
+            return L'e';
+        if (c == 0x0148)
+            return L'n';
+        if (c == 0x0159)
+            return L'r';
+        if (c == 0x0161 || c == 0x0219)
+            return L's';
+        if (c == 0x0165 || c == 0x021B || c == 0x0163)
+            return L't';
+        if (c == 0x016F)
+            return L'u';
+        if (c == 0x017E)
+            return L'z';
+        if (c >= 0x0390 && c <= 0x03CE)
+        {
+            switch (c)
+            {
+            case 0x03AC: return 0x03B1;
+            case 0x03AD: return 0x03B5;
+            case 0x03AE: return 0x03B7;
+            case 0x0390: case 0x03AF: case 0x03CA: return 0x03B9;
+            case 0x03CC: return 0x03BF;
+            case 0x03B0: case 0x03CB: case 0x03CD: return 0x03C5;
+            case 0x03CE: return 0x03C9;
+            case 0x03C2: return 0x03C3; // sigma as it is written at a word's end
+            default: return c;
+            }
+        }
         if (c == 0x0451)
             return 0x0435;
         if (c == 0x0457)
@@ -122,8 +183,9 @@ namespace Casing
         return typed != meant && Base(typed) == Base(meant) && (typed == Base(typed) || Base(typed) == L'z');
     }
 
-    // Base, and the a, o and u umlauts too: for a language typed without them
-    // (LanguageRules::TypedWithoutMarks). a ring is in Base already.
+    // Base, and the a, o and u umlauts, o with stroke and ae too: for a
+    // language typed without them (LanguageRules::TypedWithoutMarks). a ring
+    // is in Base already.
     constexpr wchar_t BaseWithoutUmlauts(wchar_t c)
     {
         if (c == 0x00E4)
@@ -132,6 +194,10 @@ namespace Casing
             return L'o';
         if (c == 0x00FC)
             return L'u';
+        if (c == 0x00F8)
+            return L'o';
+        if (c == 0x00E6)
+            return L'a';
         return Base(c);
     }
 
@@ -149,6 +215,16 @@ namespace Casing
             return L'I';
         if (c == 0x011F || c == 0x015F)
             return static_cast<wchar_t>(c - 1);
+        if (c >= 0x03B1 && c <= 0x03CB)
+            return static_cast<wchar_t>(c == 0x03C2 ? 0x03A3 : c - 0x20);
+        if (c == 0x03AC)
+            return 0x0386;
+        if (c >= 0x03AD && c <= 0x03AF)
+            return static_cast<wchar_t>(c - 0x25);
+        if (c == 0x03CC)
+            return 0x038C;
+        if (c == 0x03CD || c == 0x03CE)
+            return static_cast<wchar_t>(c - 0x3F);
         if (c >= 0x0430 && c <= 0x045F)
             return static_cast<wchar_t>(c - (c <= 0x044F ? 0x20 : 0x50));
         if (c == 0x0491)
@@ -160,7 +236,7 @@ namespace Casing
         if (c == 0x00FF)
             return 0x0178;
         if (c == 0x0105 || c == 0x0107 || c == 0x0119 || c == 0x0142 || c == 0x0144 || c == 0x015B ||
-            c == 0x017A || c == 0x017C)
+            c == 0x017A || c == 0x017C || IsCzechOrRomanianSmall(c))
         {
             return static_cast<wchar_t>(c - 1);
         }
