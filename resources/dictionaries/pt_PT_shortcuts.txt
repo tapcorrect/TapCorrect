@@ -1,0 +1,9 @@
+# Shortcuts written out on Space once the user turns them on: typed<TAB>expansion.
+# Only forms people really use that nobody leaves short on purpose: no
+# abbreviations that are right as they are (abs, etc.), nothing that is also a
+# word or a name, and nothing two swapped letters or a neighbouring key away
+# from a word or abbreviation (att: ate).
+obg	obrigado
+bjs	beijos
+sdds	saudades
+pfv	por favor

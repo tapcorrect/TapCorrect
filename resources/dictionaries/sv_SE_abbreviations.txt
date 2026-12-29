@@ -1,0 +1,87 @@
+# Common abbreviations, left exactly as typed (with or without their period):
+# without this list autocorrect would "fix" them to the closest word. One per
+# line, lowercase, without the period. Hand-picked; left out on purpose:
+# anything that's also a likely typo of a real word.
+
+# Written Swedish
+bl
+osv
+dvs
+mfl
+mm
+etc
+jfr
+ev
+inkl
+exkl
+pga
+tom
+from
+ca
+kl
+nr
+st
+obs
+ang
+avd
+sid
+kap
+fig
+tel
+kr
+sek
+tkr
+mkr
+dr
+prof
+hr
+fru
+fr
+ngn
+ngt
+ngra
+
+# Months and weekdays
+jan
+feb
+mar
+apr
+jun
+jul
+aug
+sep
+sept
+okt
+nov
+dec
+ons
+tors
+fre
+
+# Chat
+mvh
+iaf
+asap
+lol
+btw
+omg
+ngl
+
+# Units
+km
+kg
+cm
+min
+sek
+
+# Top-level domains and the like, typed on their own
+com
+org
+url
+
+# Tech words no word list has
+vpn
+ftp
+json
+dll
+php

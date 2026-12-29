@@ -10,7 +10,8 @@ TapCorrect fixes typos as you type, the way a phone keyboard does: type
 `teh` and press Space, and it becomes `the`; press Backspace right after,
 and you get your word back. A small bar above the cursor shows the word as
 typed, the correction or completion, and a second suggestion. It works in
-English, German and Spanish, in browsers, Word, Notepad, chat apps and web editors.
+English, German and 11 more languages, in browsers, Word, Notepad, chat apps
+and web editors.
 
 **[Download](https://tapcorrect.com/download)** · [Website](https://tapcorrect.com) · **[☕ Buy me a coffee](https://tapcorrect.com/en/#coffee)**
 
@@ -26,8 +27,10 @@ English, German and Spanish, in browsers, Word, Notepad, chat apps and web edito
   `Best regards`, `mfg` `Mit freundlichen Grüßen`; add your own in the
   settings window. Backspace right after brings the shortcut back.
 - **Detects the language:** tick the languages you write in (English,
-  German, Spanish; Spanish is on by default on a Spanish Windows); the tray
-  sets one, and three clearly typed words of another switch it for that text.
+  German, Dutch, French, Indonesian, Italian, Polish, Portuguese, Russian,
+  Spanish, Swedish, Turkish, Ukrainian); the tray sets one, and three clearly
+  typed words of another switch it for that text. English can be American,
+  British or both.
   Hinglish (Hindi in Latin letters) is left as you type it when ticked, by
   default in India.
   [Which languages are tested](docs/LANGUAGES.md), and which aren't supported.

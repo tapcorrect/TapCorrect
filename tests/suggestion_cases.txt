@@ -4,7 +4,7 @@
 #
 #   language | text before the caret | text after Space (the space itself left off) [| bar]
 #
-# language: en, de or es (with a keyboard: de/qwertz, es/es). The text is the whole field (so a word at its start
+# language: a short code of languages.h (with a keyboard: de/qwertz, es/es, ru/ru). The text is the whole field (so a word at its start
 # is a sentence start); "\n" is a line break. The optional bar column is
 # what the middle and right slots show, "middle / right", "-" for empty.
 # When you fix a bug or settle a behavior, add a line for it here.
@@ -1197,3 +1197,824 @@ de | 1 Schrein | 1 Schrein
 de | 1 Hohn | 1 Hohn
 de | 1 Sehnsucht | 1 Sehnsucht
 de | 1 Bahn | 1 Bahn
+
+# Italian. A missing or wrong final accent is fixed where the list has only
+# the accented word; both words of a real pair stay.
+it | 1 perche | 1 perché
+it | 1 perchè | 1 perché
+it | 1 poichè | 1 poiché
+it | 1 caffé | 1 caffè
+it | 1 citta | 1 città
+it | 1 piu | 1 più
+it | 1 gia | 1 già
+it | 1 cosi | 1 così
+it | 1 e | 1 e
+it | 1 è | 1 è
+it | 1 é | 1 è
+it | 1 si | 1 si
+it | 1 sì | 1 sì
+it | 1 la | 1 la
+it | 1 là | 1 là
+it | 1 da | 1 da
+it | 1 dà | 1 dà
+it | 1 di | 1 di
+it | 1 dì | 1 dì
+it | 1 ne | 1 ne
+it | 1 né | 1 né
+it | 1 nè | 1 né
+it | 1 meta | 1 meta
+it | 1 metà | 1 metà
+it | 1 pero | 1 pero
+it | 1 però | 1 però
+it | 1 papa | 1 papa
+it | 1 papà | 1 papà
+it | 1 quì | 1 qui
+it | 1 fà | 1 fa
+# Elision: the word after the apostrophe is a word of its own.
+it | 1 l'amico | 1 l'amico
+it | 1 dell'arte | 1 dell'arte
+it | 1 un'altra | 1 un'altra
+it | 1 c'è | 1 c'è
+it | 1 dov'è | 1 dov'è
+it | 1 quest'anno | 1 quest'anno
+it | 1 po' | 1 po'
+it | 1 fa' | 1 fa'
+it | 1 l' | 1 l'
+it | 1 l'amcio | 1 l'amico
+it | 1 nell'aqua | 1 nell'acqua
+it | 1 c'e | 1 c'è
+it | 1 perche' | 1 perché
+it | 1 piu' | 1 più
+it | 1 e' | 1 è
+it | E' | È
+it | Perche' | Perché
+it | 1 un po' | 1 un po'
+it | 1 dov'e | 1 dov'è
+it | 1 c'é | 1 c'è
+it | 1 cè | 1 c'è
+it | 1 pò | 1 po'
+it | 1 l'universita | 1 l'università
+it | 1 l'italia | 1 l'Italia
+it | 1 l'Italia | 1 l'Italia
+it | 1 l’amcio | 1 l’amico
+it | 1 c’e | 1 c’è
+it | 1 l'Itlaia | 1 l'Italia
+it | 1 L'AMCIO | 1 L'AMICO
+it | l'amico | L'amico
+it | l'amcio | L'amico
+it | c'e | C'è
+it | ciao. l'italia | ciao. L'Italia
+it | 1 c'mon | 1 c'mon
+it | 1 D'Annunzio | 1 D'Annunzio
+# The accented letters have keys of their own on an Italian keyboard.
+it/it | 1 cittò | 1 città
+# Plain slips, and short words that stay.
+it | 1 qeusto | 1 questo
+it | 1 grazei | 1 grazie
+it | 1 ciao | 1 ciao
+it | 1 cmq | 1 cmq
+it | 1 lunedì | 1 lunedì
+it | 1 italiano | 1 italiano
+it | 1 italia | 1 Italia
+it | 1 roma | 1 Roma
+# Regular forms of verbs the list has stay as typed, accent and all; a
+# form without the h that "cercare" needs before e and i is a typo.
+it | 1 sorseggiai | 1 sorseggiai
+it | 1 cucinò | 1 cucinò
+it | 1 cercerò | 1 cercherò
+it | 1 caprlo | 1 capirlo
+# Written titles don't end the sentence.
+it | Il dott. è | Il dott. è
+
+# Portuguese: accents and the c with cedilla put in where only one form
+# exists, "-cao" and "-coes" too.
+pt/pt | 1 nao | 1 não
+pt/pt | 1 voce | 1 você
+pt/pt | 1 tambem | 1 também
+pt/pt | 1 entao | 1 então
+pt/pt | 1 estao | 1 estão
+pt/pt | 1 amanha | 1 amanhã
+pt/pt | 1 dificil | 1 difícil
+pt/pt | 1 coracao | 1 coração
+pt/pt | 1 informacao | 1 informação
+pt/pt | 1 acao | 1 ação
+pt/pt | 1 opcao | 1 opção
+pt/pt | 1 licao | 1 lição
+pt/pt | 1 opcoes | 1 opções
+pt/pt | 1 voçê | 1 você
+pt/pt | 1 Joao | 1 João
+pt/pt | 1 ha | 1 há
+pt/pt | 1 ja | 1 já
+pt/pt | 1 á | 1 à
+# Typos.
+pt/pt | 1 obrigdo | 1 obrigado
+pt/pt | 1 tabalho | 1 trabalho
+pt/pt | 1 pesoa | 1 pessoa
+pt/pt | 1 quado | 1 quando
+pt/pt | 1 problma | 1 problema
+pt/pt | 1 mensagen | 1 mensagem
+# Both forms are words: never changed.
+pt/pt | 1 e | 1 e
+pt/pt | 1 é | 1 é
+pt/pt | 1 esta | 1 esta
+pt/pt | 1 está | 1 está
+pt/pt | 1 pais | 1 pais
+pt/pt | 1 país | 1 país
+pt/pt | 1 avo | 1 avo
+pt/pt | 1 avó | 1 avó
+pt/pt | 1 avô | 1 avô
+pt/pt | 1 sabia | 1 sabia
+pt/pt | 1 sábia | 1 sábia
+pt/pt | 1 publica | 1 publica
+pt/pt | 1 maca | 1 maca
+# Portugal's and Brazil's spellings are both words.
+pt/pt | 1 facto | 1 facto
+pt/pt | 1 fato | 1 fato
+pt/pt | 1 acção | 1 acção
+pt/pt | 1 ação | 1 ação
+pt/pt | 1 óptimo | 1 óptimo
+pt/pt | 1 ótimo | 1 ótimo
+pt/pt | 1 económico | 1 económico
+pt/pt | 1 econômico | 1 econômico
+pt/pt | 1 receção | 1 receção
+pt/pt | 1 recepção | 1 recepção
+pt/pt | 1 respetivamente | 1 respetivamente
+pt/pt | 1 icónico | 1 icónico
+pt/pt | 1 espetrais | 1 espetrais
+pt/pt | 1 dececionada | 1 dececionada
+pt/pt | 1 encontrámos | 1 encontrámos
+# Regular verb forms the list lacks.
+pt/pt | 1 reduzas | 1 reduzas
+# A sentence start.
+pt/pt | Olá. tudo | Olá. Tudo
+
+# Common typos.
+nl | 1 neit | 1 niet
+nl | 1 ebn | 1 ben
+nl | 1 gezelig | 1 gezellig
+nl | 1 misschein | 1 misschien
+nl | 1 miischien | 1 misschien
+nl | 1 huiss | 1 huis
+nl | 1 wrk | 1 werk
+nl | 1 computr | 1 computer
+nl | 1 werkde | 1 werkte
+# Accents and trema left out get them.
+nl | 1 belgie | 1 België
+nl | 1 coordinatie | 1 coördinatie
+nl | 1 reunie | 1 reünie
+nl | 1 geinteresseerd | 1 geïnteresseerd
+nl | 1 ideeen | 1 ideeën
+# Real pairs both stay.
+nl | 1 een | 1 een
+nl | 1 één | 1 één
+nl | 1 eén | 1 eén
+nl | 1 voor | 1 voor
+nl | 1 vóór | 1 vóór
+# d and t endings are grammar.
+nl | 1 word | 1 word
+nl | 1 wordt | 1 wordt
+nl | 1 gebeurt | 1 gebeurt
+nl | 1 gebeurd | 1 gebeurd
+# Compounds are one word.
+nl | 1 ziekenhuisbed | 1 ziekenhuisbed
+nl | 1 verjaardagsfeestje | 1 verjaardagsfeestje
+nl | 1 keukentafel | 1 keukentafel
+nl | 1 slaapkamerraam | 1 slaapkamerraam
+nl | 1 boekenkast | 1 boekenkast
+nl | 1 fietsenmaker | 1 fietsenmaker
+# Diminutives and regular verb forms.
+nl | 1 huisje | 1 huisje
+nl | 1 boompje | 1 boompje
+nl | 1 koninkje | 1 koninkje
+nl | 1 autootje | 1 autootje
+nl | 1 mannetje | 1 mannetje
+nl | 1 ringetje | 1 ringetje
+nl | 1 werkte | 1 werkte
+nl | 1 gewerkt | 1 gewerkt
+nl | 1 opgebouwd | 1 opgebouwd
+nl | 1 afgesproken | 1 afgesproken
+# Apostrophes: never damaged, and left out they are put back.
+nl | 1 zo'n | 1 zo'n
+nl | 1 m'n | 1 m'n
+nl | 1 z'n | 1 z'n
+nl | 1 foto's | 1 foto's
+nl | 1 baby's | 1 baby's
+nl | 1 fotos | 1 foto's
+nl | 1 autos | 1 auto's
+nl | 1 zn | 1 z'n
+nl | 1 tv'tje | 1 tv'tje
+nl | 's | 's
+nl | 't | 't
+nl | 'n | 'n
+# After "'s" at the start the next word starts the sentence.
+nl | 's morgens | 's Morgens
+nl | Ik ga 's avonds | Ik ga 's avonds
+# IJ is one letter: both capitals.
+nl | 1 ijsland | 1 IJsland
+nl | 1 Ijsland | 1 IJsland
+nl | 1 IJsland | 1 IJsland
+nl | 1 ijzer | 1 ijzer
+nl | 1 Ijzer | 1 IJzer
+nl | ijs | IJs
+nl | IJs | IJs
+nl | hallo. ijs | hallo. IJs
+nl | 1 ijs | 1 ijs
+# Casing and abbreviations.
+nl | 1 nederlands | 1 Nederlands
+nl | 1 maandag | 1 maandag
+nl | 1 amsterdam | 1 Amsterdam
+nl | 1 mvg | 1 mvg
+nl | Met dhr. jansen | Met dhr. jansen
+nl | hallo. ik | hallo. Ik
+nl | hallo | Hallo
+# A doubled consonant the word doesn't take, though the shape would be a form.
+nl | 1 kommen | 1 komen
+nl | 1 menssen | 1 mensen
+nl | 1 wordden | 1 worden
+nl | 1 moetten | 1 moeten
+nl | 1 beettje | 1 beetje
+nl | 1 bourgondisch | 1 bourgondisch
+nl | 1 spoedden | 1 spoedden
+nl | 1 vastten | 1 vastten
+# A letter left out, though what remains has the shape of a form.
+nl | 1 vinen | 1 vinden
+nl | 1 zoner | 1 zonder
+nl | 1 doker | 1 dokter
+nl | 1 binen | 1 binnen
+nl | 1 gemakt | 1 gemaakt
+nl | 1 zwemen | 1 zwemmen
+
+# French. Accents left out or wrong are fixed where the list has only the
+# accented word; both words of a real pair stay.
+fr | 1 etre | 1 être
+fr | 1 tres | 1 très
+fr | 1 ecole | 1 école
+fr | 1 meme | 1 même
+fr | 1 deja | 1 déjà
+fr | 1 apres | 1 après
+fr | 1 etait | 1 était
+fr | 1 voila | 1 voilà
+fr | 1 ca | 1 ça
+fr | 1 déja | 1 déjà
+fr | 1 très | 1 très
+fr | 1 a | 1 a
+fr | 1 à | 1 à
+fr | 1 ou | 1 ou
+fr | 1 où | 1 où
+fr | 1 la | 1 la
+fr | 1 là | 1 là
+fr | 1 du | 1 du
+fr | 1 dû | 1 dû
+fr | 1 sur | 1 sur
+fr | 1 sûr | 1 sûr
+fr | 1 des | 1 des
+fr | 1 dès | 1 dès
+fr | 1 cote | 1 cote
+fr | 1 côte | 1 côte
+fr | 1 côté | 1 côté
+fr | 1 pêcher | 1 pêcher
+fr | 1 pécher | 1 pécher
+fr | 1 mur | 1 mur
+fr | 1 mûr | 1 mûr
+fr | 1 tache | 1 tache
+fr | 1 tâche | 1 tâche
+# The reform of 1990: both spellings are words.
+fr | 1 oignon | 1 oignon
+fr | 1 ognon | 1 ognon
+fr | 1 coût | 1 coût
+fr | 1 cout | 1 cout
+fr | 1 connaître | 1 connaître
+fr | 1 connaitre | 1 connaitre
+fr | 1 maitre | 1 maitre
+# The ligature typed as two letters.
+fr | 1 coeur | 1 cœur
+fr | 1 soeur | 1 sœur
+fr | 1 oeuvre | 1 œuvre
+fr | 1 cœur | 1 cœur
+fr | Oeuvre | Œuvre
+fr | 1 COEUR | 1 CŒUR
+# Elision: the word after the apostrophe is a word of its own.
+fr | 1 l'ami | 1 l'ami
+fr | 1 j'ai | 1 j'ai
+fr | 1 qu'on | 1 qu'on
+fr | 1 d'abord | 1 d'abord
+fr | 1 jusqu'ici | 1 jusqu'ici
+fr | 1 lorsqu'il | 1 lorsqu'il
+fr | 1 l'ecole | 1 l'école
+fr | 1 l’ecole | 1 l’école
+fr | 1 d'etre | 1 d'être
+fr | 1 l'amie | 1 l'amie
+fr | 1 l'Italie | 1 l'Italie
+fr | 1 l'italie | 1 l'Italie
+fr | l'ecole | L'école
+fr | j'ai | J'ai
+fr | 1 l' | 1 l'
+# One word with an apostrophe inside stays whole.
+fr | 1 aujourd'hui | 1 aujourd'hui
+fr | 1 quelqu'un | 1 quelqu'un
+fr | 1 presqu'île | 1 presqu'île
+fr | 1 aujourdhui | 1 aujourd'hui
+# Missing apostrophes.
+fr | 1 cest | 1 c'est
+fr | 1 cetait | 1 c'était
+# Words joined with a hyphen are read part by part; no part is changed.
+fr | 1 peut-être | 1 peut-être
+fr | 1 est-ce | 1 est-ce
+fr | 1 dit-il | 1 dit-il
+fr | 1 celui-ci | 1 celui-ci
+fr | 1 celui-là | 1 celui-là
+fr | 1 rendez-vous | 1 rendez-vous
+fr | 1 a-t-il | 1 a-t-il
+fr | 1 vas-y | 1 vas-y
+fr | 1 après-midi | 1 après-midi
+# Common slips on AZERTY, and words that stay.
+fr/fr | 1 bonjout | 1 bonjour
+fr/fr | 1 bnojour | 1 bonjour
+fr/fr | 1 maison | 1 maison
+fr/fr | 1 maisom | 1 maison
+fr/fr | 1 beaucuop | 1 beaucoup
+fr/fr | 1 mecri | 1 merci
+fr/fr | 1 toujors | 1 toujours
+fr | 1 bonjour | 1 bonjour
+fr | 1 français | 1 français
+fr | 1 francais | 1 français
+# Sentence start, proper nouns, abbreviations.
+fr | bonjour | Bonjour
+fr | ciao. bonjour | ciao. Bonjour
+fr | 1 paris | 1 paris
+fr | J'habite à Paris | J'habite à Paris
+fr | 1 mdr | 1 mdr
+fr | 1 bjr | 1 bjr
+fr | Voir cf. le | Voir cf. le
+fr | Bonjour mme. dupont | Bonjour mme. Dupont
+# Regular forms of verbs and plurals stay as typed.
+fr | 1 mangeassions | 1 mangeassions
+fr | 1 commençons | 1 commençons
+fr | 1 mangeons | 1 mangeons
+fr | 1 achèterai | 1 achèterai
+fr | 1 préférerais | 1 préférerais
+fr | 1 appellerons | 1 appellerons
+fr | 1 invites | 1 invites
+# A space before ? ! : ; as French writes it: a right word keeps it.
+fr | Tu viens ? | Tu viens ?
+# Its own contractions and accents win over English words and names.
+fr/fr | 1 jai | 1 j'ai
+fr/fr | 1 presence | 1 présence
+fr/fr | 1 javais | 1 j'avais
+fr/fr | 1 weekend | 1 weekend
+
+# Polish. Typed without the marks, which many do; pairs that are two words
+# stay, so do the one-letter words and forms the list may lack.
+pl | 1 dziekuje | 1 dziękuję
+pl | 1 prosze | 1 proszę
+pl | 1 wlasnie | 1 właśnie
+pl | 1 bede | 1 będę
+pl | 1 juz | 1 już
+pl | 1 moze | 1 może
+pl | 1 jestes | 1 jesteś
+pl | 1 tez | 1 też
+pl | 1 gdzies | 1 gdzieś
+pl | 1 jesc | 1 jeść
+pl | 1 krotki | 1 krótki
+pl | 1 swietnie | 1 świetnie
+pl | 1 ksiazka | 1 książka
+pl | 1 pozniej | 1 później
+pl | 1 wypelnic | 1 wypełnić
+pl | 1 zrobilem | 1 zrobiłem
+pl | 1 tlumaczyc | 1 tłumaczyć
+pl | 1 mysle | 1 myślę
+pl | 1 zeby | 1 żeby
+pl | 1 zle | 1 źle
+pl | 1 lodka | 1 łódka
+pl | 1 zolw | 1 żółw
+pl | 1 zolc | 1 żółć
+pl | 1 robie | 1 robię
+pl | 1 sie | 1 się
+pl | 1 cie | 1 cię
+pl | 1 sa | 1 są
+pl | 1 pokoj | 1 pokój
+pl | 1 mogl | 1 mógł
+pl | 1 sad | 1 sad
+pl | 1 sąd | 1 sąd
+pl | 1 laska | 1 laska
+pl | 1 łaska | 1 łaska
+pl | 1 kat | 1 kat
+pl | 1 kąt | 1 kąt
+pl | 1 ze | 1 ze
+pl | 1 i | 1 i
+pl | 1 w | 1 w
+pl | 1 z | 1 z
+pl | 1 o | 1 o
+pl | 1 u | 1 u
+pl | 1 a | 1 a
+pl | 1 te | 1 te
+pl | 1 tę | 1 tę
+pl | 1 jets | 1 jest
+pl | 1 jsest | 1 jest
+pl | 1 dobrzr | 1 dobrze
+pl | 1 bardzp | 1 bardzo
+pl | 1 tylkoo | 1 tylko
+pl | 1 dlaczgo | 1 dlaczego
+pl | 1 teraz | 1 teraz
+pl | 1 nie | 1 nie
+pl | dziekuje | Dziękuję
+pl | 1 Dziekuje | 1 Dziękuję
+pl | 1 ZROBILEM | 1 ZROBIŁEM
+pl | to jest np. dom | to jest np. dom
+pl | Zobacz ul. nowa | Zobacz ul. nowa
+pl | 1 itd | 1 itd
+pl | 1 pzdr | 1 pzdr
+pl | 1 nice | 1 nice
+pl | 1 muj | 1 mój
+pl | 1 zwiedzaliśmy | 1 zwiedzaliśmy
+pl | 1 przystanka | 1 przystanka
+pl | 1 senna | 1 senna
+pl | 1 niedobry | 1 niedobry
+pl | 1 zatłoczoną | 1 zatłoczoną
+pl | 1 poszłabym | 1 poszłabym
+pl | 1 żebyście | 1 żebyście
+
+# Swedish. A word the list lacks is read with its dots and rings put back;
+# both words of a real pair stay.
+sv | 1 ar | 1 är
+sv | 1 nar | 1 när
+sv | 1 pa | 1 på
+sv | 1 for | 1 för
+sv | 1 ocksa | 1 också
+sv | 1 nagon | 1 någon
+sv | 1 fran | 1 från
+sv | 1 gora | 1 göra
+sv | 1 sjalv | 1 själv
+sv | 1 da | 1 då
+sv | 1 maste | 1 måste
+sv | 1 aven | 1 även
+sv | 1 kvall | 1 kväll
+sv | 1 hjalp | 1 hjälp
+sv | 1 har | 1 har
+sv | 1 här | 1 här
+sv | 1 far | 1 far
+sv | 1 får | 1 får
+sv | 1 hall | 1 hall
+sv | 1 håll | 1 håll
+sv | 1 var | 1 var
+sv | 1 vår | 1 vår
+sv | 1 mor | 1 mor
+sv | 1 mör | 1 mör
+sv | 1 sa | 1 sa
+sv | 1 så | 1 så
+sv | 1 bara | 1 bara
+sv | 1 bära | 1 bära
+sv | 1 saga | 1 saga
+sv | 1 säga | 1 säga
+sv | 1 ide | 1 ide
+sv | 1 idé | 1 idé
+sv | 1 kafe | 1 kafé
+# Sentence start.
+sv | ar | Är
+sv | nar | När
+sv | Ja. ocksa | Ja. Också
+# Words written together and regular endings stay as typed.
+sv | 1 sjukhussäng | 1 sjukhussäng
+sv | 1 födelsedagsfest | 1 födelsedagsfest
+sv | 1 sommarstugan | 1 sommarstugan
+sv | 1 köksbordet | 1 köksbordet
+sv | 1 flickorna | 1 flickorna
+sv | 1 bilarna | 1 bilarna
+sv | 1 husets | 1 husets
+sv | 1 cyklade | 1 cyklade
+sv | 1 fönstret | 1 fönstret
+# A colon inside a word: what follows it is left alone.
+sv | 1 EU:s | 1 EU:s
+sv | 1 TV:n | 1 TV:n
+sv | 1 st:a | 1 st:a
+# Plain slips.
+sv | 1 ocskå | 1 också
+sv | 1 inet | 1 inte
+sv | 1 mycet | 1 mycket
+# Keys next to each other on a Swedish keyboard.
+sv/sv | 1 någom | 1 någon
+# Abbreviations and written shortenings stay.
+sv | 1 osv | 1 osv
+sv | 1 dvs | 1 dvs
+sv | 1 pga | 1 pga
+sv | Se t.ex. det | Se t.ex. det
+sv | 1 Sverige | 1 Sverige
+sv | 1 stockholm | 1 Stockholm
+sv | 1 na | 1 na
+sv | 1 nansin | 1 nånsin
+sv | 1 alskling | 1 älskling
+sv | 1 vagen | 1 vägen
+sv | 1 on | 1 on
+sv | 1 to | 1 to
+sv | 1 otrevlig | 1 otrevlig
+sv | 1 komer | 1 kommer
+
+# Accents left out altogether, however many (LanguageRules::MarksAreLeftOut).
+fr/fr | 1 television | 1 télévision
+fr/fr | 1 preferer | 1 préférer
+nl | 1 onmiddelijk | 1 onmiddellijk
+
+# Ukrainian. The apostrophe and the letters typed without their marks come
+# back; words that are two words stay, so do rare forms and both ways of
+# writing "u" and "v".
+uk/uk | 1 мяч | 1 м'яч
+uk/uk | 1 пять | 1 п'ять
+uk/uk | 1 компютер | 1 комп'ютер
+uk/uk | 1 память | 1 пам'ять
+uk/uk | 1 обєкт | 1 об'єкт
+uk/uk | 1 звязок | 1 зв'язок
+uk/uk | 1 імя | 1 ім'я
+uk/uk | 1 здоровя | 1 здоров'я
+uk/uk | 1 пятниця | 1 п'ятниця
+uk/uk | 1 подвіря | 1 подвір'я
+uk/uk | 1 обличчя | 1 обличчя
+uk/uk | 1 буряк | 1 буряк
+uk/uk | 1 м'яч | 1 м'яч
+uk/uk | 1 м’яч | 1 м’яч
+uk/uk | 1 мʼяч | 1 мʼяч
+uk/uk | 1 технологіі | 1 технології
+uk/uk | 1 іхній | 1 їхній
+uk/uk | 1 грунту | 1 ґрунту
+uk/uk | 1 їх | 1 їх
+uk/uk | 1 ганок | 1 ганок
+uk/uk | 1 ґанок | 1 ґанок
+uk/uk | 1 првіт | 1 привіт
+uk/uk | 1 привтіт | 1 привіт
+uk/uk | 1 дякюу | 1 дякую
+uk/uk | 1 дяуую | 1 дякую
+uk/uk | 1 вчора | 1 вчора
+uk/uk | 1 учора | 1 учора
+uk/uk | 1 вмийся | 1 вмийся
+uk/uk | 1 умийся | 1 умийся
+uk/uk | 1 б | 1 б
+uk/uk | 1 ж | 1 ж
+uk/uk | 1 і | 1 і
+uk/uk | 1 в | 1 в
+uk/uk | 1 з | 1 з
+uk/uk | 1 що | 1 що
+uk/uk | 1 щось | 1 щось
+uk/uk | 1 шось | 1 щось
+uk/uk | 1 молилася | 1 молилася
+uk/uk | 1 плаватиму | 1 плаватиму
+uk/uk | 1 переодягнути | 1 переодягнути
+uk/uk | дякую | Дякую
+uk/uk | 1 Привіт | 1 Привіт
+uk/uk | 1 ПРВІТ | 1 ПРИВІТ
+uk/uk | Це, напр. вона | Це, напр. вона
+uk/uk | 1 напр | 1 напр
+uk/uk | 1 грн | 1 грн
+uk/uk | 1 спс | 1 спс
+uk/uk | 1 Том | 1 Том
+uk/uk | 1 hello | 1 hello
+# Of two readings of an ending the certain one counts.
+uk/uk | 1 безглуздій | 1 безглуздій
+
+# Russian.
+# Plain slips on a Russian keyboard.
+ru/ru | 1 привте | 1 привет
+ru/ru | 1 спасбо | 1 спасибо
+ru/ru | 1 пожалуйтса | 1 пожалуйста
+ru/ru | 1 севодня | 1 сегодня
+ru/ru | 1 сегодян | 1 сегодня
+ru/ru | 1 сейчса | 1 сейчас
+ru/ru | 1 компютер | 1 компьютер
+ru/ru | 1 програма | 1 программа
+ru/ru | 1 интерестно | 1 интересно
+ru/ru | 1 тебья | 1 тебя
+ru/ru | 1 почмеу | 1 почему
+ru/ru | 1 котрый | 1 который
+ru/ru | 1 можт | 1 может
+ru/ru | 1 знаешб | 1 знаешь
+ru/ru | 1 говрить | 1 говорить
+ru/ru | 1 человке | 1 человек
+ru/ru | 1 машшина | 1 машина
+ru/ru | 1 симпотичный | 1 симпатичный
+ru/ru | 1 ПРИВТЕ | 1 ПРИВЕТ
+ru/ru | 1 Привте | 1 Привет
+# Common misspellings, and words written together that want a space or a
+# hyphen (ru_RU_contractions.txt).
+ru/ru | 1 вообщем | 1 в общем
+ru/ru | 1 Вообщем | 1 В общем
+ru/ru | 1 тоесть | 1 то есть
+ru/ru | 1 незнаю | 1 не знаю
+ru/ru | 1 здраствуйте | 1 здравствуйте
+ru/ru | 1 извени | 1 извини
+ru/ru | 1 сдесь | 1 здесь
+ru/ru | 1 будующий | 1 будущий
+ru/ru | 1 агенство | 1 агентство
+ru/ru | 1 чтото | 1 что-то
+ru/ru | 1 ктото | 1 кто-то
+ru/ru | 1 изза | 1 из-за
+ru/ru | 1 какнибудь | 1 как-нибудь
+ru/ru | 1 помоему | 1 по-моему
+# Io is written as ie as a rule: both spellings stay, typed either way.
+ru/ru | 1 еще | 1 еще
+ru/ru | 1 ещё | 1 ещё
+ru/ru | 1 все | 1 все
+ru/ru | 1 всё | 1 всё
+ru/ru | 1 ежик | 1 ежик
+ru/ru | 1 ёжик | 1 ёжик
+ru/ru | 1 самолет | 1 самолет
+ru/ru | 1 самолёт | 1 самолёт
+ru/ru | 1 идет | 1 идет
+# The parts of hyphenated words are words.
+ru/ru | 1 по-русски | 1 по-русски
+ru/ru | 1 нибудь | 1 нибудь
+# A reflexive verb the list lacks, its plain form listed or the other way.
+ru/ru | 1 справляете | 1 справляете
+# Names, places and abbreviations in capitals.
+ru/ru | 1 москва | 1 Москва
+ru/ru | 1 россии | 1 России
+ru/ru | 1 иван | 1 Иван
+ru/ru | 1 сша | 1 США
+ru/ru | 1 фбр | 1 ФБР
+ru/ru | 1 Достоевский | 1 Достоевский
+# Sentence start, and abbreviations that don't end one.
+ru/ru | привет | Привет
+ru/ru | это хорошо. потом | это хорошо. Потом
+ru/ru | это т.е. значит | это т.е. значит
+ru/ru | см. стр | см. стр
+ru/ru | 1 ул | 1 ул
+ru/ru | 1 руб | 1 руб
+ru/ru | 1 ж | 1 ж
+# Colloquial words that are words.
+ru/ru | 1 щас | 1 щас
+ru/ru | 1 ихний | 1 ихний
+# Names as they are called out.
+ru/ru | 1 Саш | 1 Саш
+ru/ru | 1 Наташ | 1 Наташ
+ru/ru | 1 Лёш | 1 Лёш
+
+# Indonesian. Affixed forms are regular and stay, chat short forms are how
+# people write and are never corrected.
+# Common typos.
+id | 1 tdak | 1 tidak
+id | 1 bgaimana | 1 bagaimana
+id | 1 apkah | 1 apakah
+id | 1 sayq | 1 saya
+id | 1 jangsn | 1 jangan
+id | 1 sekarnag | 1 sekarang
+id | 1 mengaoa | 1 mengapa
+id | 1 baguz | 1 bagus
+id | 1 rumha | 1 rumah
+id | 1 telivisi | 1 televisi
+id | 1 sekolaj | 1 sekolah
+id | 1 bsia | 1 bisa
+id | 1 siapa | 1 siapa
+id | 1 peting | 1 penting
+id | 1 kembaii | 1 kembali
+id | 1 menyebakan | 1 menyebabkan
+# A wrong prefix for the base is a typo, not a form.
+id | 1 menfokuskan | 1 memfokuskan
+# Real words, pairs that both stay.
+id | 1 bagus | 1 bagus
+id | 1 kasih | 1 kasih
+id | 1 kasi | 1 kasi
+id | 1 celah | 1 celah
+id | 1 telah | 1 telah
+id | 1 sila | 1 sila
+id | 1 bila | 1 bila
+id | 1 busa | 1 busa
+id | 1 bisa | 1 bisa
+id | 1 jodoh | 1 jodoh
+id | 1 bodoh | 1 bodoh
+id | 1 lada | 1 lada
+id | 1 gerak | 1 gerak
+# Malay spellings are not offered, but stay as typed.
+id | 1 kerana | 1 kerana
+# Affixed forms of words the list has.
+id | 1 rumahnya | 1 rumahnya
+id | 1 dibersihkannya | 1 dibersihkannya
+id | 1 mengirimkanmu | 1 mengirimkanmu
+id | 1 kulihat | 1 kulihat
+id | 1 pekerjaanku | 1 pekerjaanku
+id | 1 berenangnya | 1 berenangnya
+id | 1 menyiram | 1 menyiram
+# The spoken ending -in.
+id | 1 gangguin | 1 gangguin
+id | 1 bangunin | 1 bangunin
+# Doubled words.
+id | 1 anak-anak | 1 anak-anak
+id | 1 hati-hati | 1 hati-hati
+# Chat short forms.
+id | 1 yg | 1 yg
+id | 1 dgn | 1 dgn
+id | 1 gak | 1 gak
+id | 1 nggak | 1 nggak
+id | 1 udah | 1 udah
+id | 1 aja | 1 aja
+id | 1 tdk | 1 tdk
+id | 1 bgt | 1 bgt
+id | 1 krn | 1 krn
+id | 1 knapa | 1 knapa
+# English words stay.
+id | 1 meeting | 1 meeting
+id | 1 online | 1 online
+# Sentence start and names.
+id | Saya lapar. kamu | Saya lapar. Kamu
+id | Apa? ini | Apa? Ini
+id | 1 tuhan | 1 Tuhan
+id | 1 indonesia | 1 Indonesia
+# Abbreviations don't end the sentence.
+id | Buku, pena, dll. dan | Buku, pena, dll. dan
+id | Di Jl. merdeka | Di Jl. merdeka
+id | 1 dll | 1 dll
+
+# Turkish. Often typed without its marks ...
+tr/tr | 1 sicak | 1 sıcak
+tr/tr | 1 agac | 1 ağaç
+tr/tr | 1 guzel | 1 güzel
+tr/tr | 1 gorusuruz | 1 görüşürüz
+tr/tr | 1 tesekkurler | 1 teşekkürler
+tr/tr | 1 cok | 1 çok
+tr/tr | 1 degil | 1 değil
+tr/tr | 1 icin | 1 için
+tr/tr | 1 gunaydin | 1 günaydın
+tr/tr | 1 ogretmen | 1 öğretmen
+tr/tr | 1 calisiyorum | 1 çalışıyorum
+tr/tr | 1 dusunuyorum | 1 düşünüyorum
+tr/tr | 1 gelmeyecegim | 1 gelmeyeceğim
+tr/tr | 1 turkiye | 1 Türkiye
+tr/tr | 1 guzeldi | 1 güzeldi
+# ... on an English keyboard too.
+tr | 1 nasil | 1 nasıl
+tr | 1 bugun | 1 bugün
+# Common typos: swapped, neighbouring key, left out, doubled.
+tr/tr | 1 merhbaa | 1 merhaba
+tr/tr | 1 güxel | 1 güzel
+tr/tr | 1 güzle | 1 güzel
+tr/tr | 1 yapıyprum | 1 yapıyorum
+tr/tr | 1 kitapalr | 1 kitaplar
+tr/tr | 1 teşekür | 1 teşekkür
+tr/tr | 1 evett | 1 evet
+tr/tr | 1 bilmiyorm | 1 bilmiyorum
+tr/tr | 1 görüsmek | 1 görüşmek
+# Two words written as one, and a common misspelling.
+tr/tr | 1 herşey | 1 her şey
+tr/tr | 1 birşey | 1 bir şey
+tr/tr | 1 yanlız | 1 yalnız
+# Words built with suffixes stay as typed, listed or not.
+tr/tr | 1 evlerimizdekiler | 1 evlerimizdekiler
+tr/tr | 1 kitaplarımızdan | 1 kitaplarımızdan
+tr/tr | 1 yapamıyorsunuz | 1 yapamıyorsunuz
+tr/tr | 1 gideceklermiş | 1 gideceklermiş
+tr/tr | 1 okuduklarımızı | 1 okuduklarımızı
+tr/tr | 1 yaptırtabilseydik | 1 yaptırtabilseydik
+tr/tr | 1 gözlükçüdeymiş | 1 gözlükçüdeymiş
+tr/tr | 1 anlatabilirdin | 1 anlatabilirdin
+tr/tr | 1 bekliyoruz | 1 bekliyoruz
+tr/tr | 1 saatlerce | 1 saatlerce
+# Pairs that are two words both stay.
+tr/tr | 1 kar | 1 kar
+tr/tr | 1 kâr | 1 kâr
+tr/tr | 1 uç | 1 uç
+tr/tr | 1 uçak | 1 uçak
+tr/tr | 1 hâlâ | 1 hâlâ
+tr/tr | 1 ışık | 1 ışık
+# The two letters i: the capital of i has a dot, I is the capital of the one
+# without, at a sentence start and in words in capitals too.
+tr/tr | istanbul | İstanbul
+tr/tr | ışık | Işık
+tr/tr | iyi | İyi
+tr/tr | İyi | İyi
+tr/tr | Merhaba. iyi | Merhaba. İyi
+tr/tr | 1 istanbul | 1 İstanbul
+tr/tr | 1 IŞIK | 1 IŞIK
+tr/tr | 1 DIŞARI | 1 DIŞARI
+tr/tr | 1 INTERNET | 1 İNTERNET
+tr/tr | 1 dısarı | 1 dışarı
+tr | 1 Istanbul | 1 İstanbul
+tr | 1 Internet | 1 İnternet
+tr/tr | 1 internet | 1 internet
+# English words with a capital I stay as typed.
+tr | 1 Instagram | 1 Instagram
+tr | 1 Island | 1 Island
+tr | 1 In | 1 In
+tr | 1 Is | 1 Is
+tr/tr | 1 the | 1 the
+tr/tr | 1 WiFi | 1 WiFi
+# A name takes its suffixes after an apostrophe and keeps its capital.
+tr/tr | 1 istanbul'da | 1 İstanbul'da
+tr/tr | 1 ankara'nın | 1 Ankara'nın
+tr/tr | 1 Ankara'daymışsın | 1 Ankara'daymışsın
+tr/tr | 1 Ahmet'e | 1 Ahmet'e
+tr/tr | 1 Google'dan | 1 Google'dan
+tr | 1 Istanbul'da | 1 İstanbul'da
+# Abbreviations, and the full stop after one doesn't end the sentence.
+tr/tr | 1 vb | 1 vb
+tr/tr | 1 tmm | 1 tmm
+tr/tr | 1 nbr | 1 nbr
+tr/tr | Bkz. sayfa | Bkz. sayfa
+tr/tr | 1 sobasıyla | 1 sobasıyla
+tr/tr | 1 sanmakta | 1 sanmakta
+tr/tr | 1 konuşucusudur | 1 konuşucusudur
+tr/tr | 1 değiştirmeyiniz | 1 değiştirmeyiniz
+tr/tr | 1 gürültüsüdür | 1 gürültüsüdür
+tr/tr | 1 kütüphânesine | 1 kütüphânesine
+tr/tr | 1 kâse | 1 kâse
+tr/tr | 1 biriktirmiyor | 1 biriktirmiyor
+tr/tr | 1 onarmıyorum | 1 onarmıyorum
+tr/tr | 1 anlayamıyorsunuz | 1 anlayamıyorsunuz
+tr/tr | 1 Bartın | 1 Bartın
+tr/tr | 1 Hatay | 1 Hatay
+tr/tr | 1 Arif | 1 Arif

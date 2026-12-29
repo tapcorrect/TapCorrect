@@ -138,15 +138,17 @@ completions the shorter one comes first.
 point; three clearly typed words of another language switch it, among the
 languages the user ticked (registry `Languages`, published in shared
 memory). A word is clear for a language only against every other one
-taking part. Only typed words count, never pasted text.
+taking part. Only typed words count, never pasted text. The alphabet decides
+first: a Cyrillic word only goes to a language written in Cyrillic, and a
+letter only Russian or only Ukrainian has settles which of the two.
 
 **Learned words** (`learned_words.cpp`): one line per keep in a plain text
 file; a `-word` line takes one back.
 
 ## Word lists
 
-`de_DE.txt` (100,000 words), `en_US.txt` (60,000) and `es_ES.txt` (100,000)
-hold word, frequency and casing, built by `tools/dictionaries/build_*.pl`
+`de_DE.txt` (100,000 words), `en_US.txt` (60,000) and one list per further
+language (75,000 to 150,000) hold word, frequency and casing, built by `tools/dictionaries/build_*.pl`
 from FrequencyWords (subtitles), Tatoeba (casing) and, for German,
 german-nouns; for Spanish, Tatoeba and Spanish Wikipedia also decide the
 accents (a plain form Tatoeba hardly uses next to its accented twin, or an

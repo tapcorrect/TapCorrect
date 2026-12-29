@@ -33,6 +33,8 @@ public:
         bool autoDetect = true;
         // Words of Hindi in Latin letters are left as typed.
         bool hinglish = false;
+        // The spelling offered in the languages that have two.
+        Languages::Spelling spelling = Languages::Spelling::Both;
     };
     virtual LanguageChoice ReadLanguageChoice() = 0;
     // Changes whenever the learned words or the shortcuts file change.
@@ -295,6 +297,12 @@ private:
     void KeepHinglish(bool on);
     bool _hinglishOn = false;
     SuggestionEngine::KeptWords _hinglishWords;
+    // LanguageChoice::spelling as the engines have it, and each language's
+    // pairs, read the first time one is preferred.
+    void PreferSpelling(Languages::Spelling spelling);
+    void SpellAsPreferred(Language language);
+    Languages::Spelling _spelling = Languages::Spelling::Both;
+    std::array<SuggestionEngine::SpellingPairs, Languages::kCount> _spellingPairs;
 
     Bar _bar;
 

@@ -27,6 +27,9 @@ public:
 
     bool AreAdjacent(wchar_t a, wchar_t b) const;
 
+    // Whether its letters are Cyrillic (letter_mask.h).
+    bool IsCyrillicLayout() const { return _cyrillic; }
+
     // The keys next to key (lowercase, any order); empty for a key the
     // rows don't have.
     std::wstring_view NeighborsOf(wchar_t key) const;
@@ -44,6 +47,7 @@ public:
 
 private:
     std::wstring _rows[3];
+    bool _cyrillic = false;
     bool _writesSharpS = true;
     std::unordered_map<wchar_t, std::wstring> _neighbors;
     // The same as bits (letter_mask.h), for AreAdjacent: autocorrect asks

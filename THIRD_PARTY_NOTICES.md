@@ -10,36 +10,42 @@ CC BY-SA 4.0 and are licensed under CC BY-SA 4.0**
 (https://creativecommons.org/licenses/by-sa/4.0/). They were changed from their
 sources as described above. This covers those files only, not the program.
 
-## FrequencyWords: word frequencies (English, German, Spanish)
+## FrequencyWords: word frequencies (every language)
 
 hermitdave/FrequencyWords, https://github.com/hermitdave/FrequencyWords,
-`content/2018/en/en_full.txt`, `content/2018/de/de_full.txt` and
-`content/2018/es/es_full.txt`, derived
-from OpenSubtitles. The project's code is under the MIT License; its content,
-which is what's used here, is under CC BY-SA 4.0. Copyright (c) 2016 Hermit Dave
+the files `content/2018/<language>/<language>_full.txt` for `en`, `de`, `es`,
+`it`, `pt`, `pt_br`, `nl`, `fr`, `pl`, `sv`, `uk`, `ru`, `id` and `tr`, derived from OpenSubtitles. The project's code
+is under the MIT License; its content, which is what's used here, is under
+CC BY-SA 4.0. Copyright (c) 2016 Hermit Dave
 
-## Wikipedia: word counts (`de_DE_counts.bin`, `en_US_counts.bin`, `es_ES_counts.bin`)
+## Wikipedia: word counts (`*_counts.bin`)
 
-Counts of how often words occur in the German, English and Spanish Wikipedia,
-from `dewiki-2022-08-29.txt`, `enwiki-2023-04-13.txt` and
-`eswiki-2022-08-29.txt` of
-IlyaSemenov/wikipedia-word-frequency,
+Counts of how often words occur in the Wikipedia of each language, from
+`enwiki-2023-04-13.txt` and the 2022-08 lists `dewiki`, `eswiki`, `itwiki`,
+`ptwiki`, `nlwiki`, `frwiki`, `plwiki`, `svwiki`, `ukwiki` and `ruwiki` of IlyaSemenov/wikipedia-word-frequency,
 https://github.com/IlyaSemenov/wikipedia-word-frequency (MIT License, Copyright
 (c) 2015 Ilya Semenov). Wikipedia's text is by its contributors, CC BY-SA
-(https://de.wikipedia.org, https://en.wikipedia.org, https://es.wikipedia.org).
+(https://www.wikipedia.org, one address per language such as
+https://de.wikipedia.org).
 The files hold hashes and rounded counts, no text; `scripts/make_word_counts.ps1`
-makes them. The Spanish counts also decide which accented spellings
-`es_ES.txt` leaves out (`tools/dictionaries/build_es_ES.pl`).
+makes them. For every language but English and German the counts also decide
+which spellings its word list leaves out or adds
+(`tools/dictionaries/build_<language>.pl`). The frequencies in `uk_UA.txt` mix
+Wikipedia's counts with those of FrequencyWords and Tatoeba, and words only
+Wikipedia has are in the list too.
 
-## Tatoeba: casing statistics (German, English, Spanish)
+There are no such counts for Indonesian and Turkish: `id_ID_counts.bin` and
+`tr_TR_counts.bin` are made from their FrequencyWords files (above) and
+Tatoeba sentences (below).
 
-Sentences from Tatoeba (https://tatoeba.org), German, English and Spanish exports,
+## Tatoeba: casing statistics (every language)
+
+Sentences from Tatoeba (https://tatoeba.org), the exports of each language,
 licensed under CC BY 2.0 FR (https://creativecommons.org/licenses/by/2.0/fr/).
-Used only to count how each word is capitalized mid-sentence (and, for
-English and Spanish, whether a word appears in edited text at all, and for
-Spanish which of two spellings with and without an accent it uses);
-`de_DE.txt`, `en_US.txt`, `es_ES.txt` and `es_ES_names.txt` contain those
-decisions, no sentences.
+Used only to count how each word is capitalized mid-sentence and, depending on
+the language, whether a word appears in edited text at all and which of two
+spellings with and without an accent it uses. The word and names lists contain
+those decisions, no sentences.
 
 ## german-nouns: German noun casing
 

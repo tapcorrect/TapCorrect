@@ -93,7 +93,11 @@ LinuxSettings LinuxSettings::Defaults()
             settings.language = *language;
         // LANG=en_IN.UTF-8: India.
         if (std::string_view(lang).size() >= 5 && lang[2] == '_')
-            settings.hinglish = Languages::KeepsHinglishByDefault(Utf8ToWide(std::string(lang + 3, 2)));
+        {
+            std::wstring region = Utf8ToWide(std::string(lang + 3, 2));
+            settings.hinglish = Languages::KeepsHinglishByDefault(region);
+            settings.spelling = Languages::DefaultSpelling(region);
+        }
     }
     for (const Languages::Info &info : Languages::kTable)
     {
@@ -122,6 +126,11 @@ LinuxSettings LinuxSettings::Load(const std::filesystem::path &file)
             settings.autoDetect = on;
         else if (key == "hinglish")
             settings.hinglish = on;
+        else if (key == "spelling")
+        {
+            settings.spelling = value == "american" ? Languages::Spelling::American
+                : value == "british" ? Languages::Spelling::British : Languages::Spelling::Both;
+        }
         else if (key == "shortcuts")
             settings.shortcuts = on;
         else if (key == "bar")
@@ -171,6 +180,8 @@ bool LinuxSettings::Save(const std::filesystem::path &file) const
     text += "languages=" + codes + "\n";
     text += "autodetect=" + std::string(autoDetect ? "1" : "0") + "\n";
     text += "hinglish=" + std::string(hinglish ? "1" : "0") + "\n";
+    text += "spelling=" + std::string(spelling == Languages::Spelling::American ? "american"
+        : spelling == Languages::Spelling::British ? "british" : "both") + "\n";
     text += "shortcuts=" + std::string(shortcuts ? "1" : "0") + "\n";
     text += "bar=" + std::string(bar ? "1" : "0") + "\n";
     text += "color=" + std::string(HighlightPalette::kPresets[color].id) + "\n";

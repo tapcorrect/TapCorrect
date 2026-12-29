@@ -18,7 +18,12 @@ bool ContractionMap::LoadFromFile(const std::wstring &path)
     {
         std::istringstream lineStream(line);
         std::string typed, canonical;
-        if (!(lineStream >> typed >> canonical))
+        // The canonical spelling is the rest of the line: it may be two
+        // words.
+        if (!(lineStream >> typed >> std::ws) || !std::getline(lineStream, canonical))
+            continue;
+        canonical.erase(canonical.find_last_not_of(" \t\r") + 1);
+        if (canonical.empty())
             continue;
 
         std::wstring lowerTyped = Utf8ToWide(typed);

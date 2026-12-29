@@ -3,7 +3,9 @@
 #include "../common/language_state.h"
 #include "tray_text.h"
 
+#include <algorithm>
 #include <array>
+#include <string_view>
 #include <vector>
 
 // The languages (prediction/languages.h) as the tray shows them: named in
@@ -35,6 +37,17 @@ namespace TrayLanguages
                 result.push_back(language);
         }
         return result;
+    }
+
+    // For the list to tick them in: those written first, the rest by name.
+    inline std::array<Language, LanguageState::kLanguageCount> WrittenFirst()
+    {
+        unsigned written = LanguageState::LanguagesSetting();
+        auto order = InOrder();
+        auto rest = std::stable_partition(order.begin(), order.end(),
+            [&](Language language) { return (written & LanguageState::Bit(language)) != 0; });
+        std::sort(rest, order.end(), [](Language a, Language b) { return std::wstring_view(Name(a)) < Name(b); });
+        return order;
     }
 
     // The language after current among those written, for the language

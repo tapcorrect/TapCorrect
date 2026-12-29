@@ -1,0 +1,94 @@
+# Common abbreviations, left exactly as typed (with or without their period):
+# without this list autocorrect would "fix" them to the closest word. One per
+# line, lowercase, without the period. Hand-picked; left out on purpose:
+# anything that's also a likely typo of a real word.
+
+# Written Italian
+sig
+sigg
+sigra
+dott
+dr
+prof
+ing
+avv
+arch
+geom
+rag
+ecc
+pag
+pagg
+tel
+cap
+cfr
+es
+num
+tot
+ca
+vs
+spett
+
+# Months and weekdays
+gen
+feb
+apr
+mag
+giu
+lug
+ago
+set
+ott
+nov
+dic
+lun
+mer
+gio
+ven
+sab
+dom
+
+# Chat
+cmq
+xke
+xké
+ke
+nn
+qlc
+qnd
+qd
+msg
+tvb
+tvtb
+xò
+sn
+dv
+ahah
+
+# Short imperatives with an apostrophe, right as they are
+be'
+mo'
+fa'
+da'
+sta'
+va'
+di'
+
+# Units
+km
+kg
+cm
+mm
+min
+sec
+
+# Top-level domains and the like, typed on their own
+com
+org
+url
+
+# Tech words no word list has
+vpn
+ftp
+json
+dll
+php

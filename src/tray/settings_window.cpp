@@ -84,6 +84,8 @@ namespace
         kIdStar,
         kIdNoStar,
         kIdStarLink,
+        kIdSpelling,
+        kIdLanguageSearch,
         kIdSwatchBase = 200,
         kIdKeyFieldBase = 300,
         kIdWrittenBase = 400,
@@ -128,8 +130,9 @@ namespace
     // The controls with a state to keep current.
     HWND g_enabled, g_enabledSub, g_autoStart, g_showPopup, g_guide;
     HWND g_autoDetect, g_language, g_languageSub, g_languageNote;
-    // "I write in": a check box per language, in TrayLanguages::InOrder.
-    HWND g_writtenLabel, g_written[LanguageState::kLanguageCount], g_hinglish;
+    // "I write in": a check box per language, in g_writtenOrder
+    // (TrayLanguages::WrittenFirst when the page opens; ticking moves nothing).
+    HWND g_writtenLabel, g_written[LanguageState::kLanguageCount], g_hinglish, g_spelling, g_languageSearch, g_languagesEmpty;
     std::array<LanguageState::Language, LanguageState::kLanguageCount> g_writtenOrder;
     // The drop-down's languages, in its order: the ones written.
     std::vector<LanguageState::Language> g_languageChoices;
@@ -477,14 +480,26 @@ namespace
 
         // Language: the languages written, then detection and the one to start with.
         g_writtenLabel = Label(kLanguage, Pick(L"I write in", L"Ich schreibe auf"));
-        g_writtenOrder = TrayLanguages::InOrder();
+        g_languageSearch = SearchField(kLanguage, kIdLanguageSearch);
+        g_languagesEmpty = Label(kLanguage, Pick(L"No language found.", L"Keine Sprache gefunden."), true);
+        g_writtenOrder = TrayLanguages::WrittenFirst();
         for (int i = 0; i < LanguageState::kLanguageCount; ++i)
         {
             g_written[i] = Add(kLanguage, L"BUTTON", TrayLanguages::Name(g_writtenOrder[i]), BS_CHECKBOX | WS_TABSTOP,
                 kIdWrittenBase + i);
+            // Right after its language, for the order of the Tab key.
+            if (Languages::InfoOf(g_writtenOrder[i]).hasSpellings)
+            {
+                g_spelling = Add(kLanguage, L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, kIdSpelling);
+                for (const wchar_t *name : { Pick(L"Both spellings", L"Beide Schreibweisen"), Pick(L"American (color)", L"Amerikanisch (color)"),
+                         Pick(L"British (colour)", L"Britisch (colour)") })
+                {
+                    SendMessageW(g_spelling, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+                }
+            }
         }
-        g_hinglish = Add(kLanguage, L"BUTTON", Pick(L"Hinglish (Hindi in Latin letters): words stay as typed",
-            L"Hinglisch (Hindi in lateinischer Schrift): W\x00F6rter bleiben wie getippt"), BS_CHECKBOX | WS_TABSTOP, kIdHinglish);
+        g_hinglish = Add(kLanguage, L"BUTTON", Pick(L"Hinglish: words stay as typed",
+            L"Hinglisch: W\x00F6rter bleiben"), BS_CHECKBOX | WS_TABSTOP, kIdHinglish);
         g_rowAutoDetect = MakeRow(kLanguage, kIdAutoDetect, Pick(L"Detect the language", L"Sprache automatisch erkennen"),
             Pick(L"From the last words you typed, among the ticked languages.",
                 L"An den zuletzt getippten W\x00F6rtern, unter den angekreuzten Sprachen."));
@@ -644,6 +659,45 @@ namespace
             controlWidth, controlHeight);
     }
 
+    // The languages to tick: two columns, filled downwards, one more place
+    // for Hinglish.
+    constexpr int kLanguageRows = (LanguageState::kLanguageCount + 2) / 2;
+    constexpr int kLanguagesTop = 68 + 42;
+    constexpr int kLanguageColumn = 258;
+
+    // Those the search finds, one after the other; the others hidden.
+    void PlaceLanguages()
+    {
+        std::wstring search = TextOf(g_languageSearch);
+        const bool shown = g_page == kLanguage;
+        int place = 0;
+        // Where the next one goes, and whether it is seen at all.
+        auto put = [&](HWND control, bool found, int width) -> POINT
+        {
+            POINT at = { kContentLeft + 2 + place / kLanguageRows * kLanguageColumn, kLanguagesTop + place % kLanguageRows * 28 };
+            ShowWindow(control, shown && found ? SW_SHOW : SW_HIDE);
+            if (found)
+            {
+                Place(control, at.x, at.y, width, 24);
+                ++place;
+            }
+            return at;
+        };
+        for (int i = 0; i < LanguageState::kLanguageCount; ++i)
+        {
+            const Languages::Info &info = Languages::InfoOf(g_writtenOrder[i]);
+            bool found = ListSearch::MatchesLanguage(search, info);
+            POINT at = put(g_written[i], found, info.hasSpellings ? 86 : kLanguageColumn - 14);
+            if (!info.hasSpellings)
+                continue;
+            ShowWindow(g_spelling, shown && found ? SW_SHOW : SW_HIDE);
+            if (found)
+                Place(g_spelling, at.x + 88, at.y - 1, 154, 200);
+        }
+        put(g_hinglish, ListSearch::MatchesHinglish(search), kLanguageColumn - 14);
+        ShowWindow(g_languagesEmpty, shown && place == 0 ? SW_SHOW : SW_HIDE);
+    }
+
     void Layout()
     {
         Place(g_nav, 12, 16, kNavWidth - 24, kClientHeight - 32);
@@ -662,11 +716,11 @@ namespace
         Place(g_noStar, cardLeft + cardWidth - 268, kStarCard.bottom - 14 - 32, 130, 32);
         Place(g_star, cardLeft + cardWidth - 130, kStarCard.bottom - 14 - 32, 130, 32);
 
-        Place(g_writtenLabel, kContentLeft, top + 8, kContentWidth, 20);
-        for (int i = 0; i < LanguageState::kLanguageCount; ++i)
-            Place(g_written[i], kContentLeft + 2, top + 36 + i * 28, 240, 24);
-        Place(g_hinglish, kContentLeft + 2, top + 36 + LanguageState::kLanguageCount * 28, kContentWidth - 2, 24);
-        const int languageTop = top + 36 + (LanguageState::kLanguageCount + 1) * 28 + 12;
+        Place(g_writtenLabel, kContentLeft, top + 8, 200, 20);
+        PlaceSearch(g_languageSearch, kContentLeft + kLanguageColumn, top + 4, kContentWidth - kLanguageColumn);
+        Place(g_languagesEmpty, kContentLeft, kLanguagesTop + 4, kContentWidth, 20);
+        PlaceLanguages();
+        const int languageTop = kLanguagesTop + kLanguageRows * 28 + 12;
         PlaceRow(g_rowAutoDetect, languageTop);
         // A drop-down list's height includes the open list: placed by hand.
         PlaceRow(g_rowLanguage, languageTop + kRowHeight, 160, 28);
@@ -1051,8 +1105,11 @@ namespace
         {
             SendMessageW(g_written[i], BM_SETCHECK,
                 (written & LanguageState::Bit(g_writtenOrder[i])) != 0 ? BST_CHECKED : BST_UNCHECKED, 0);
+            if (Languages::InfoOf(g_writtenOrder[i]).hasSpellings)
+                EnableWindow(g_spelling, (written & LanguageState::Bit(g_writtenOrder[i])) != 0);
         }
         SendMessageW(g_hinglish, BM_SETCHECK, LanguageState::IsHinglishSetting() ? BST_CHECKED : BST_UNCHECKED, 0);
+        SendMessageW(g_spelling, CB_SETCURSEL, static_cast<WPARAM>(LanguageState::SpellingSetting()), 0);
         LanguageState::Language selected = LanguageState::Read();
         g_languageChoices = TrayLanguages::Written();
         SendMessageW(g_rowLanguage.control, CB_RESETCONTENT, 0, 0);
@@ -1154,6 +1211,19 @@ namespace
         {
             if (control.page >= 0)
                 ShowWindow(control.hwnd, control.page == page ? SW_SHOW : SW_HIDE);
+        }
+        if (page == kLanguage)
+        {
+            g_writtenOrder = TrayLanguages::WrittenFirst();
+            for (int i = 0; i < LanguageState::kLanguageCount; ++i)
+            {
+                SetWindowTextW(g_written[i], TrayLanguages::Name(g_writtenOrder[i]));
+                // Behind its language for the Tab key.
+                if (Languages::InfoOf(g_writtenOrder[i]).hasSpellings)
+                    SetWindowPos(g_spelling, g_written[i], 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+            SetWindowTextW(g_languageSearch, L"");
+            PlaceLanguages();
         }
         if (page == kApps)
             FillApps();
@@ -1612,6 +1682,14 @@ namespace
         case kIdGuide: Send(kMenuIdGuide); break;
         case kIdAutoDetect: Send(kMenuIdAutoDetect); break;
         case kIdHinglish: Send(kMenuIdHinglish); break;
+        case kIdSpelling:
+            if (code == CBN_SELCHANGE)
+            {
+                LRESULT index = SendMessageW(g_spelling, CB_GETCURSEL, 0, 0);
+                if (index >= 0)
+                    Send(kMenuIdSpellingBase + static_cast<UINT>(index));
+            }
+            break;
         case kIdLanguage:
             if (code == CBN_SELCHANGE)
             {
@@ -1642,6 +1720,10 @@ namespace
         case kIdWordsSearch:
             if (code == EN_CHANGE)
                 FillWords();
+            break;
+        case kIdLanguageSearch:
+            if (code == EN_CHANGE)
+                PlaceLanguages();
             break;
         case kIdShortcutSearch:
             if (code == EN_CHANGE)
@@ -1695,7 +1777,7 @@ namespace
         case kIdDiagnosticsClear: Send(kMenuIdDiagnosticsClear); break;
         case IDCANCEL:
             // Esc in a search field with text empties it, the next one closes.
-            if (HWND focus = GetFocus(); (focus == g_wordsSearch || focus == g_shortcutSearch) &&
+            if (HWND focus = GetFocus(); (focus == g_wordsSearch || focus == g_shortcutSearch || focus == g_languageSearch) &&
                 GetWindowTextLengthW(focus) > 0)
             {
                 SetWindowTextW(focus, L"");
@@ -2000,7 +2082,10 @@ namespace SettingsWindow
             HDC memory = CreateCompatibleDC(screen);
             HBITMAP bitmap = CreateCompatibleBitmap(screen, client.right, client.bottom);
             HGDIOBJ old = SelectObject(memory, bitmap);
-            PrintWindow(g_window, memory, PW_CLIENTONLY | PW_RENDERFULLCONTENT);
+            // Drawn anew by the window itself. PW_RENDERFULLCONTENT would copy what
+            // the compositor has, which for a window off the screen may be the
+            // page drawn before.
+            PrintWindow(g_window, memory, PW_CLIENTONLY);
             SelectObject(memory, old);
             Gdiplus::Bitmap image(bitmap, nullptr);
             std::wstring path = folder + L"\\" + name + L".png";
@@ -2040,6 +2125,16 @@ namespace SettingsWindow
                 save(L"words-search-none");
                 SetWindowTextW(g_wordsSearch, L"");
                 save(L"words-search-cleared");
+            }
+            if (page == kLanguage)
+            {
+                // By the name its own speakers use.
+                SetWindowTextW(g_languageSearch, L"portugues");
+                save(L"language-search");
+                SetWindowTextW(g_languageSearch, L"english");
+                save(L"language-search-english");
+                SetWindowTextW(g_languageSearch, L"qqq");
+                save(L"language-search-none");
             }
             if (page == kShortcuts)
             {

@@ -200,6 +200,64 @@ KeyboardLayout SpanishKeyboard()
     return KeyboardLayout(L"qwertyuiop", middle, L"zxcvbnm");
 }
 
+KeyboardLayout ItalianKeyboard()
+{
+    // e grave, o grave, a grave and u grave are keys right of p and l.
+    const wchar_t top[] = { L'q', L'w', L'e', L'r', L't', L'y', L'u', L'i', L'o', L'p', 0x00E8, 0 };
+    const wchar_t middle[] = { L'a', L's', L'd', L'f', L'g', L'h', L'j', L'k', L'l', 0x00F2, 0x00E0, 0x00F9, 0 };
+    return KeyboardLayout(top, middle, L"zxcvbnm");
+}
+
+KeyboardLayout PortugueseKeyboard()
+{
+    // The c with cedilla right of "l", in Portugal and Brazil alike.
+    const wchar_t middle[] = { L'a', L's', L'd', L'f', L'g', L'h', L'j', L'k', L'l', 0x00E7, 0 };
+    return KeyboardLayout(L"qwertyuiop", middle, L"zxcvbnm");
+}
+
+KeyboardLayout FrenchKeyboard()
+{
+    // AZERTY; u grave is a key right of m. e acute, e grave, c cedilla and
+    // a grave are on the number row, which autocorrect doesn't read.
+    const wchar_t middle[] = { L'q', L's', L'd', L'f', L'g', L'h', L'j', L'k', L'l', L'm', 0x00F9, 0 };
+    return KeyboardLayout(L"azertyuiop", middle, L"wxcvbn");
+}
+
+KeyboardLayout SwedishKeyboard()
+{
+    // a ring is right of p, o and a umlaut right of l.
+    const wchar_t top[] = { L'q', L'w', L'e', L'r', L't', L'y', L'u', L'i', L'o', L'p', 0x00E5, 0 };
+    const wchar_t middle[] = { L'a', L's', L'd', L'f', L'g', L'h', L'j', L'k', L'l', 0x00F6, 0x00E4, 0 };
+    return KeyboardLayout(top, middle, L"zxcvbnm");
+}
+
+KeyboardLayout RussianKeyboard()
+{
+    const wchar_t top[] = { 0x0439, 0x0446, 0x0443, 0x043A, 0x0435, 0x043D, 0x0433, 0x0448, 0x0449, 0x0437, 0x0445, 0x044A, 0 };
+    const wchar_t middle[] = { 0x0444, 0x044B, 0x0432, 0x0430, 0x043F, 0x0440, 0x043E, 0x043B, 0x0434, 0x0436, 0x044D, 0 };
+    const wchar_t bottom[] = { 0x044F, 0x0447, 0x0441, 0x043C, 0x0438, 0x0442, 0x044C, 0x0431, 0x044E, 0 };
+    return KeyboardLayout(top, middle, bottom);
+}
+
+KeyboardLayout UkrainianKeyboard()
+{
+    // As the Russian one, with i, ie and yi for yeru, e and the hard sign.
+    const wchar_t top[] = { 0x0439, 0x0446, 0x0443, 0x043A, 0x0435, 0x043D, 0x0433, 0x0448, 0x0449, 0x0437, 0x0445, 0x0457, 0 };
+    const wchar_t middle[] = { 0x0444, 0x0456, 0x0432, 0x0430, 0x043F, 0x0440, 0x043E, 0x043B, 0x0434, 0x0436, 0x0454, 0 };
+    const wchar_t bottom[] = { 0x044F, 0x0447, 0x0441, 0x043C, 0x0438, 0x0442, 0x044C, 0x0431, 0x044E, 0 };
+    return KeyboardLayout(top, middle, bottom);
+}
+
+KeyboardLayout TurkishKeyboard()
+{
+    // Turkish Q: the i without a dot where others have i, the dotted one
+    // right of s with cedilla.
+    const wchar_t top[] = { L'q', L'w', L'e', L'r', L't', L'y', L'u', 0x0131, L'o', L'p', 0x011F, 0x00FC, 0 };
+    const wchar_t middle[] = { L'a', L's', L'd', L'f', L'g', L'h', L'j', L'k', L'l', 0x015F, L'i', 0 };
+    const wchar_t bottom[] = { L'z', L'x', L'c', L'v', L'b', L'n', L'm', 0x00F6, 0x00E7, 0 };
+    return KeyboardLayout(top, middle, bottom);
+}
+
 KeyboardLayout SwissKeyboard()
 {
     KeyboardLayout keyboard = KeyboardLayout::Qwertz();
@@ -210,5 +268,8 @@ KeyboardLayout SwissKeyboard()
 KeyboardLayout KeyboardNamed(const std::wstring &name)
 {
     return name == L"qwertz" ? KeyboardLayout::Qwertz() : name == L"es" ? SpanishKeyboard()
-        : name == L"swiss" ? SwissKeyboard() : KeyboardLayout::Qwerty();
+        : name == L"it" ? ItalianKeyboard() : name == L"pt" ? PortugueseKeyboard()
+        : name == L"fr" ? FrenchKeyboard()
+        : name == L"ru" ? RussianKeyboard() : name == L"uk" ? UkrainianKeyboard() : name == L"tr" ? TurkishKeyboard()
+        : name == L"sv" ? SwedishKeyboard() : name == L"swiss" ? SwissKeyboard() : KeyboardLayout::Qwerty();
 }

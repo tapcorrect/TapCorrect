@@ -1,5 +1,7 @@
 #pragma once
 
+#include "languages.h"
+
 #include <string>
 #include <string_view>
 
@@ -13,4 +15,15 @@ namespace ListSearch
     // "ss". Spaces around the search are ignored; an empty one finds
     // everything.
     bool Matches(std::wstring_view search, std::wstring_view text);
+
+    // A language by its English, German or own name.
+    inline bool MatchesLanguage(std::wstring_view search, const Languages::Info &info)
+    {
+        return Matches(search, info.englishName) || Matches(search, info.germanName) || Matches(search, info.nativeName);
+    }
+    // Hindi in Latin letters, which is listed with them.
+    inline bool MatchesHinglish(std::wstring_view search)
+    {
+        return Matches(search, L"Hinglish") || Matches(search, L"Hinglisch") || Matches(search, L"Hindi");
+    }
 }

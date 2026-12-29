@@ -13,13 +13,13 @@
 namespace
 {
     // The same letters but for accents: "nino" and "ni\u00f1o" (Casing::Base).
-    bool OnlyAccentsDiffer(const std::wstring &lowerA, const std::wstring &lowerB)
+    bool OnlyAccentsDiffer(const std::wstring &lowerA, const std::wstring &lowerB, wchar_t (*plain)(wchar_t))
     {
         if (lowerA.size() != lowerB.size() || lowerA == lowerB)
             return false;
         for (size_t i = 0; i < lowerA.size(); ++i)
         {
-            if (Casing::Base(lowerA[i]) != Casing::Base(lowerB[i]))
+            if (plain(lowerA[i]) != plain(lowerB[i]))
                 return false;
         }
         return true;
@@ -69,9 +69,12 @@ namespace
     // quote), then into this once the word is finished.
     constexpr wchar_t kTypographicApostrophe = 0x2019;
 
+    // U+02BC is the letter apostrophe, part of Ukrainian words.
+    constexpr wchar_t kLetterApostrophe = 0x02BC;
+
     bool IsApostrophe(wchar_t c)
     {
-        return c == L'\'' || c == 0x2018 || c == kTypographicApostrophe;
+        return c == L'\'' || c == 0x2018 || c == kTypographicApostrophe || c == kLetterApostrophe;
     }
 
     std::wstring ToLower(std::wstring text)
@@ -113,6 +116,18 @@ namespace
         return false;
     }
 
+    // Capitals the language writes for more than one letter (LanguageRules::
+    // CapitalLetters): "Ij..." becomes "IJ...".
+    std::wstring CompleteCapital(const LanguageRules &rules, std::wstring text)
+    {
+        if (text.size() < 2 || !CharClasses::IsUpper(text[0]) || !CharClasses::IsLower(text[1]))
+            return text;
+        size_t capitals = rules.CapitalLetters(ToLower(text));
+        for (size_t i = 1; i < capitals && i < text.size(); ++i)
+            text[i] = static_cast<wchar_t>(Casing::Upper(text[i]));
+        return text;
+    }
+
     std::wstring MatchLeadingCase(const std::wstring &typed, std::wstring suggestion)
     {
         if (!typed.empty() && !suggestion.empty() &&
@@ -134,6 +149,18 @@ namespace
         L"evtl", L"ggf", L"inkl", L"bspw", L"bzgl", L"zzgl", L"etc", L"nr", L"dr", L"prof",
         L"str", L"e.g", L"i.e", L"vs", L"mr", L"mrs", L"st", L"approx",
         L"sr", L"sra", L"srta", L"ud", L"uds", L"p\x00E1g", L"aprox", L"ee.uu",
+        L"sig", L"sigg", L"sig.ra", L"dott", L"dott.ssa", L"avv", L"pag",
+        L"dhr", L"mevr", L"mw", L"drs", L"bijv", L"bv", L"blz", L"t.a.v", L"d.w.z", L"m.a.w", L"i.p.v",
+        L"mme", L"mmes", L"mlle", L"mlles", L"cf", L"p.ex", L"boul",
+        L"np", L"tzw", L"m.in", L"tj", L"ul", L"godz", L"zob", L"wg", L"\x015Bw",
+        L"t.ex", L"bl.a", L"osv", L"dvs", L"m.fl", L"m.m", L"kl", L"t.o.m", L"fr.o.m", L"s.k",
+        // Ukrainian: napr, dyv, vul, prosp, pl, obl, rr, st, im, prof and more.
+        L"\x043D\x0430\x043F\x0440", L"\x0434\x0438\x0432", L"\x0432\x0443\x043B", L"\x043F\x0440\x043E\x0441\x043F", L"\x043F\x043B", L"\x043E\x0431\x043B", L"\x0440\x0440", L"\x0441\x0442", L"\x0456\x043C", L"\x043F\x0440\x043E\x0444", L"\x0434\x043E\x0446", L"\x0430\x043A\x0430\x0434", L"\x0442.\x0437\x0432", L"\x0442.\x0434", L"\x0442.\x043F",
+        // Russian: t.e, t.k, t.n, napr, sm, ul, im, prof.
+        L"\x0442.\x0435", L"\x0442.\x043A", L"\x0442.\x043D", L"\x043D\x0430\x043F\x0440", L"\x0441\x043C",
+        L"\x0443\x043B", L"\x0438\x043C", L"\x043F\x0440\x043E\x0444",
+        L"dll", L"dsb", L"dst", L"tsb", L"yth", L"jl", L"bpk", L"sdr", L"hlm", L"a.n", L"s.d", L"u.p", L"d.a",
+        L"vb", L"bkz", L"yy", L"sn", L"do\x00E7", L"cad", L"hz",
     };
 
     bool IsQuoteOrBracket(wchar_t c)
@@ -268,6 +295,7 @@ SuggestionEngine::SuggestionEngine()
 
 void SuggestionEngine::SetLearnedWords(const LearnedWords &learned)
 {
+    Casing::DottedIScope dottedI(_dottedI);
     const Dictionary &dictionary = _predictor.GetDictionary();
     std::wstring lines;
     // How often each word was kept, in any casing: a shortcut kept often
@@ -275,6 +303,12 @@ void SuggestionEngine::SetLearnedWords(const LearnedWords &learned)
     std::unordered_map<std::wstring, int> timesKept;
     for (const LearnedWords::Entry &entry : learned.Entries())
         timesKept[ToLower(entry.word)] += entry.timesKept;
+    _taughtWords.clear();
+    for (const LearnedWords::Entry &entry : learned.Entries())
+    {
+        if (entry.timesKept >= LearnedWords::kTimesToLearn)
+            _taughtWords.insert(ToLower(entry.word));
+    }
     _keptShortcuts.clear();
     for (const auto &[lower, times] : timesKept)
     {
@@ -298,6 +332,7 @@ void SuggestionEngine::SetLearnedWords(const LearnedWords &learned)
 
 void SuggestionEngine::SetShortcuts(bool on, const UserShortcuts &user)
 {
+    Casing::DottedIScope dottedI(_dottedI);
     _shortcutsOn = on;
     _shortcuts.clear();
     for (const TextShortcut &shortcut : _shippedShortcuts)
@@ -317,6 +352,7 @@ const std::wstring *SuggestionEngine::ShortcutFor(const std::wstring &lowerWord)
 
 bool SuggestionEngine::IsUnknownWord(const std::wstring &word) const
 {
+    Casing::DottedIScope dottedI(_dottedI);
     // Letters (and apostrophes inside: "y'know"), no digits - a code or a
     // number typed three times isn't a word to complete.
     if (word.size() < 3 || !CharClasses::IsLetter(word.front()) || !CharClasses::IsLetter(word.back()))
@@ -330,6 +366,9 @@ bool SuggestionEngine::IsUnknownWord(const std::wstring &word) const
         return false;
     std::wstring lower = ToLower(word);
     std::replace_if(lower.begin(), lower.end(), IsApostrophe, L'\'');
+    // "l'amico" is no new word when "amico" is known.
+    if (size_t elided = _rules->ElidedLength(lower); elided > 0 && _predictor.GetDictionary().Contains(lower.substr(elided)))
+        return false;
     return !_predictor.GetDictionary().Contains(lower) && !_names.Contains(lower) && !_abbreviations.contains(lower) &&
         !(_learned.WordCount() > 0 && _learned.Contains(lower)) && !(_keptWords != nullptr && _keptWords->contains(lower)) &&
         !(_otherLanguage != nullptr && _otherLanguage->FrequencyOf(lower) >= _otherLanguageMinFrequency);
@@ -343,12 +382,19 @@ int SuggestionEngine::AccentTwinFrequency(const std::wstring &lowerWord) const
     int best = 0;
     // The buckets go by the first letter without its accent, so the twins
     // share one.
-    for (uint32_t index : dictionary.WordsBucket(lowerWord[0], lowerWord.size()))
+    auto scan = [&](wchar_t first)
     {
-        std::wstring_view other = dictionary.WordAt(index);
-        if (OnlyAccentsDiffer(lowerWord, std::wstring(other)))
-            best = (std::max)(best, dictionary.FrequencyAt(index));
-    }
+        for (uint32_t index : dictionary.WordsBucket(first, lowerWord.size()))
+        {
+            std::wstring_view other = dictionary.WordAt(index);
+            if (OnlyAccentsDiffer(lowerWord, std::wstring(other), _plain))
+                best = (std::max)(best, dictionary.FrequencyAt(index));
+        }
+    };
+    scan(lowerWord[0]);
+    // With the dots as accents, a first letter under another letter.
+    if (_rules->TypedWithoutMarks() && Casing::UmlautOf(lowerWord[0]) != 0)
+        scan(Casing::UmlautOf(lowerWord[0]));
     return best;
 }
 
@@ -399,6 +445,19 @@ std::wstring SuggestionEngine::SwapOfRareCapitalWord(const std::wstring &lowerWo
         std::swap(swapped[i], swapped[i + 1]);
     }
     return best;
+}
+
+std::wstring SuggestionEngine::PreferredSpellingOf(const std::wstring &offered) const
+{
+    std::wstring lower = ToLower(offered);
+    auto found = _spellingPairs->find(lower);
+    if (found == _spellingPairs->end() || found->second.british == (_spelling == Spelling::British) ||
+        _taughtWords.contains(lower))
+    {
+        return {};
+    }
+    const std::wstring &twin = found->second.twin;
+    return CharClasses::IsUpper(offered[0]) ? Capitalize(twin) : twin;
 }
 
 void SuggestionEngine::SetOtherLanguage(const Dictionary *other, int minFrequency)
@@ -491,6 +550,9 @@ void SuggestionEngine::PreferShorterCompletion(std::vector<Candidate> &completio
 
 bool SuggestionEngine::Load(const std::wstring &directory, const std::wstring &language)
 {
+    std::optional<Languages::Language> known = Languages::FromCode(language);
+    _dottedI = known && Languages::InfoOf(*known).dottedI;
+    Casing::DottedIScope dottedI(_dottedI);
     bool ok = _predictor.LoadDictionary(directory + language + L".txt");
     ok = _names.LoadFromFile(directory + language + L"_names.txt") && ok;
     ok = _contractions.LoadFromFile(directory + language + L"_contractions.txt") && ok;
@@ -500,9 +562,14 @@ bool SuggestionEngine::Load(const std::wstring &directory, const std::wstring &l
     SetShortcuts(_shortcutsOn, UserShortcuts());
     _counts = WordCounts::Shared(directory + language + L"_counts.bin");
     // The language's own rules (languages/), with their data files.
-    std::optional<Languages::Language> known = Languages::FromCode(language);
     _rules = known ? MakeLanguageRules(*known, _predictor.GetDictionary(), _counts) : std::make_unique<LanguageRules>();
     _rules->Load(directory, language);
+    _autocorrector.SetMarksLeftOut(_rules->MarksAreLeftOut());
+    bool loose = _rules->TypedWithoutMarks();
+    _plain = loose ? &Casing::BaseWithoutUmlauts : &Casing::Base;
+    _autocorrector.SetUmlautsAreAccents(loose);
+    _nameCorrector.SetUmlautsAreAccents(loose);
+    _learnedCorrector.SetUmlautsAreAccents(loose);
     // Text that borrows another language's words ("nice", "online", and in
     // German English stems with German endings, "switchen"): that
     // language's counts tell those from typos (IsOtherLanguageWord). Shared
@@ -510,6 +577,11 @@ bool SuggestionEngine::Load(const std::wstring &directory, const std::wstring &l
     if (known && Languages::InfoOf(*known).borrowsFrom)
         _otherCounts = WordCounts::Shared(directory + Languages::InfoOf(*Languages::InfoOf(*known).borrowsFrom).code + L"_counts.bin");
     return ok;
+}
+
+bool SuggestionEngine::TakesSpaceAfterCorrection(wchar_t c) const
+{
+    return ReplacesSpaceAfterCorrection(c) && !_rules->SpaceBeforeMark(c);
 }
 
 bool SuggestionEngine::OccursAsOften(const std::wstring &lowerWord, const std::wstring &lowerOther, float ratio) const
@@ -549,7 +621,7 @@ bool SuggestionEngine::IsOtherLanguageWord(const std::wstring &lowerWord, const 
         return false;
     // Only the accents missing: English text writes Spanish words and names
     // without them ("El Nino", "Jose"), so its counts can't tell.
-    if (OnlyAccentsDiffer(lowerWord, lowerCorrection))
+    if (OnlyAccentsDiffer(lowerWord, lowerCorrection, _plain))
         return false;
     float ownCount = _otherCounts->CountOf(lowerWord);
     // The start of a word here, too ("Famil", "Comput", "mitt", "kritis" -
@@ -673,7 +745,7 @@ bool SuggestionEngine::IsGuessOnShortWord(const std::wstring &lowerWord, const A
     {
         if (lowerWord[i] == lowerCorrection[i])
             continue;
-        if (Casing::Base(lowerWord[i]) == Casing::Base(lowerCorrection[i]))
+        if (_plain(lowerWord[i]) == _plain(lowerCorrection[i]))
             return false;
         ++exchanged;
     }
@@ -692,7 +764,7 @@ std::wstring SuggestionEngine::WithoutStrayLetter(const std::wstring &lowerWord,
     std::wstring lowerCorrection = ToLower(correction.text);
     bool neighbouringKey = distance <= kFirstSlipCost + 0.001f;
     if (neighbouringKey && (lowerCorrection.compare(0, lowerWord.size() - 1, lowerWord, 0, lowerWord.size() - 1) != 0 ||
-                            OnlyAccentsDiffer(lowerWord, lowerCorrection)))
+                            OnlyAccentsDiffer(lowerWord, lowerCorrection, _plain)))
     {
         return {};
     }
@@ -728,7 +800,7 @@ bool SuggestionEngine::ExchangesMeantLetter(const std::wstring &lowerWord, const
     size_t exchanged = 0, at = 0;
     for (size_t i = 0; i < lowerWord.size(); ++i)
     {
-        if (Casing::Base(lowerWord[i]) != Casing::Base(lowerCorrection[i]))
+        if (_plain(lowerWord[i]) != _plain(lowerCorrection[i]))
         {
             ++exchanged;
             at = i;
@@ -746,8 +818,22 @@ std::pair<std::wstring, int> SuggestionEngine::CommonestWithInnerLetter(const st
 {
     // a-z and the umlauts and sharp s (0x00E4 0x00F6 0x00FC 0x00DF), for
     // every language; a letter the list doesn't have just finds nothing.
-    static const std::wstring kLetters = std::wstring(L"abcdefghijklmnopqrstuvwxyz") + wchar_t(0x00E4) + wchar_t(0x00F6) +
+    // The Cyrillic ones for a Cyrillic word.
+    static const std::wstring kCyrillic = []
+    {
+        std::wstring letters;
+        for (wchar_t c = 0x0430; c <= 0x044F; ++c)
+            letters += c;
+        for (wchar_t c : { 0x0454, 0x0456, 0x0457, 0x0491 })
+            letters += static_cast<wchar_t>(c);
+        return letters;
+    }();
+    static const std::wstring kLatin = std::wstring(L"abcdefghijklmnopqrstuvwxyz") + wchar_t(0x00E4) + wchar_t(0x00F6) +
         wchar_t(0x00FC) + wchar_t(0x00DF);
+    // Turkish: c and s with cedilla, g with breve, i without a dot.
+    static const std::wstring kTurkish = kLatin + wchar_t(0x00E7) + wchar_t(0x011F) + wchar_t(0x0131) + wchar_t(0x015F);
+    const std::wstring &kLetters = Languages::ScriptOf(lowerWord[0]) == Languages::Script::Cyrillic ? kCyrillic
+        : _dottedI ? kTurkish : kLatin;
     const Dictionary &dictionary = _predictor.GetDictionary();
     std::pair<std::wstring, int> best{ L"", 0 };
     for (size_t at = 1; at < lowerWord.size(); ++at)
@@ -861,6 +947,9 @@ std::optional<std::wstring> SuggestionEngine::ShiftHeldTooLong(const std::wstrin
         if (IsApostrophe(c))
             c = L'\'';
     }
+    // Two capitals the language writes for one letter ("IJsland").
+    if (_rules->CapitalLetters(lower) > 1 && CharClasses::IsUpper(typed[1]))
+        return std::nullopt;
     const Dictionary &dictionary = _predictor.GetDictionary();
     // A casing a list knows ("MBit" if it were listed so) or the user taught.
     if (dictionary.IsValidCasing(plain) || (_learned.WordCount() > 0 && _learned.IsValidCasing(plain)))
@@ -887,6 +976,7 @@ std::optional<std::wstring> SuggestionEngine::ShiftHeldTooLong(const std::wstrin
 
 Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool atDocumentStart) const
 {
+    Casing::DottedIScope dottedI(_dottedI);
     // Shift held a letter too long ("COndition", "UKraine", "DAs"): the
     // capital was meant, the second one wasn't. Whatever else happens to
     // the word - a correction, a casing of the list, nothing - it's decided
@@ -896,6 +986,8 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     if (wordStart < textBeforeCaret.size())
     {
         std::wstring typed(textBeforeCaret.substr(wordStart));
+        if (auto elided = SuggestElided(textBeforeCaret, wordStart, atDocumentStart))
+            return *elided;
         // A name with one spelling ("tapcorrect", "Tapcorrect", "TApCorrect")
         // is written that way in every language, and keeping another casing
         // teaches nothing. All capitals stay: that is shouting, not a
@@ -942,6 +1034,64 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     return SuggestAsTyped(textBeforeCaret, atDocumentStart);
 }
 
+std::optional<Suggestions> SuggestionEngine::SuggestElided(std::wstring_view textBeforeCaret, size_t wordStart,
+    bool atDocumentStart) const
+{
+    std::wstring typed(textBeforeCaret.substr(wordStart));
+    std::wstring lower = ToLower(typed);
+    std::replace_if(lower.begin(), lower.end(), IsApostrophe, L'\'');
+    size_t length = _rules->ElidedLength(lower);
+    if (length == 0)
+        return std::nullopt;
+    // A whole word something knows is that word ("c'e" in the contractions,
+    // a taught one), and part of an address is none.
+    bool attached = wordStart >= 2 && textBeforeCaret[wordStart - 2] != L' ' &&
+        std::wstring_view(L"./@:").find(textBeforeCaret[wordStart - 1]) != std::wstring_view::npos;
+    if (attached || _contractions.Lookup(lower) || _predictor.GetDictionary().Contains(lower) || _names.Contains(lower) ||
+        _abbreviations.contains(lower) || (_learned.WordCount() > 0 && _learned.Contains(lower)))
+    {
+        return std::nullopt;
+    }
+
+    Suggestions result;
+    std::wstring prefix = typed.substr(0, length);
+    if (length < typed.size())
+    {
+        // The rest on its own, after a space: mid-sentence, with the elided
+        // word as the word before it.
+        std::wstring text(textBeforeCaret.substr(0, wordStart));
+        text += prefix + L' ' + typed.substr(length);
+        result = Suggest(text, atDocumentStart);
+        if (!result.middle.empty())
+            result.middle = prefix + result.middle;
+        if (!result.right.empty())
+            result.right = prefix + result.right;
+        if (result.word.empty())
+            typed.clear(); // digits: nothing to suggest for the whole either
+    }
+    result.wordStart = wordStart;
+    result.word = typed;
+    // The sentence starts at the elided word.
+    if (!typed.empty() && CharClasses::IsLower(typed[0]) && IsSentenceStart(textBeforeCaret, wordStart, atDocumentStart))
+    {
+        if (result.middleIsActive)
+        {
+            result.middle = Capitalize(std::move(result.middle));
+        }
+        else
+        {
+            result.right = std::move(result.middle);
+            result.middle = Capitalize(typed);
+            result.middleIsActive = true;
+            result.why = L"sentence start";
+        }
+        result.right = Capitalize(std::move(result.right));
+    }
+    std::wstring lowerMiddle = ToLower(result.middle);
+    result.middleOnlyAddsLetters = lowerMiddle.size() > typed.size() && lowerMiddle.starts_with(ToLower(typed));
+    return result;
+}
+
 Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, bool atDocumentStart) const
 {
     Suggestions result;
@@ -959,19 +1109,43 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         return result;
     }
     bool atSentenceStart = IsSentenceStart(textBeforeCaret, result.wordStart, atDocumentStart);
+    // A word written with an apostrophe in front of it ("'s morgens"): it
+    // stays as typed, and the word after it starts the sentence it is in.
+    auto isClitic = [&](size_t start, size_t end)
+    {
+        return start >= 1 && IsApostrophe(textBeforeCaret[start - 1]) &&
+            (start < 2 || !CharClasses::IsLetterOrDigit(textBeforeCaret[start - 2])) &&
+            _rules->IsLeadingClitic(ToLower(std::wstring(textBeforeCaret.substr(start, end - start))));
+    };
+    if (isClitic(result.wordStart, textBeforeCaret.size()))
+    {
+        result.word.clear();
+        return result;
+    }
+    {
+        size_t end = result.wordStart;
+        while (end > 0 && textBeforeCaret[end - 1] == L' ')
+            --end;
+        if (end < result.wordStart && end > 0)
+        {
+            size_t start = FindWordStart(textBeforeCaret.substr(0, end));
+            if (start < end && isClitic(start, end))
+                atSentenceStart = IsSentenceStart(textBeforeCaret, start - 1, atDocumentStart);
+        }
+    }
 
     // The dictionaries and contraction lists spell apostrophes plainly, so
     // look up "didn’t" as "didn't"; the suggestions go back out with a
     // typographic apostrophe at the end. result.word (the left slot) stays
     // exactly as typed.
     std::wstring word = result.word;
-    bool typographicApostrophe = false;
+    wchar_t typographicApostrophe = 0; // the one the suggestions go out with
     for (auto &c : word)
     {
         if (IsApostrophe(c) && c != L'\'')
         {
+            typographicApostrophe = c == kLetterApostrophe ? kLetterApostrophe : kTypographicApostrophe;
             c = L'\'';
-            typographicApostrophe = true;
         }
     }
 
@@ -980,7 +1154,8 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     bool isCommonEnough = dictionary.FrequencyOf(lowerWord) >= kCommonWordFrequencyThreshold;
     // All capitals ("JETZT", at least two letters): the typist is shouting on
     // purpose, so everything on offer is too (see the end).
-    bool allCapitals = std::count_if(word.begin(), word.end(), [](wchar_t c) { return CharClasses::IsUpper(c); }) >= 2 &&
+    bool allCapitals = static_cast<size_t>(std::count_if(word.begin(), word.end(), [](wchar_t c) { return CharClasses::IsUpper(c); })) >
+            _rules->CapitalLetters(lowerWord) &&
         std::none_of(word.begin(), word.end(), [](wchar_t c) { return CharClasses::IsLower(c); });
     // Part of an address or a path, not a word: right after "." "/" "@" ":"
     // with no space in between ("example.de", "src/tip", "name@host").
@@ -1080,14 +1255,35 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     // ... unless it's rather the start of a far commoner word of this
     // language: "wi" is "wir", "kei" is "keine", not English. Nor when it's
     // a commoner word here missing its accents: English writes "nino" for
-    // "ni\u00f1o".
-    if (!isAbbreviation && _otherLanguage != nullptr && !dictionary.Contains(lowerWord) &&
+    // "ni\u00f1o", "television" for "t\u00e9l\u00e9vision". Nor when this
+    // language's own list of contractions has it: French "jai" is "j'ai",
+    // not the name.
+    if (!isAbbreviation && _otherLanguage != nullptr && !dictionary.Contains(lowerWord) && !_contractions.Lookup(lowerWord) &&
         _otherLanguage->FrequencyOf(lowerWord) >= _otherLanguageMinFrequency &&
         !IsSwapOfFarCommonerWord(lowerWord) &&
         !IsStartOfFarCommonerWord(lowerWord, _otherLanguage->FrequencyOf(lowerWord)) &&
-        AccentTwinFrequency(lowerWord) < _otherLanguage->FrequencyOf(lowerWord))
+        static_cast<int64_t>(AccentTwinFrequency(lowerWord)) * kAccentTwinRatio < _otherLanguage->FrequencyOf(lowerWord) &&
+        // ... nor one that stands in for this language's letters ("for").
+        !(_rules->TypedWithoutMarks() && !_rules->StandardSpellingOf(lowerWord, false).empty()))
     {
         isAbbreviation = true;
+    }
+    // A foreign word typed with a capital I ("Instagram", "Island"): where
+    // the language has two letters i, that I is the one without a dot, and
+    // the word is unknown. Read with the dotted one the borrowed language
+    // has it, so it is left alone - unless this language has that reading
+    // too ("Internet"), which is then the dotted word typed without its dot.
+    if (!isAbbreviation && _dottedI && _otherLanguage != nullptr && word.find(L'I') != std::wstring::npos &&
+        !dictionary.Contains(lowerWord))
+    {
+        std::wstring foreign;
+        {
+            Casing::DottedIScope plain(false);
+            foreign = ToLower(word);
+        }
+        foreign = foreign.substr(0, foreign.find(L'\''));
+        if (!dictionary.Contains(foreign) && _otherLanguage->FrequencyOf(foreign) >= _otherLanguageMinFrequency)
+            isAbbreviation = true;
     }
     // A word of a language written in between (SetKeptWords).
     if (_keptWords != nullptr && _keptWords->contains(lowerWord))
@@ -1146,7 +1342,7 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     // right, nor for a learned word.
     auto standardSpelling = [&](const std::wstring &text)
     {
-        std::wstring spelling = _writesSharpS && !allCapitals
+        std::wstring spelling = (_writesSharpS || _rules->TypedWithoutMarks()) && !allCapitals
             ? _rules->StandardSpellingOf(ToLower(text), CharClasses::IsUpper(text[0])) : std::wstring();
         return spelling.empty() ? spelling : MatchLeadingCase(text, dictionary.CanonicalCasingOf(spelling));
     };
@@ -1247,7 +1443,7 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     {
         std::wstring canonical = dictionary.CanonicalCasingOf(lowerWord);
         if (canonical != word && !dictionary.IsValidCasing(word) && !HasInnerCapital(word) &&
-            MatchLeadingCase(word, canonical) != word)
+            CompleteCapital(*_rules, MatchLeadingCase(word, canonical)) != word)
         {
             capitalized = canonical;
         }
@@ -1346,7 +1542,11 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         : nounMeant && wordCorrection && dictionary.IsValidCasing(Capitalize(ToLower(wordCorrection->text)))
         ? kCountRatioForFirstSlipCapital
         : kCountRatioForChange;
-    if (notInLists && wordCorrection && IsRareWord(lowerWord, *wordCorrection, firstSlipRatio))
+    // The word typed without its marks is that word, not a rare one of its
+    // own (MarksAreLeftOut).
+    bool restoresMarks = _rules->MarksAreLeftOut() && wordCorrection &&
+        RestoresMarks(lowerWord, ToLower(wordCorrection->text), _rules->TypedWithoutMarks());
+    if (notInLists && wordCorrection && !restoresMarks && IsRareWord(lowerWord, *wordCorrection, firstSlipRatio))
     {
         isRareOtherWord = _otherLanguage != nullptr && _otherLanguage->Contains(lowerWord);
         wordCorrection.reset();
@@ -1440,7 +1640,7 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     {
         wordCorrection.reset();
         nameCorrection.reset();
-        if ((isCompound || form.noun) && CharClasses::IsLower(word[0]))
+        if (((isCompound && _rules->CapitalizesNouns()) || form.noun) && CharClasses::IsLower(word[0]))
             capitalized = Capitalize(word);
     }
     else if (isRareWord && CharClasses::IsLower(word[0]) && _rules->IsNounByEnding(lowerWord))
@@ -1600,7 +1800,10 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         int leftOutRatio = lowerWord.size() >= kLeftOutLetterMinTyped ? kLeftOutLetterRatio : kLeftOutLetterRatioShort;
         bool leftOutLetter = wordCorrection->edits == 1 && corrected.size() == lowerWord.size() + 1 && missing >= 2.0f &&
             static_cast<int64_t>(correctionFrequency) >= static_cast<int64_t>(completionFrequency) * leftOutRatio;
-        if (!innerLetterWins && !sameLengthSlip && !guessOnly && !leftOutLetter && (onlyAddsLetters || completionScore > correctionScore))
+        // A missing mark is no unfinished word ("pokoj" isn't "pokoju").
+        bool marksMissing = _rules->MarksAreLeftOut() && RestoresMarks(lowerWord, corrected, _rules->TypedWithoutMarks());
+        if (!innerLetterWins && !sameLengthSlip && !guessOnly && !leftOutLetter && !marksMissing &&
+            (onlyAddsLetters || completionScore > correctionScore))
             wordCorrection.reset();
     }
     if (wordCorrection)
@@ -1737,6 +1940,63 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         right = Capitalize(sStem) + L"'s";
     }
 
+    // The preferred spelling (SetSpelling). Done last: what is offered was
+    // decided by the list's counts, only its spelling changes here.
+    std::wstring middleBeforeSpelling;
+    if (_spellingPairs != nullptr && !nameGenitive)
+    {
+        auto typedPair = _spellingPairs->find(lowerWord);
+        std::wstring typedTwin = typedPair == _spellingPairs->end() ? std::wstring() : typedPair->second.twin;
+        // Empties what mustn't be offered: the twin of a word typed in full.
+        auto respell = [&](std::wstring &text)
+        {
+            std::wstring lower = ToLower(text);
+            if (text.empty() || lower == lowerWord)
+                return;
+            std::wstring twin = PreferredSpellingOf(text);
+            if (lower == typedTwin || (!twin.empty() && ToLower(twin) == typedTwin))
+                text.clear();
+            else if (!twin.empty())
+                text = std::move(twin);
+        };
+        std::wstring middleOffered = middle;
+        bool hadRight = !right.empty();
+        // A name stays as the names list has it.
+        if (!nameWins)
+            respell(middle);
+        respell(right);
+        if (middleIsActive && !middle.empty() && middle != middleOffered)
+            middleBeforeSpelling = ToLower(middleOffered);
+        if (middle.empty() && !middleOffered.empty())
+        {
+            middle = std::move(right);
+            right.clear();
+            middleIsActive = false;
+            why = L"";
+        }
+        if (ToLower(right) == ToLower(middle))
+            right.clear();
+        // "colour" and "color" both on offer are one word now: the next
+        // completion takes the free place.
+        if (hadRight && right.empty() && !middle.empty())
+        {
+            float typedFrequency = static_cast<float>(FrequencyOf(lowerWord));
+            for (const Candidate &c : _predictor.Complete(word, 8))
+            {
+                std::wstring next = c.text;
+                respell(next);
+                if (next.empty() || ToLower(next) == lowerWord || ToLower(next) == ToLower(middle) ||
+                    (isDictionaryEntry && !unfinished &&
+                     static_cast<float>(FrequencyOf(ToLower(c.text))) < typedFrequency * kFinishedWordCompletionShare))
+                {
+                    continue;
+                }
+                right = std::move(next);
+                break;
+            }
+        }
+    }
+
     // Shouting (allCapitals, above): everything on offer is too - "JEZT" ->
     // "JETZT", and the right word in capitals isn't "fixed" to "jetzt".
     if (allCapitals)
@@ -1789,16 +2049,35 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         right = Capitalize(std::move(right));
     }
 
+    // "IJ" is written with both letters as capitals, in what is offered and
+    // in a word typed "Ij..." that nothing else is on offer for.
+    if (!allCapitals)
+    {
+        middle = CompleteCapital(*_rules, std::move(middle));
+        right = CompleteCapital(*_rules, std::move(right));
+        if (std::wstring whole = CompleteCapital(*_rules, word); whole != word && !middleIsActive && !attachedToken)
+        {
+            right = std::move(middle);
+            middle = std::move(whole);
+            middleIsActive = true;
+            why = L"capitals";
+        }
+        if (ToLower(right) == ToLower(middle))
+            right.clear();
+    }
+
     // Punctuation right after the word applies the middle too, like on a
     // phone - a completion only on the marks that don't follow abbreviations
     // (CompletesOnPunctuation).
-    std::wstring lowerMiddle = ToLower(middle);
+    // By the word before it was respelled: "centr" -> "centre" is the
+    // correction "center" was, not a completion.
+    std::wstring lowerMiddle = !middleBeforeSpelling.empty() && middleIsActive ? middleBeforeSpelling : ToLower(middle);
     result.middleOnlyAddsLetters = lowerMiddle.size() > lowerWord.size() && lowerMiddle.starts_with(lowerWord);
 
     if (typographicApostrophe)
     {
-        std::replace(middle.begin(), middle.end(), L'\'', kTypographicApostrophe);
-        std::replace(right.begin(), right.end(), L'\'', kTypographicApostrophe);
+        std::replace(middle.begin(), middle.end(), L'\'', typographicApostrophe);
+        std::replace(right.begin(), right.end(), L'\'', typographicApostrophe);
     }
     return result;
 }

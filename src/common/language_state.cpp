@@ -59,6 +59,8 @@ namespace
         // 1: words of Hindi in Latin letters are left as typed
         // (IsHinglishOn).
         LONG hinglish;
+        // Languages::Spelling (ReadSpelling).
+        LONG spelling;
     };
 
     HANDLE g_mappingHandle = nullptr;
@@ -209,6 +211,7 @@ namespace
             g_mappedState->expandShortcuts = ReadDwordFromRegistry(L"ExpandShortcuts", 0) != 0 ? 1 : 0;
             g_mappedState->languages = static_cast<LONG>(LanguageState::LanguagesSetting());
             g_mappedState->hinglish = LanguageState::IsHinglishSetting() ? 1 : 0;
+            g_mappedState->spelling = static_cast<LONG>(LanguageState::SpellingSetting());
         }
     }
 
@@ -476,6 +479,38 @@ namespace LanguageState
         EnsureMappingOpenForWrite();
         if (g_mappedState != nullptr)
             g_mappedState->hinglish = on ? 1 : 0;
+    }
+
+    Languages::Spelling ReadSpelling()
+    {
+        HANDLE mapping = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
+        if (mapping == nullptr)
+            return Languages::Spelling::Both;
+        LONG value = 0;
+        LPVOID view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedState));
+        if (view != nullptr)
+        {
+            value = static_cast<const SharedState *>(view)->spelling;
+            UnmapViewOfFile(view);
+        }
+        CloseHandle(mapping);
+        return Languages::SpellingFromValue(value);
+    }
+
+    Languages::Spelling SpellingSetting()
+    {
+        wchar_t region[LOCALE_NAME_MAX_LENGTH] = {};
+        GetUserDefaultGeoName(region, LOCALE_NAME_MAX_LENGTH);
+        return Languages::SpellingFromValue(static_cast<long>(
+            ReadDwordFromRegistry(L"EnglishSpelling", static_cast<DWORD>(Languages::DefaultSpelling(region)))));
+    }
+
+    void WriteSpelling(Languages::Spelling spelling)
+    {
+        WriteDwordToRegistry(L"EnglishSpelling", static_cast<DWORD>(spelling));
+        EnsureMappingOpenForWrite();
+        if (g_mappedState != nullptr)
+            g_mappedState->spelling = static_cast<LONG>(spelling);
     }
 
     bool IsAutoDetectSetting()

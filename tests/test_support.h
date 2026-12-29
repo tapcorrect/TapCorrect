@@ -44,4 +44,11 @@ std::wstring Unescape(const std::wstring &field);
 // The keyboards a case can name: "qwerty", "qwertz", "es" (QWERTY with
 // n-tilde right of l).
 KeyboardLayout SpanishKeyboard();
+KeyboardLayout ItalianKeyboard();
+KeyboardLayout PortugueseKeyboard();
+KeyboardLayout FrenchKeyboard();
+KeyboardLayout SwedishKeyboard();
+KeyboardLayout RussianKeyboard();
+KeyboardLayout UkrainianKeyboard();
+KeyboardLayout TurkishKeyboard();
 KeyboardLayout KeyboardNamed(const std::wstring &name);

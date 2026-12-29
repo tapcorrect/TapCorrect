@@ -286,6 +286,23 @@ public static class PiE2E
     // The test window's UI thread, for its keyboard layout.
     public static uint TargetThread = 0;
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadKeyboardLayoutW(string id, uint flags);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr w, IntPtr l);
+
+    // Puts a window on another keyboard layout ("00000419": Russian), as the
+    // taskbar's menu does; null goes back to the one it had. Whether it's
+    // there. In Windows Sandbox only: it adds the layout to the session.
+    static IntPtr LayoutBefore = IntPtr.Zero;
+    public static bool SwitchLayout(IntPtr hwnd, string id)
+    {
+        if (Environment.UserName != "WDAGUtilityAccount") throw new InvalidOperationException("SwitchLayout is for the sandbox");
+        if (LayoutBefore == IntPtr.Zero) LayoutBefore = GetKeyboardLayout(TargetThread);
+        IntPtr layout = id == null ? LayoutBefore : LoadKeyboardLayoutW(id, 0x80); // KLF_NOTELLSHELL
+        PostMessageW(hwnd, 0x0050, IntPtr.Zero, layout); // WM_INPUTLANGCHANGEREQUEST
+        for (int i = 0; i < 50 && GetKeyboardLayout(TargetThread) != layout; i++) Thread.Sleep(100);
+        return layout != IntPtr.Zero && GetKeyboardLayout(TargetThread) == layout;
+    }
+
     // Whether the test window types on a German keyboard layout (de-DE).
     public static bool IsGermanLayout()
     {
@@ -1157,6 +1174,63 @@ try {
         [PiE2E]::Tap(0x20); Settle 700
         Check "hinglish not ticked: aur + Space -> air" "1 air "
         [void][PiE2E]::SetSharedField(56, $(if ($previousHinglish -eq 1) { 1 } else { 0 }))
+        # The preferred spelling (offset 60).
+        $previousSpelling = [PiE2E]::SetSharedField(60, 2)
+        Clear-Field
+        [PiE2E]::TypeText("1 centr"); Settle 500
+        [PiE2E]::Tap(0x20); Settle 700
+        Check "British spelling: centr + Space -> centre" "1 centre "
+        [void][PiE2E]::SetSharedField(60, [Math]::Max(0, $previousSpelling))
+        # The other languages (their numbers in languages.h), each ticked
+        # with English and German: that the installed lists are found and
+        # letters beyond the keyboard's arrive in the page. What they
+        # correct is the unit tests' part.
+        $others = @(
+            @{ Name = "it"; Number = 3; Typed = "perche"; Expected = "perch$([char]0x00E9)" },
+            @{ Name = "pt"; Number = 4; Typed = "voce"; Expected = "voc$([char]0x00EA)" },
+            @{ Name = "nl"; Number = 5; Typed = "onmiddelijk"; Expected = "onmiddellijk" },
+            @{ Name = "fr"; Number = 6; Typed = "television"; Expected = "t$([char]0x00E9)l$([char]0x00E9)vision" },
+            @{ Name = "pl"; Number = 7; Typed = "zrobic"; Expected = "zrobi$([char]0x0107)" },
+            @{ Name = "sv"; Number = 8; Typed = "ocksa"; Expected = "ocks$([char]0x00E5)" },
+            @{ Name = "id"; Number = 11; Typed = "tdak"; Expected = "tidak" },
+            @{ Name = "tr"; Number = 12; Typed = "guzel"; Expected = "g$([char]0x00FC)zel" })
+        foreach ($other in $others) {
+            Clear-Field
+            [void][PiE2E]::SetSharedField(52, 3 -bor (1 -shl $other.Number))
+            [void][PiE2E]::SetSharedField(0, $other.Number)
+            [PiE2E]::TypeText("1 $($other.Typed)"); Settle 900
+            [PiE2E]::Tap(0x20); Settle 700
+            Check "$($other.Name): $($other.Typed) + Space -> corrected" "1 $($other.Expected) "
+        }
+        # French puts a space before a question mark: it stays after a
+        # correction, where other languages' marks take its place.
+        [void][PiE2E]::SetSharedField(52, 3 -bor (1 -shl 6))
+        [void][PiE2E]::SetSharedField(0, 6)
+        Clear-Field
+        [PiE2E]::TypeText("1 television"); Settle 500
+        [PiE2E]::Tap(0x20); Settle 700
+        [PiE2E]::TypeText("?"); Settle 700
+        Check "fr: a question mark after a correction keeps the space" "1 t$([char]0x00E9)l$([char]0x00E9)vision ?"
+        # Keyboards of another alphabet, by the keys' places: what the text
+        # service reads of the layout, and that it works in that input
+        # language at all. English stays the tray's language: the alphabet
+        # picks Russian and Ukrainian.
+        $keyboards = @(
+            @{ Name = "ru"; Number = 10; Layout = "00000419"; Tray = 0; Keys = "ghbdnt"; Expected = -join [char[]](0x43F, 0x440, 0x438, 0x432, 0x435, 0x442) },
+            @{ Name = "uk"; Number = 9; Layout = "00000422"; Tray = 0; Keys = "ghbdns"; Expected = -join [char[]](0x43F, 0x440, 0x438, 0x432, 0x456, 0x442) },
+            @{ Name = "tr"; Number = 12; Layout = "0000041F"; Tray = 12; Keys = "isik"; Expected = -join [char[]](0x131, 0x15F, 0x131, 0x6B) })
+        foreach ($keyboard in $keyboards) {
+            [void][PiE2E]::SetSharedField(52, 3 -bor (1 -shl $keyboard.Number))
+            [void][PiE2E]::SetSharedField(0, $keyboard.Tray)
+            if (-not [PiE2E]::SwitchLayout($hwnd, $keyboard.Layout)) { Write-Host "$($keyboard.Name): the window didn't take the layout" }
+            Settle 700
+            Clear-Field
+            [PiE2E]::TypeText("1 $($keyboard.Keys)"); Settle 900
+            [PiE2E]::Tap(0x20); Settle 700
+            Check "$($keyboard.Name) keyboard: keys $($keyboard.Keys) + Space -> corrected" "1 $($keyboard.Expected) "
+        }
+        [void][PiE2E]::SwitchLayout($hwnd, $null)
+        [void][PiE2E]::SetSharedField(52, 7)
         [void][PiE2E]::SetSharedField(0, $languageValue)
         Clear-Field
         Write-Host ""

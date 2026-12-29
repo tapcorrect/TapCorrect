@@ -18,8 +18,18 @@ namespace Languages
         English = 0,
         German = 1,
         Spanish = 2,
+        Italian = 3,
+        Portuguese = 4,
+        Dutch = 5,
+        French = 6,
+        Polish = 7,
+        Swedish = 8,
+        Ukrainian = 9,
+        Russian = 10,
+        Indonesian = 11,
+        Turkish = 12,
     };
-    constexpr int kCount = 3;
+    constexpr int kCount = 13;
     constexpr unsigned Bit(Language language) { return 1u << static_cast<int>(language); }
     constexpr unsigned kAll = (1u << kCount) - 1;
 
@@ -29,8 +39,37 @@ namespace Languages
     enum class Script
     {
         Latin,
+        Cyrillic,
         Other,
     };
+
+    // Which spelling is offered where the two sides of a language differ
+    // (Info::hasSpellings; SuggestionEngine::SetSpelling). The numbers are
+    // stored like those of the languages.
+    enum class Spelling : long
+    {
+        Both = 0,
+        American = 1,
+        British = 2,
+    };
+    constexpr Spelling SpellingFromValue(long value)
+    {
+        return value == 1 ? Spelling::American : value == 2 ? Spelling::British : Spelling::Both;
+    }
+    // Before anything is picked: by the system's region (its two-letter
+    // code). Where English is no everyday language, or both spellings are
+    // in use (Canada), both.
+    inline Spelling DefaultSpelling(std::wstring_view region)
+    {
+        if (region == L"US")
+            return Spelling::American;
+        for (std::wstring_view british : { L"GB", L"IE", L"IN", L"AU", L"NZ", L"ZA" })
+        {
+            if (region == british)
+                return Spelling::British;
+        }
+        return Spelling::Both;
+    }
 
     struct Info
     {
@@ -42,6 +81,8 @@ namespace Languages
         // In the tray, whose own texts are English or German.
         const wchar_t *englishName;
         const wchar_t *germanName;
+        // As its own speakers call it, for the search in the settings.
+        const wchar_t *nativeName;
         // Windows' primary language id (PRIMARYLANGID) of the language.
         unsigned short windowsLanguage;
         // Ticked for everyone by default; otherwise only on a Windows in
@@ -53,25 +94,61 @@ namespace Languages
         // "online"): common ones are left alone, not corrected.
         std::optional<Language> borrowsFrom;
         Script script;
+        // Has words spelt differently on two sides (<code>_spellings.txt,
+        // SuggestionEngine::SetSpelling): American and British English.
+        bool hasSpellings;
+        // I is the capital of the i without a dot (Casing::DottedIScope).
+        bool dottedI = false;
+        // Small letters of its script that no word of it has, but another
+        // language's do: one of them says the text isn't in this language.
+        std::wstring_view foreignLetters = {};
     };
 
     constexpr std::array<Info, kCount> kTable = { {
-        { Language::English, L"en_US", L"en", L"English", L"Englisch", 0x09, true, true, std::nullopt, Script::Latin },
-        { Language::German, L"de_DE", L"de", L"German", L"Deutsch", 0x07, true, true, Language::English, Script::Latin },
-        { Language::Spanish, L"es_ES", L"es", L"Spanish", L"Spanisch", 0x0A, false, false, Language::English, Script::Latin },
+        { Language::English, L"en_US", L"en", L"English", L"Englisch", L"English", 0x09, true, true, std::nullopt, Script::Latin, true },
+        { Language::German, L"de_DE", L"de", L"German", L"Deutsch", L"Deutsch", 0x07, true, true, Language::English, Script::Latin, false },
+        { Language::Spanish, L"es_ES", L"es", L"Spanish", L"Spanisch", L"Espa\x00F1ol", 0x0A, false, false, Language::English, Script::Latin, false },
+        { Language::Italian, L"it_IT", L"it", L"Italian", L"Italienisch", L"Italiano", 0x10, false, false, Language::English, Script::Latin, false },
+        { Language::Portuguese, L"pt_PT", L"pt", L"Portuguese", L"Portugiesisch", L"Portugu\x00EAs", 0x16, false, false, Language::English, Script::Latin, false },
+        { Language::Dutch, L"nl_NL", L"nl", L"Dutch", L"Niederl\x00E4ndisch", L"Nederlands", 0x13, false, false, Language::English, Script::Latin, false },
+        { Language::French, L"fr_FR", L"fr", L"French", L"Franz\x00F6sisch", L"Fran\x00E7" L"ais", 0x0C, false, false, Language::English, Script::Latin, false },
+        { Language::Polish, L"pl_PL", L"pl", L"Polish", L"Polnisch", L"Polski", 0x15, false, false, Language::English, Script::Latin, false },
+        { Language::Swedish, L"sv_SE", L"sv", L"Swedish", L"Schwedisch", L"Svenska", 0x1D, false, false, Language::English, Script::Latin, false },
+        { Language::Ukrainian, L"uk_UA", L"uk", L"Ukrainian", L"Ukrainisch", L"\x0423\x043A\x0440\x0430\x0457\x043D\x0441\x044C\x043A\x0430", 0x22, false, false, std::nullopt, Script::Cyrillic, false, false,
+            L"\x044B\x044D\x044A\x0451" }, // yeru, e, the hard sign, io
+        { Language::Russian, L"ru_RU", L"ru", L"Russian", L"Russisch", L"\x0420\x0443\x0441\x0441\x043A\x0438\x0439", 0x19, false, false, std::nullopt, Script::Cyrillic, false, false,
+            L"\x0456\x0457\x0454\x0491" }, // i, yi, ie, ghe with upturn
+        { Language::Indonesian, L"id_ID", L"id", L"Indonesian", L"Indonesisch", L"Bahasa Indonesia", 0x21, false, false, Language::English, Script::Latin, false },
+        { Language::Turkish, L"tr_TR", L"tr", L"Turkish", L"T\x00FCrkisch", L"T\x00FCrk\x00E7" L"e", 0x1F, false, false, Language::English, Script::Latin, false, true },
     } };
 
     constexpr const Info &InfoOf(Language language) { return kTable[static_cast<int>(language)]; }
 
     // The script of a letter (call it for letters only): the Latin blocks,
-    // accented and extended letters included, else Other.
+    // accented and extended letters included, Cyrillic, else Other.
     constexpr Script ScriptOf(wchar_t letter)
     {
         unsigned c = static_cast<unsigned>(letter);
         bool latin = c < 0x0250 || (c >= 0x1D00 && c < 0x1DC0) || (c >= 0x1E00 && c < 0x1F00) ||
             (c >= 0x2C60 && c < 0x2C80) || (c >= 0xA720 && c < 0xA800) || (c >= 0xAB30 && c < 0xAB70) ||
             (c >= 0xFB00 && c < 0xFB07) || (c >= 0xFF21 && c < 0xFF3B) || (c >= 0xFF41 && c < 0xFF5B);
-        return latin ? Script::Latin : Script::Other;
+        return latin ? Script::Latin : c >= 0x0400 && c < 0x0530 ? Script::Cyrillic : Script::Other;
+    }
+
+    // Those of the languages (Bit each) written in the script of the word's
+    // first letter; none if there is no letter.
+    template <typename IsLetter> unsigned InScriptOf(std::wstring_view word, unsigned languages, IsLetter isLetter)
+    {
+        for (wchar_t c : word)
+        {
+            if (!isLetter(c))
+                continue;
+            unsigned in = 0;
+            for (const Info &info : kTable)
+                in |= info.script == ScriptOf(c) ? languages & Bit(info.language) : 0;
+            return in;
+        }
+        return 0;
     }
 
     // Whether every letter of a word is in a script one of the languages
@@ -82,7 +159,8 @@ namespace Languages
     {
         for (wchar_t c : word)
         {
-            if (!isLetter(c))
+            // U+02BC, the letter apostrophe, belongs to no script.
+            if (!isLetter(c) || c == 0x02BC)
                 continue;
             Script script = ScriptOf(c);
             bool used = false;

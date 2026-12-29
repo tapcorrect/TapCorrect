@@ -36,9 +36,17 @@ public static class WordCountsMaker
     {
         if (word.Length < 2 || word.Length > 40)
             return false;
-        foreach (char c in word)
+        for (int i = 0; i < word.Length; i++)
         {
-            bool letter = (c >= 'a' && c <= 'z') || (c >= 0xDF && c <= 0xFF && c != 0xF7);
+            char c = word[i];
+            // An apostrophe inside a Cyrillic word (Ukrainian).
+            if (c == '\'' && i > 0 && i < word.Length - 1 && word[i - 1] >= 0x430)
+                continue;
+            // Latin-1 small letters, the French oe ligature and the Polish ones.
+            bool letter = (c >= 'a' && c <= 'z') || (c >= 0xDF && c <= 0xFF && c != 0xF7) || c == 0x153 ||
+                c == 0x105 || c == 0x107 || c == 0x119 || c == 0x142 || c == 0x144 || c == 0x15B || c == 0x17A || c == 0x17C ||
+                // Turkish, then Cyrillic with the Ukrainian letters.
+                c == 0x11F || c == 0x131 || c == 0x15F || (c >= 0x430 && c <= 0x45F) || c == 0x491;
             if (!letter)
                 return false;
         }

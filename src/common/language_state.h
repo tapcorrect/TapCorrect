@@ -43,6 +43,13 @@ namespace LanguageState
     bool IsHinglishSetting();
     void WriteHinglish(bool on);
 
+    // American or British spelling (Languages::Spelling), by default the
+    // region's. Shared memory; both without the tray or under one built
+    // before the field.
+    Languages::Spelling ReadSpelling();
+    Languages::Spelling SpellingSetting();
+    void WriteSpelling(Languages::Spelling spelling);
+
     // Tray-app-only: persists (registry, for next launch) and publishes
     // (shared memory, for every already-running TIP instance to pick up
     // immediately) a language change. Creates the shared-memory section on

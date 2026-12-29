@@ -1,0 +1,100 @@
+# Common abbreviations, left exactly as typed (with or without their period):
+# without this list autocorrect would "fix" them to the closest word. One per
+# line, lowercase, without the period. Hand-picked; left out on purpose:
+# anything that's also a likely typo of a real word.
+
+# Written French
+mme
+mmes
+mlle
+mlles
+mr
+dr
+pr
+st
+ste
+av
+bd
+boul
+apr
+env
+cf
+etc
+ex
+chap
+vol
+tél
+fax
+réf
+ref
+num
+cad
+càd
+ndlr
+pj
+tva
+ttc
+sarl
+rdv
+
+# Months and weekdays
+janv
+févr
+avr
+juil
+sept
+oct
+nov
+déc
+lun
+mer
+jeu
+ven
+sam
+dim
+
+# Chat
+bjr
+bsr
+slt
+stp
+svp
+mdr
+ptdr
+xptdr
+cdt
+cdlt
+tkt
+jsp
+pk
+pcq
+bcp
+tjs
+dsl
+qqn
+qqch
+qqs
+jtm
+oklm
+wsh
+askip
+
+# Units
+km
+kg
+cm
+mm
+min
+sec
+
+# Top-level domains and the like, typed on their own
+com
+org
+url
+
+# Tech words no word list has
+vpn
+ftp
+json
+dll
+php

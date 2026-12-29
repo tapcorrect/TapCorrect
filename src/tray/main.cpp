@@ -793,6 +793,11 @@ namespace
             case kMenuIdHinglish:
                 LanguageState::WriteHinglish(!LanguageState::IsHinglishSetting());
                 break;
+            case kMenuIdSpellingBase:
+            case kMenuIdSpellingBase + 1:
+            case kMenuIdSpellingBase + 2:
+                LanguageState::WriteSpelling(Languages::SpellingFromValue(LOWORD(wParam) - kMenuIdSpellingBase));
+                break;
             case kMenuIdSettings:
                 ShowSettings(hwnd);
                 break;

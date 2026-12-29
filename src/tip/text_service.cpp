@@ -4,6 +4,7 @@
 #include "dllmain.h"
 #include "edit_session.h"
 #include "guids.h"
+#include "char_classes.h"
 #include "brake.h"
 #include "../common/app_exclusions.h"
 #include "../common/background_writer.h"
@@ -16,6 +17,7 @@
 #include "../common/product.h"
 
 #include <InputScope.h>
+#include <utility>
 #include <algorithm>
 #include <cstdint>
 #include <cwctype>
@@ -138,7 +140,20 @@ namespace
                 UINT ch = vk != 0 ? MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, layout) : 0;
                 // 0: no character on that key; top bit set: a dead key.
                 bool usable = ch != 0 && (ch & 0x80000000) == 0;
-                keys += usable ? static_cast<wchar_t>(std::towlower(static_cast<wchar_t>(ch & 0xFFFF))) : L' ';
+                wchar_t key = usable ? static_cast<wchar_t>(std::towlower(static_cast<wchar_t>(ch & 0xFFFF))) : L' ';
+                // For a key named after a Latin letter it says that letter,
+                // whatever the key writes: Cyrillic, or the Turkish i
+                // without a dot. ToUnicodeEx knows; 4 keeps it off the
+                // keyboard state too.
+                constexpr UINT kLeaveKeyboardState = 4;
+                const BYTE noKeys[256] = {};
+                wchar_t written[8] = {};
+                if (usable && ToUnicodeEx(vk, scanCode, noKeys, written, 8, kLeaveKeyboardState, layout) == 1 &&
+                    written[0] >= 0x0100 && CharClasses::IsLetter(written[0]))
+                {
+                    key = written[0];
+                }
+                keys += key;
             }
             return keys;
         };
@@ -333,6 +348,7 @@ struct TextService::Host : TypingHost
         choice.languages = LanguageState::ReadLanguages();
         choice.autoDetect = LanguageState::IsAutoDetectOn();
         choice.hinglish = LanguageState::IsHinglishOn();
+        choice.spelling = LanguageState::ReadSpelling();
         return choice;
     }
     long LearnedWordsVersion() override { return LanguageState::LearnedWordsVersion(); }
@@ -1693,7 +1709,8 @@ bool TextService::ApplyLateKeys(const WordAtCaret &at)
             continue;
         // A mark right after it takes the place of the space
         // (PunctuationAfterCorrection).
-        bool takesSpace = key.trailing == L' ' && key.typedAfter > 0 && SuggestionEngine::ReplacesSpaceAfterCorrection(text[wordEnd + 1]);
+        bool takesSpace = key.trailing == L' ' && key.typedAfter > 0 &&
+            std::as_const(_session).EngineFor(_session.TypingLanguage()).TakesSpaceAfterCorrection(text[wordEnd + 1]);
         changes.push_back({ key.typedAfter, plan.word.size(), plan.chosen, takesSpace });
         LateChanges::Apply(text, changes.back());
         planned.emplace_back(plan, &key);

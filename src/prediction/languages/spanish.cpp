@@ -15,6 +15,8 @@ namespace
         {
         }
 
+        bool MarksAreLeftOut() const override { return true; }
+
     private:
         const Dictionary &_words;
         std::shared_ptr<const WordCounts> _counts;

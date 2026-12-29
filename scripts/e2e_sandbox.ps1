@@ -328,7 +328,15 @@ function Stop-Sandbox {
 
 $done = Join-Path $resultsDir "done"
 $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
+# A sandbox started while the one before is still closing can stay empty: its
+# script then never writes its log. Said after minutes, not at the deadline.
+$startedBy = (Get-Date).AddMinutes(6)
 while (-not (Test-Path $done)) {
+    if (-not $Keep -and (Get-Date) -gt $startedBy -and -not (Test-Path (Join-Path $resultsDir "inside.log"))) {
+        Stop-Sandbox
+        [SandboxFocus]::Stop()
+        throw "The sandbox never started its script (no inside.log after 6 minutes) - run it again."
+    }
     if ((Get-Date) -gt $deadline) {
         # Closed here, or the next run can't start ("only one at a time").
         Stop-Sandbox

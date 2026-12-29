@@ -76,8 +76,8 @@ public:
         // clearly belong to the other one: one or two words
         // shouldn't switch it.
         int wordsToSwitch = 3;
-        // A word says "clearly" from this much evidence on, against every
-        // other language taking part.
+        // A word says "clearly" from this much evidence on, against the
+        // tray's language.
         float clearWordEvidence = 1.0f;
     };
 
@@ -101,6 +101,12 @@ public:
     Language Detect(std::wstring_view textBeforeCaret, Language selected, const TypedWords *typed = nullptr,
         bool lastWordTyped = true, unsigned allowed = Bit(Language::English) | Bit(Language::German)) const;
 
+    // The likeliest of the allowed languages when none of them is the tray's
+    // (it is written in another alphabet): from the first word on, first
+    // where nothing speaks for another.
+    Language Likeliest(std::wstring_view textBeforeCaret, Language first, const TypedWords *typed,
+        bool lastWordTyped, unsigned allowed) const;
+
     // German against English: the summed evidence, without the tray bias:
     // above 0 German, below 0 English.
     // clearEnglish / clearGerman: how many of the counted words clearly
@@ -115,6 +121,10 @@ public:
     // The same for any two languages: above 0 for a, below 0 for b.
     float PairEvidence(Language a, Language b, std::wstring_view lowerWord) const;
 
+    // The languages (Bit each) that have every letter of the word, of those
+    // given; all of them if none has.
+    static unsigned WithLettersOf(std::wstring_view word, unsigned languages);
+
     Settings settings;
 
 private:
@@ -125,6 +135,9 @@ private:
     };
     // The words that count, nearest the caret first, with their weight.
     std::vector<CountedWord> CountedWords(std::wstring_view text, const TypedWords *typed, bool lastWordTyped) const;
+
+    Language Pick(std::wstring_view text, Language selected, const TypedWords *typed, bool lastWordTyped,
+        unsigned allowed, float bias, int wordsToSwitch) const;
 
     const Dictionary *_lists[kLanguageCount] = {};
 };

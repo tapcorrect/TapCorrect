@@ -4,20 +4,65 @@
 // std::towupper only know A-Z in the "C" locale, the one every process here
 // runs in (we're a guest in other apps: setlocale isn't ours to call) - so
 // "Über" was never found under "über", and got "corrected" to "Überraschung".
-// Covers Latin-1, which is all the word lists use; "ß" has no capital
-// here and stays as it is.
+// Covers Latin-1, the French oe ligature and y with diaeresis, the Polish and
+// Turkish letters and Cyrillic, which is all the word lists use; "ß" has
+// no capital here and stays as it is.
 namespace Casing
 {
-    constexpr wchar_t Lower(wchar_t c)
+    // Turkish has two letters where others have one i: with a dot (capital
+    // U+0130) and without (small U+0131), and I is the capital of the one
+    // without. True on this thread while a Turkish engine works
+    // (DottedIScope); only looked at for "I" and "i" themselves.
+    inline thread_local bool g_dottedI = false;
+
+    // Sets that for as long as it lives.
+    class DottedIScope
     {
+    public:
+        explicit DottedIScope(bool on) : _before(g_dottedI) { g_dottedI = on; }
+        ~DottedIScope() { g_dottedI = _before; }
+        DottedIScope(const DottedIScope &) = delete;
+        DottedIScope &operator=(const DottedIScope &) = delete;
+
+    private:
+        bool _before;
+    };
+
+    inline wchar_t Lower(wchar_t c)
+    {
+        if (c == L'I' && g_dottedI)
+            return 0x0131;
+        if (c == 0x0130)
+            return L'i';
+        if (c == 0x011E || c == 0x015E) // Turkish g with breve, s with cedilla
+            return static_cast<wchar_t>(c + 1);
+        // Cyrillic, with the letters only Ukrainian has.
+        if (c >= 0x0400 && c <= 0x042F)
+            return static_cast<wchar_t>(c + (c >= 0x0410 ? 0x20 : 0x50));
+        if (c == 0x0490)
+            return 0x0491;
         if ((c >= L'A' && c <= L'Z') || (c >= 0x00C0 && c <= 0x00DE && c != 0x00D7))
             return static_cast<wchar_t>(c + 0x20);
+        if (c == 0x0152)
+            return 0x0153;
+        if (c == 0x0178)
+            return 0x00FF;
+        // Polish (Latin Extended-A): the capital comes right before the
+        // small letter, o with acute is Latin-1.
+        if (c == 0x0104 || c == 0x0106 || c == 0x0118 || c == 0x0141 || c == 0x0143 || c == 0x015A ||
+            c == 0x0179 || c == 0x017B)
+        {
+            return static_cast<wchar_t>(c + 1);
+        }
         return c;
     }
 
     // The letter without its accent, for a lowercase letter: the accented
-    // vowels, n with tilde and c with cedilla become the plain letter -
-    // what a keyboard without them types instead (Spanish "tambien" for
+    // vowels, n with tilde, c with cedilla and the Polish letters (a and e
+    // with ogonek, l with stroke, the acutes and z with dot) become the
+    // plain letter -
+    // what a keyboard without them types instead. The Turkish letters and
+    // the Cyrillic io, yi and ghe with upturn (typed ie, i and ghe) alike (Spanish "tambien" for
     // "tambi\u00e9n", "nino" for "ni\u00f1o"). The umlauts and sharp s stay
     // as they are: they're keys of their own on the keyboards that write
     // them, and German treats them as letters ("Mutter" and "M\u00fctter").
@@ -41,13 +86,84 @@ namespace Casing
             return L'u';
         if (c == 0x00FD || c == 0x00FF)
             return L'y';
+        if (c == 0x0105)
+            return L'a';
+        if (c == 0x0107)
+            return L'c';
+        if (c == 0x0119)
+            return L'e';
+        if (c == 0x0142)
+            return L'l';
+        if (c == 0x0144)
+            return L'n';
+        if (c == 0x015B)
+            return L's';
+        if (c == 0x017A || c == 0x017C)
+            return L'z';
+        if (c == 0x011F)
+            return L'g';
+        if (c == 0x0131)
+            return L'i';
+        if (c == 0x015F)
+            return L's';
+        if (c == 0x0451)
+            return 0x0435;
+        if (c == 0x0457)
+            return 0x0456;
+        if (c == 0x0491)
+            return 0x0433;
         return c;
     }
 
-    constexpr wchar_t Upper(wchar_t c)
+    // Whether typed is meant without its mark ("a" for a with ogonek), or
+    // is the other z with a mark for a z: lowercase letters.
+    constexpr bool LacksMarkOf(wchar_t typed, wchar_t meant)
     {
+        return typed != meant && Base(typed) == Base(meant) && (typed == Base(typed) || Base(typed) == L'z');
+    }
+
+    // Base, and the a, o and u umlauts too: for a language typed without them
+    // (LanguageRules::TypedWithoutMarks). a ring is in Base already.
+    constexpr wchar_t BaseWithoutUmlauts(wchar_t c)
+    {
+        if (c == 0x00E4)
+            return L'a';
+        if (c == 0x00F6)
+            return L'o';
+        if (c == 0x00FC)
+            return L'u';
+        return Base(c);
+    }
+
+    // The letter that BaseWithoutUmlauts makes this one of; 0 for others.
+    constexpr wchar_t UmlautOf(wchar_t c)
+    {
+        return static_cast<wchar_t>(c == L'a' ? 0x00E4 : c == L'o' ? 0x00F6 : c == L'u' ? 0x00FC : 0);
+    }
+
+    inline wchar_t Upper(wchar_t c)
+    {
+        if (c == L'i' && g_dottedI)
+            return 0x0130;
+        if (c == 0x0131)
+            return L'I';
+        if (c == 0x011F || c == 0x015F)
+            return static_cast<wchar_t>(c - 1);
+        if (c >= 0x0430 && c <= 0x045F)
+            return static_cast<wchar_t>(c - (c <= 0x044F ? 0x20 : 0x50));
+        if (c == 0x0491)
+            return 0x0490;
         if ((c >= L'a' && c <= L'z') || (c >= 0x00E0 && c <= 0x00FE && c != 0x00F7))
             return static_cast<wchar_t>(c - 0x20);
+        if (c == 0x0153)
+            return 0x0152;
+        if (c == 0x00FF)
+            return 0x0178;
+        if (c == 0x0105 || c == 0x0107 || c == 0x0119 || c == 0x0142 || c == 0x0144 || c == 0x015B ||
+            c == 0x017A || c == 0x017C)
+        {
+            return static_cast<wchar_t>(c - 1);
+        }
         return c;
     }
 }

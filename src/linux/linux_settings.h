@@ -24,6 +24,8 @@ struct LinuxSettings
     bool autoDetect = true;
     // Words of Hindi in Latin letters are left as typed.
     bool hinglish = false;
+    // The English spelling offered.
+    Languages::Spelling spelling = Languages::Spelling::Both;
     bool shortcuts = false;
     bool bar = true;
     // The color of the word Space takes (HighlightPalette::kPresets), and

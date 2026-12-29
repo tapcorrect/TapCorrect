@@ -31,12 +31,34 @@ add_library(PredictiveInputPrediction STATIC
     languages.h
     word_set.h
     word_set.cpp
+    spelling_pairs.h
+    spelling_pairs.cpp
     languages/language_rules.h
     languages/language_rules.cpp
     languages/german.h
     languages/german.cpp
+    languages/portuguese.h
+    languages/portuguese.cpp
     languages/spanish.h
     languages/spanish.cpp
+    languages/italian.h
+    languages/italian.cpp
+    languages/dutch.h
+    languages/dutch.cpp
+    languages/french.h
+    languages/french.cpp
+    languages/polish.h
+    languages/polish.cpp
+    languages/swedish.h
+    languages/swedish.cpp
+    languages/ukrainian.h
+    languages/ukrainian.cpp
+    languages/russian.h
+    languages/russian.cpp
+    languages/indonesian.h
+    languages/indonesian.cpp
+    languages/turkish.h
+    languages/turkish.cpp
 )
 
 target_include_directories(PredictiveInputPrediction PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

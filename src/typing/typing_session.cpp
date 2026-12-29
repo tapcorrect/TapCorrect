@@ -1,6 +1,7 @@
 #include "typing_session.h"
 
 #include <algorithm>
+#include <bit>
 #include <cwctype>
 #include <vector>
 
@@ -71,6 +72,7 @@ void TypingSession::EnsureLoaded(Language language)
     engine.SetShortcuts(_shortcutsOn, _userShortcuts);
     if (_hinglishOn)
         engine.SetKeptWords(_hinglishWords);
+    SpellAsPreferred(language);
     if (_haveKeyboardLayout)
         engine.SetKeyboardLayout(_keyboardLayout);
 }
@@ -135,6 +137,35 @@ void TypingSession::KeepHinglish(bool on)
     ForEachEngine([&](SuggestionEngine &engine) { engine.SetKeptWords(on ? _hinglishWords : nullptr); });
 }
 
+void TypingSession::PreferSpelling(Languages::Spelling spelling)
+{
+    if (spelling == _spelling)
+        return;
+    _spelling = spelling;
+    for (const Languages::Info &info : Languages::kTable)
+    {
+        if (_loaded[static_cast<int>(info.language)])
+            SpellAsPreferred(info.language);
+    }
+}
+
+void TypingSession::SpellAsPreferred(Language language)
+{
+    const Languages::Info &info = Languages::InfoOf(language);
+    if (!info.hasSpellings)
+        return;
+    SuggestionEngine::SpellingPairs &pairs = _spellingPairs[static_cast<int>(language)];
+    if (_spelling != Languages::Spelling::Both && pairs == nullptr)
+    {
+        auto loaded = std::make_shared<SpellingTwins>();
+        std::wstring file = _host.DictionaryFolder() + info.code + L"_spellings.txt";
+        if (!LoadSpellingPairs(file, *loaded))
+            _host.Debug(L"Failed to load " + file);
+        pairs = std::move(loaded);
+    }
+    _engines[static_cast<int>(language)].SetSpelling(_spelling, pairs);
+}
+
 void TypingSession::SetKeyboardLayout(const KeyboardLayout &layout)
 {
     _keyboardLayout = layout;
@@ -197,6 +228,7 @@ TypingSession::WordAtCaret TypingSession::Read(std::wstring before, bool reaches
             EnsureLoaded(info.language);
     }
     KeepHinglish(choice.hinglish);
+    PreferSpelling(choice.spelling);
     // Only what was typed counts (_typedWords): right after a paste the
     // pasted text is all there is before the caret, and it would decide
     // the language ("und" became "understand" after pasted English). The
@@ -205,12 +237,25 @@ TypingSession::WordAtCaret TypingSession::Read(std::wstring before, bool reaches
     out.language = _autoDetect
         ? _detector.Detect(out.before, chosen, &_typedWords, wordAtCaretTyped, languages)
         : chosen;
+    // The alphabet says it at once: a word in Cyrillic letters is none of a
+    // Latin language's, whatever the words before it were, and one with a
+    // Russian letter no Ukrainian one.
+    auto isLetter = [](wchar_t c) { return CharClasses::IsLetter(c); };
+    std::wstring_view word = std::wstring_view(out.before).substr(FindWordStart(out.before));
+    unsigned inScript = LanguageDetector::WithLettersOf(word, Languages::InScriptOf(word, languages, isLetter));
+    if (inScript != 0 && (inScript & Languages::Bit(out.language)) == 0)
+    {
+        Language first = static_cast<Language>(std::countr_zero(inScript));
+        out.language = (inScript & Languages::Bit(chosen)) != 0
+            ? _detector.Detect(out.before, chosen, &_typedWords, wordAtCaretTyped, inScript)
+            : _detector.Likeliest(out.before, first, &_typedWords, wordAtCaretTyped, inScript);
+    }
     out.suggestions = EngineFor(out.language).Suggest(out.before, out.reachesStart);
     // A word in an alphabet none of the languages written uses: as if
     // nothing were installed for it (no bar, nothing for Space, never
     // counted toward learning).
     if (!out.suggestions.word.empty() &&
-        !Languages::WrittenIn(out.suggestions.word, languages, [](wchar_t c) { return CharClasses::IsLetter(c); }))
+        !Languages::WrittenIn(out.suggestions.word, languages, isLetter))
     {
         out.suggestions = Suggestions{};
     }
@@ -595,7 +640,7 @@ bool TypingSession::PunctuationApplies(wchar_t mark) const
 bool TypingSession::SpaceBeforePunctuation(wchar_t mark) const
 {
     return _lastCorrection.active && !_lastCorrection.replacement.empty() && _lastCorrection.replacement.back() == L' ' &&
-        SuggestionEngine::ReplacesSpaceAfterCorrection(mark);
+        EngineFor(_typingLanguage).TakesSpaceAfterCorrection(mark);
 }
 
 void TypingSession::PunctuationAfterCorrectionDone(const std::wstring &text, wchar_t typedKey)

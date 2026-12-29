@@ -66,6 +66,41 @@ public:
         (void)lowerWord;
         return false;
     }
+    // A short word written onto the next one with an apostrophe (Italian
+    // "l'amico", "c'\u00e8"): how many characters of lowerWord it takes,
+    // apostrophe included, 0 if it starts with none. lowerWord has plain
+    // apostrophes. The engine checks and corrects what follows as a word of
+    // its own.
+    virtual size_t ElidedLength(const std::wstring &lowerWord) const
+    {
+        (void)lowerWord;
+        return 0;
+    }
+    // Whether the language writes a space before this mark ("vraiment ?").
+    virtual bool SpaceBeforeMark(wchar_t mark) const
+    {
+        (void)mark;
+        return false;
+    }
+    // A word written with an apostrophe in front of it, on its own (Dutch
+    // "'s morgens", "'t", "'n"): it is left as typed, and after one at the
+    // start of a sentence the next word starts the sentence.
+    virtual bool IsLeadingClitic(const std::wstring &lowerWord) const
+    {
+        (void)lowerWord;
+        return false;
+    }
+    // How many letters at the start of this word are written as capitals
+    // where it gets a capital: Dutch "ij" is one letter and gets two ("IJs").
+    virtual size_t CapitalLetters(const std::wstring &lowerWord) const
+    {
+        (void)lowerWord;
+        return 1;
+    }
+    // Whether people often type without the language's marks at all (Polish
+    // without AltGr): a word that only lacks them is typed that way, however
+    // many are missing and however rare the plain spelling looks.
+    virtual bool MarksAreLeftOut() const { return false; }
     // Whether nouns are written with a capital, so that a capital typed
     // mid-sentence says the word is meant as one (or as a name).
     virtual bool CapitalizesNouns() const { return false; }
@@ -147,6 +182,11 @@ public:
         (void)capitalized;
         return {};
     }
+    // Whether letters with marks of their own (Swedish a ring, a and o
+    // umlaut) are typed without them often enough, on a keyboard without
+    // their keys, that leaving them out is as cheap a slip as an accent, and
+    // StandardSpellingOf beats a word of the borrowed language.
+    virtual bool TypedWithoutMarks() const { return false; }
     // The written form of a spoken one the list also has: German "gehn" is
     // "gehen". Lowercase, empty if there is none.
     virtual std::wstring WrittenFormOf(const std::wstring &lowerWord) const

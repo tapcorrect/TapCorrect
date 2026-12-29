@@ -1,0 +1,105 @@
+# Common abbreviations, left exactly as typed (with or without their period):
+# without this list autocorrect would "fix" them to the closest word. One per
+# line, lowercase, without the period. Hand-picked; left out on purpose:
+# anything that's also a likely typo of a real word.
+
+# Written Dutch
+dhr
+mevr
+mw
+drs
+ing
+ir
+prof
+dr
+mr
+bijv
+bv
+blz
+nr
+enz
+etc
+evt
+incl
+excl
+ca
+resp
+zgn
+vgl
+o.a
+t.a.v
+d.w.z
+m.a.w
+i.p.v
+t/m
+z.s.m
+tel
+str
+pag
+
+# Months and weekdays
+jan
+feb
+mrt
+apr
+jun
+jul
+aug
+sep
+sept
+okt
+nov
+dec
+ma
+di
+wo
+do
+vr
+za
+zo
+
+# Chat
+idd
+iig
+ff
+gwn
+sws
+wrs
+wss
+mss
+ipv
+ofzo
+hvj
+mvg
+grtz
+aub
+svp
+thx
+lol
+omg
+btw
+ahah
+haha
+jwz
+
+# Units
+km
+kg
+cm
+mm
+min
+sec
+uur
+
+# Top-level domains and the like, typed on their own
+com
+org
+url
+
+# Tech words no word list has
+vpn
+ftp
+json
+dll
+php
+sms

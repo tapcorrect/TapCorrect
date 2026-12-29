@@ -278,6 +278,7 @@ public:
             gtk_check_button_set_active(check, (_settings.languages & Languages::Bit(language)) != 0);
         adw_switch_row_set_active(_autoDetect, _settings.autoDetect);
         adw_switch_row_set_active(_hinglish, _settings.hinglish);
+        gtk_drop_down_set_selected(_spelling, static_cast<guint>(_settings.spelling));
         adw_switch_row_set_active(_shortcutsOn, _settings.shortcuts);
         FillLanguageChoice();
         adw_switch_row_set_active(_strongColor, _settings.strongColor);
@@ -308,6 +309,18 @@ public:
     AdwComboRow *LanguageRow() const { return _language; }
     AdwSwitchRow *StrongColorRow() const { return _strongColor; }
     AdwSwitchRow *HinglishRow() const { return _hinglish; }
+    GtkDropDown *SpellingChoice() const { return _spelling; }
+    // What searching the languages leaves, by their codes.
+    std::string LanguagesFound(const char *search)
+    {
+        gtk_editable_set_text(GTK_EDITABLE(_languageSearch), search);
+        FindLanguages();
+        std::string codes;
+        for (auto &[language, row] : _languageRows)
+            if (gtk_widget_get_visible(row))
+                codes += (codes.empty() ? "" : ",") + WideToUtf8(Languages::InfoOf(language).shortCode);
+        return codes;
+    }
     GtkToggleButton *Swatch(int index) const { return _swatches[index]; }
     std::string ColorCaption() const { return gtk_label_get_text(_colorName); }
     const std::vector<Languages::Language> &LanguageChoices() const { return _languageChoices; }
@@ -526,9 +539,19 @@ private:
     void BuildLanguage()
     {
         AdwPreferencesGroup *written = Group(kLanguage, T("I write in", "Ich schreibe auf"), nullptr);
-        for (const Languages::Info &info : Languages::kTable)
+        _languageSearch = SearchField(&SettingsWindow::FindLanguages);
+        gtk_widget_set_margin_bottom(_languageSearch, 12);
+        adw_preferences_group_add(written, _languageSearch);
+        // Those written first, the rest by name.
+        unsigned ticked = LinuxSettings::Load(LinuxPaths::SettingsFile()).languages;
+        std::vector<Languages::Info> order(Languages::kTable.begin(), Languages::kTable.end());
+        auto rest = std::stable_partition(order.begin(), order.end(),
+            [&](const Languages::Info &info) { return (ticked & Languages::Bit(info.language)) != 0; });
+        std::sort(rest, order.end(), [](const Languages::Info &a, const Languages::Info &b) { return LanguageName(a) < LanguageName(b); });
+        for (const Languages::Info &info : order)
         {
             GtkWidget *row = adw_action_row_new();
+            _languageRows.push_back({ info.language, row });
             adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), LanguageName(info).c_str());
             GtkWidget *check = gtk_check_button_new();
             adw_action_row_add_prefix(ADW_ACTION_ROW(row), check);
@@ -539,6 +562,17 @@ private:
                 static_cast<SettingsWindow *>(self)->WrittenToggled(button);
             }), this);
             _written.push_back({ info.language, GTK_CHECK_BUTTON(check) });
+            if (!info.hasSpellings)
+                continue;
+            const char *names[] = { T("Both spellings", "Beide Schreibweisen"), T("American (color)", "Amerikanisch (color)"),
+                T("British (colour)", "Britisch (colour)"), nullptr };
+            _spelling = GTK_DROP_DOWN(gtk_drop_down_new_from_strings(names));
+            gtk_widget_set_valign(GTK_WIDGET(_spelling), GTK_ALIGN_CENTER);
+            adw_action_row_add_suffix(ADW_ACTION_ROW(row), GTK_WIDGET(_spelling));
+            g_object_bind_property(check, "active", _spelling, "sensitive", G_BINDING_SYNC_CREATE);
+            g_signal_connect(_spelling, "notify::selected", G_CALLBACK(+[](GObject *, GParamSpec *, gpointer self) {
+                static_cast<SettingsWindow *>(self)->SpellingPicked();
+            }), this);
         }
 
         AdwPreferencesGroup *choice = Group(kLanguage, nullptr, nullptr);
@@ -651,6 +685,21 @@ private:
         gtk_label_set_text(_colorName, ColorName(_settings.color).c_str());
         // White has no strong version.
         gtk_widget_set_sensitive(GTK_WIDGET(_strongColor), _settings.color != 0);
+    }
+
+    void FindLanguages()
+    {
+        std::wstring search = SearchOf(_languageSearch);
+        for (auto &[language, row] : _languageRows)
+            gtk_widget_set_visible(row, ListSearch::MatchesLanguage(search, Languages::InfoOf(language)));
+    }
+
+    void SpellingPicked()
+    {
+        if (_filling)
+            return;
+        _settings.spelling = Languages::SpellingFromValue(static_cast<long>(gtk_drop_down_get_selected(_spelling)));
+        Save();
     }
 
     void WrittenToggled(GtkCheckButton *button)
@@ -1155,6 +1204,9 @@ private:
     std::vector<std::pair<Languages::Language, GtkCheckButton *>> _written;
     AdwSwitchRow *_autoDetect = nullptr;
     AdwSwitchRow *_hinglish = nullptr;
+    GtkDropDown *_spelling = nullptr;
+    GtkWidget *_languageSearch = nullptr;
+    std::vector<std::pair<Languages::Language, GtkWidget *>> _languageRows;
     AdwComboRow *_language = nullptr;
     std::vector<Languages::Language> _languageChoices;
 
@@ -1270,6 +1322,15 @@ namespace
         Check("Hinglish on writes hinglish=1", SettingsText().find("hinglish=1") != std::string::npos, SettingsText());
         Check("the engine reads it", LinuxSettings::Load(LinuxPaths::SettingsFile()).hinglish);
         adw_switch_row_set_active(window.HinglishRow(), FALSE);
+        Check("a language is found by its own name", window.LanguagesFound("espanol") == "es", window.LanguagesFound("espanol"));
+        Check("an empty search shows every language",
+            std::ranges::count(window.LanguagesFound(""), ',') == Languages::kCount - 1, window.LanguagesFound(""));
+        gtk_drop_down_set_selected(window.SpellingChoice(), 2);
+        Check("picking British writes it", SettingsText().find("spelling=british") != std::string::npos, SettingsText());
+        Check("the engine reads the spelling",
+            LinuxSettings::Load(LinuxPaths::SettingsFile()).spelling == Languages::Spelling::British);
+        gtk_drop_down_set_selected(window.SpellingChoice(), 0);
+        Check("both spellings again", SettingsText().find("spelling=both") != std::string::npos, SettingsText());
 
         Check("a new user gets the strong accent", SettingsText().find("color=accent\nstrongcolor=1") != std::string::npos, SettingsText());
         gtk_toggle_button_set_active(window.Swatch(2), TRUE);

@@ -1,0 +1,44 @@
+# Common abbreviations, left exactly as typed (with or without their period):
+# without this list autocorrect would "fix" them to the closest word. One per
+# line, lowercase, without the period. Hand-picked written ones and chat.
+напр
+див
+тис
+млн
+млрд
+грн
+коп
+рр
+ст
+вул
+пл
+просп
+обл
+смт
+ім
+проф
+доц
+акад
+ін
+пр
+кв
+км
+см
+мм
+кг
+хв
+год
+сек
+шт
+пн
+пд
+сх
+зх
+т.д
+т.п
+спс
+пжл
+дк
+мб
+хз
+крч

@@ -1,0 +1,3 @@
+# Shortcuts written out on Space once the user turns them on: typed<TAB>expansion.
+# Only forms people really use that nobody leaves short on purpose, nothing
+# that is also a word or a name.

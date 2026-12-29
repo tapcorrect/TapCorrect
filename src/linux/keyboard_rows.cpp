@@ -219,6 +219,13 @@ void KeyboardRows::LoadFromLanguage(const char *lang)
         Fill(kMiddle, std::wstring(L"asdfghjkl") + wchar_t(0x00F1) + L" ");
         Fill(kBottom, L"zxcvbnm,.-");
     }
+    else if (code == "pt")
+    {
+        // c with cedilla right of "l", in Portugal and Brazil alike.
+        Fill(kTop, L"qwertyuiop+ ");
+        Fill(kMiddle, std::wstring(L"asdfghjkl") + wchar_t(0x00E7) + L" ");
+        Fill(kBottom, L"zxcvbnm,.-");
+    }
     else
     {
         Fill(kTop, L"qwertyuiop[]");

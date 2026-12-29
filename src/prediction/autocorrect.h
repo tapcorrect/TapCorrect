@@ -7,6 +7,11 @@
 #include <optional>
 #include <string_view>
 
+// Whether meant is typed with some of its marks left out (both lowercase).
+// looseUmlauts: the umlauts are marks too (LanguageRules::
+// TypedWithoutMarks).
+bool RestoresMarks(std::wstring_view typed, std::wstring_view meant, bool looseUmlauts = false);
+
 // Confidence-thresholded fuzzy correction against the dictionary. Never
 // touches a word that's already valid; only suggests when the best match
 // clears both a distance and a confidence bar (see autocorrect.cpp for the
@@ -45,6 +50,13 @@ public:
 
     // The physical keyboard typos are judged against (default US QWERTY).
     void SetKeyboardLayout(const KeyboardLayout &keyboard);
+    // Marks people leave out altogether (LanguageRules::MarksAreLeftOut):
+    // a word that only differs by them counts as one slip, however many.
+    void SetMarksLeftOut(bool leftOut) { _marksLeftOut = leftOut; }
+
+    // For a language whose a and o umlaut are typed without their marks:
+    // then "a" for them, and "o", is as cheap as a missing accent.
+    void SetUmlautsAreAccents(bool loose);
 
     // What the last Suggest() did, for measuring (prediction_tests.exe
     // --suggest): candidates looked at, how many the cheap bound ruled out,
@@ -61,11 +73,15 @@ private:
     // At least how far two words are from each other, from their letters
     // (as bits, letter_mask.h) and lengths alone - cheap, so that most of a
     // bucket never needs the real distance.
-    float LowerBound(uint32_t letters, size_t length, uint32_t otherLetters, size_t otherLength) const;
+    float LowerBound(uint32_t letters, size_t length, uint32_t otherLetters, size_t otherLength,
+        bool cyrillic) const;
 
     const Dictionary &_dictionary;
     KeyboardLayout _keyboard;
+    bool _marksLeftOut = false;
     uint32_t _nearMask[32] = {}; // per letter bit: the letter and its neighbouring keys
+    uint32_t _accentTwins[32] = {}; // per letter bit: those that may be it without or with a mark
+    bool _looseUmlauts = false;
     mutable Stats _stats;
 };
 

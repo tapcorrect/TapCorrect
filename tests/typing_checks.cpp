@@ -361,8 +361,8 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
     Check(L"scripts: accented and extended letters are Latin",
         Languages::ScriptOf(0x00DF) == Languages::Script::Latin && Languages::ScriptOf(0x00F1) == Languages::Script::Latin &&
         Languages::ScriptOf(0x1E9E) == Languages::Script::Latin && Languages::ScriptOf(0x0153) == Languages::Script::Latin);
-    Check(L"scripts: Cyrillic, Greek, Arabic and CJK letters are not",
-        Languages::ScriptOf(0x0436) == Languages::Script::Other && Languages::ScriptOf(0x03B1) == Languages::Script::Other &&
+    Check(L"scripts: Cyrillic is its own, Greek, Arabic and CJK letters are other ones",
+        Languages::ScriptOf(0x0436) == Languages::Script::Cyrillic && Languages::ScriptOf(0x0457) == Languages::Script::Cyrillic && Languages::ScriptOf(0x03B1) == Languages::Script::Other &&
         Languages::ScriptOf(0x0628) == Languages::Script::Other && Languages::ScriptOf(0x4E2D) == Languages::Script::Other);
     ++t.host.version;
     t.host.learned.clear();
@@ -382,6 +382,47 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
     t.Start(L"Das ist ein ");
     t.Type(mixed + L" ");
     CheckText(L"a word with a Cyrillic letter + Space", t, L"Das ist ein " + mixed + L" ");
+
+    // English in the tray, Russian and Ukrainian ticked too: the alphabet
+    // picks from the first word on, and between those two the letters only
+    // one of them has.
+    {
+        using Languages::Language;
+        t.Language(Language::English, L"ru");
+        t.host.choice.languages = Languages::Bit(Language::English) | Languages::Bit(Language::Russian) | Languages::Bit(Language::Ukrainian);
+        t.host.choice.autoDetect = true;
+        ++t.host.version;
+        t.host.learned.clear();
+        // "chto privte" for "chto privet"
+        t.Start(L"");
+        t.Type(L"1 \x0447\x0442\x043E \x043F\x0440\x0438\x0432\x0442\x0435 ");
+        CheckText(L"Russian from the first word on", t, L"1 \x0447\x0442\x043E \x043F\x0440\x0438\x0432\x0435\x0442 ");
+        // "ya ne znayu shcho tse", then "ty": Ukrainian, then a Russian word
+        const std::wstring ukrainian = L"\x042F \x043D\x0435 \x0437\x043D\x0430\x044E, \x0449\x043E \x0446\x0435 \x0457\x0457 ";
+        t.Start(L"");
+        t.Type(ukrainian + L"\x0442\x044B ");
+        CheckText(L"a Russian word in Ukrainian text stays", t, ukrainian + L"\x0442\x044B ");
+        t.Start(L"");
+        t.Type(L"1 teh ");
+        CheckText(L"Latin letters: still English", t, L"1 the ");
+    }
+
+    // French puts a space before ? ! : ; and after a word typed right it
+    // stays.
+    t.Language(Languages::Language::French, L"fr");
+    for (const wchar_t *mark : { L"?", L"!", L":", L";" })
+    {
+        t.Start(L"1 ");
+        t.Type(std::wstring(L"bonjour ") + mark);
+        CheckText(L"French: a space before a mark stays", t, std::wstring(L"1 bonjour ") + mark);
+        t.Start(L"1 ");
+        t.Type(std::wstring(L"bonjuor ") + mark);
+        CheckText(L"French: a space before a mark stays after a correction", t, std::wstring(L"1 bonjour ") + mark);
+    }
+
+    t.Start(L"1 ");
+    t.Type(L"bonjuor ,");
+    CheckText(L"French: a comma takes the space after a correction", t, L"1 bonjour,");
 
     // German, on the German keyboard.
     t.Language(Languages::Language::German, L"qwertz");
@@ -714,6 +755,35 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
         Check(L"hinglish off again: aur becomes air", typed(L"aur ") == L"1 air ");
         Check(L"hinglish: by default in India only", Languages::KeepsHinglishByDefault(L"IN") &&
             !Languages::KeepsHinglishByDefault(L"DE") && !Languages::KeepsHinglishByDefault(L""));
+    }
+
+    // The preferred spelling: from the next word on, both ways, and in an
+    // engine loaded only after it was picked.
+    {
+        using Languages::Spelling;
+        Typist spelling(dictionaryFolder);
+        auto typed = [&](const wchar_t *text)
+        {
+            spelling.Start(L"1 ");
+            spelling.Type(text);
+            return spelling.field.text;
+        };
+        Check(L"spelling, both: as the list ranks them", typed(L"centr ") == L"1 center ");
+        spelling.host.choice.spelling = Spelling::British;
+        Check(L"spelling, British: centre", typed(L"centr ") == L"1 centre ");
+        Check(L"spelling, British: center typed in full stays", typed(L"center ") == L"1 center ");
+        spelling.host.choice.spelling = Spelling::American;
+        Check(L"spelling, American: color", typed(L"colur ") == L"1 color ");
+        spelling.host.choice.spelling = Spelling::Both;
+        Check(L"spelling, both again: colour", typed(L"colur ") == L"1 colour ");
+        Typist later(dictionaryFolder);
+        later.host.choice.spelling = Spelling::British;
+        later.Start(L"1 ");
+        later.Type(L"centr ");
+        CheckText(L"spelling: picked before the first word", later, L"1 centre ");
+        Check(L"spelling: by the region", Languages::DefaultSpelling(L"US") == Spelling::American &&
+            Languages::DefaultSpelling(L"IN") == Spelling::British && Languages::DefaultSpelling(L"GB") == Spelling::British &&
+            Languages::DefaultSpelling(L"DE") == Spelling::Both && Languages::DefaultSpelling(L"CA") == Spelling::Both);
     }
 
     RunCasesThroughKeys(t, casesPath);

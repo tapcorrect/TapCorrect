@@ -1,10 +1,13 @@
 #pragma once
 
 #include "autocorrect.h"
+#include "casing.h"
 #include "contraction_map.h"
 #include "dictionary.h"
+#include "languages.h"
 #include "learned_words.h"
 #include "predictor.h"
+#include "spelling_pairs.h"
 #include "text_shortcuts.h"
 #include "word_counts.h"
 #include "languages/language_rules.h"
@@ -127,6 +130,21 @@ public:
     using KeptWords = std::shared_ptr<const std::unordered_set<std::wstring>>;
     void SetKeptWords(KeptWords words) { _keptWords = std::move(words); }
 
+    // Which spelling to offer where the two sides of the language differ
+    // (spelling_pairs.h). Both, the default: whatever ranks first. Otherwise
+    // a correction or completion that is the other side's word is offered as
+    // its twin. Only what is offered changes: a word typed in full in either
+    // spelling stays and is never offered its twin, and learned words and
+    // shortcuts win. For engines whose language has such pairs
+    // (Languages::Info::hasSpellings); nullptr: none.
+    using Spelling = Languages::Spelling;
+    using SpellingPairs = std::shared_ptr<const SpellingTwins>;
+    void SetSpelling(Spelling spelling, SpellingPairs pairs)
+    {
+        _spelling = spelling;
+        _spellingPairs = spelling == Spelling::Both ? nullptr : std::move(pairs);
+    }
+
     // Whether typing this word and leaving it as it is counts toward
     // learning it from use (the text service learns it after
     // kTimesTypedToLearn), and whether a click on it teaches it even with no
@@ -171,6 +189,9 @@ public:
     {
         return IsCorrectingPunctuation(c) && !IsQuote(c);
     }
+    // The same in this engine's language: French writes a space before some
+    // marks (LanguageRules::SpaceBeforeMark), and there it stays.
+    bool TakesSpaceAfterCorrection(wchar_t c) const;
 
     // A double quote that can close something: straight, the German closing
     // one, the English one, and guillemets.
@@ -346,6 +367,9 @@ private:
     // but for accents ("ni\u00f1o" for "nino"), 0 for none.
     int AccentTwinFrequency(const std::wstring &lowerWord) const;
     static constexpr int kSwapFrequencyRatio = 10;
+    // How many times as common a word of the other language has to be there as
+    // the word here that it is with its accents, to be meant.
+    static constexpr int kAccentTwinRatio = 10;
     // A word that the list has only with a capital, and rarely:
     // two swapped letters of a word this many times as common, when there
     // is one ("genua" is "genau", "mienen" is "meinen"); "" else. The typed
@@ -357,6 +381,14 @@ private:
     // underrates nouns of written text ("genre" stays "Genre", not "gerne";
     // "eliten", "elbe" keep their capital).
     static constexpr int kSwapOfOwnWordCountRatio = 5;
+    // The twin to offer instead of offered, in its casing; empty if offered
+    // stays. Needs _spellingPairs.
+    std::wstring PreferredSpellingOf(const std::wstring &offered) const;
+    // Suggest for a word written onto an elided one ("l'amcio"): what
+    // follows the apostrophe is a word of its own (LanguageRules::
+    // ElidedLength), the elided one is put back in front. nullopt if the
+    // word is none such.
+    std::optional<Suggestions> SuggestElided(std::wstring_view textBeforeCaret, size_t wordStart, bool atDocumentStart) const;
     // Suggest for the word exactly as passed (Suggest first undoes Shift
     // held a letter too long).
     Suggestions SuggestAsTyped(std::wstring_view textBeforeCaret, bool atDocumentStart) const;
@@ -409,7 +441,11 @@ private:
     std::unordered_set<std::wstring> _abbreviations;
     // What this language does differently (languages/language_rules.h);
     // none until Load.
+    bool _dottedI = false; // Languages::Info::dottedI
     bool _writesSharpS = true; // KeyboardLayout::WritesSharpS
+    // A letter without its mark, the dots included for a language typed
+    // without them (LanguageRules::TypedWithoutMarks).
+    wchar_t (*_plain)(wchar_t) = &Casing::Base;
     std::unique_ptr<LanguageRules> _rules = std::make_unique<LanguageRules>();
     // Optional, see WordCounts; shared with every engine of the process that
     // loads the same file (WordCounts::Shared).
@@ -419,6 +455,11 @@ private:
     const Dictionary *_otherLanguage = nullptr;
     int _otherLanguageMinFrequency = kOtherLanguageMinFrequency;
     KeptWords _keptWords;
+    // See SetSpelling. _taughtWords: every learned word, lowercase, also
+    // those the list has (which _learned leaves out).
+    Spelling _spelling = Spelling::Both;
+    SpellingPairs _spellingPairs;
+    std::unordered_set<std::wstring> _taughtWords;
 };
 
 // Where the word right before the end of text starts: letters and digits,
