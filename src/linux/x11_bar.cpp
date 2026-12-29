@@ -84,6 +84,7 @@ struct X11Bar::State
 
     std::array<std::string, 3> slots;
     bool middleActive = false;
+    bool mirrored = false;
     HighlightPalette::Colors activeColors{ Bar::kActive, Bar::kText };
     Bar::Layout layout;
     Bar::Rect caret;
@@ -133,7 +134,7 @@ struct X11Bar::State
         }
         cairo_destroy(cr);
         cairo_surface_destroy(scratch);
-        layout = Bar::LayOut(sizes, dpi);
+        layout = Bar::LayOut(sizes, dpi, mirrored);
     }
 
     // The monitor the caret is on, less the panels' room (_NET_WORKAREA).
@@ -234,8 +235,8 @@ struct X11Bar::State
             {
                 SetColor(cr, Bar::kDivider);
                 cairo_set_line_width(cr, 1);
-                cairo_move_to(cr, segment.right + 0.5, 0);
-                cairo_line_to(cr, segment.right + 0.5, height);
+                cairo_move_to(cr, layout.dividers[i] + 0.5, 0);
+                cairo_line_to(cr, layout.dividers[i] + 0.5, height);
                 cairo_stroke(cr);
             }
         }
@@ -448,10 +449,11 @@ void X11Bar::SetClickHandler(std::function<void(int)> handler)
 }
 
 void X11Bar::Show(const std::array<std::string, 3> &slots, bool middleActive, const HighlightPalette::Colors &active,
-    const Bar::Rect &caret)
+    const Bar::Rect &caret, bool mirrored)
 {
     State &s = *_state;
     s.slots = slots;
+    s.mirrored = mirrored;
     s.middleActive = middleActive;
     s.activeColors = active;
     s.caret = caret;

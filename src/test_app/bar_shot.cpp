@@ -23,6 +23,7 @@ namespace
         bool active;
         COLORREF fill;
         COLORREF text;
+        bool mirrored = false;
     };
 
     void Pump()
@@ -112,6 +113,9 @@ int wmain(int argc, wchar_t **argv)
         { L"\"hall\"", L"Hall", L"Hallo", true, white, dark },
         { L"\"hal\"", L"halt", L"Hallo", false, white, dark },
         { L"\"teh\"", L"The", L"Tehran", true, blue, white },
+        // Hebrew and Arabic, from right to left.
+        { L"\"\x05E9\x05DC\x05DF\x05DD\"", L"\x05E9\x05DC\x05D5\x05DD", L"\x05E9\x05DC\x05D5\x05DE\x05DA", true, white, dark, true },
+        { L"\"\x0634\x0643\x0624\x0627\"", L"\x0634\x0643\x0631\x0627", L"\x0634\x0643\x0631", true, blue, white, true },
     };
 
     RECT work{};
@@ -123,7 +127,7 @@ int wmain(int argc, wchar_t **argv)
         CandidateWindow bar;
         for (const State &state : states)
         {
-            bar.SetCandidates(state.left, state.middle, state.right, state.active);
+            bar.SetCandidates(state.left, state.middle, state.right, state.active, state.mirrored);
             bar.SetActiveColors(state.fill, state.text);
             bar.ShowAt(caret);
             Pump();

@@ -39,7 +39,7 @@ public static class WordCountsMaker
         for (int i = 0; i < word.Length; i++)
         {
             char c = word[i];
-            // An apostrophe inside a Cyrillic word (Ukrainian).
+            // An apostrophe inside a Cyrillic (Ukrainian) or Hebrew word.
             if (c == '\'' && i > 0 && i < word.Length - 1 && word[i - 1] >= 0x430)
                 continue;
             // Latin-1 small letters, the French oe ligature and the Polish ones.
@@ -50,7 +50,9 @@ public static class WordCountsMaker
                 // Czech and Romanian, Greek.
                 c == 0x10D || c == 0x10F || c == 0x11B || c == 0x148 || c == 0x159 || c == 0x161 || c == 0x165 || c == 0x16F ||
                 c == 0x17E || c == 0x103 || c == 0x219 || c == 0x21B || c == 0x390 || (c >= 0x3AC && c <= 0x3CE) ||
-                (c >= 0x430 && c <= 0x45F) || c == 0x491;
+                (c >= 0x430 && c <= 0x45F) || c == 0x491 ||
+                // Hebrew and Arabic.
+                (c >= 0x5D0 && c <= 0x5EA) || (c >= 0x621 && c <= 0x64A && c != 0x640);
             if (!letter)
                 return false;
         }

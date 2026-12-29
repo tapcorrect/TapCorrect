@@ -55,14 +55,17 @@ namespace Bar
     };
 
     // The three segments side by side, from the measured size of each
+    // (mirrored: the first on the right, for words written that way)
     // segment's text: padding around the text, a minimum width, all as
     // tall as the tallest. Rects relative to the bar's top left.
     struct Layout
     {
         std::array<Rect, 3> segments{};
         Size size;
+        // Where the lines between the segments are.
+        std::array<int, 2> dividers{};
     };
-    Layout LayOut(const std::array<Size, 3> &textSizes, int dpi);
+    Layout LayOut(const std::array<Size, 3> &textSizes, int dpi, bool mirrored = false);
 
     // The bar's top left: centered above the caret, below it when there
     // is no room above, kept inside the work area left and right.

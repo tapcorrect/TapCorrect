@@ -2431,3 +2431,171 @@ ro/ro | 1 str | 1 str
 ro/ro | 1 pt | 1 pt
 # Roman numerals: "Carol al II".
 ro/ro | 1 II | 1 II
+
+# --- Arabic ------------------------------------------------------------
+# Teh marbuta, hamza and alef maksura typed as the plain letter.
+ar/ar | 1 مدرسه | 1 مدرسة
+ar/ar | 1 الجامعه | 1 الجامعة
+ar/ar | 1 اللغه | 1 اللغة
+ar/ar | 1 العربيه | 1 العربية
+ar/ar | 1 دراسه | 1 دراسة
+ar/ar | 1 المدينه | 1 المدينة
+ar/ar | 1 الى | 1 إلى
+ar/ar | 1 انا | 1 أنا
+ar/ar | 1 انت | 1 أنت
+ar/ar | 1 ان | 1 أن
+ar/ar | 1 او | 1 أو
+ar/ar | 1 اذا | 1 إذا
+ar/ar | 1 الان | 1 الآن
+ar/ar | 1 اين | 1 أين
+ar/ar | 1 احب | 1 أحب
+ar/ar | 1 ايضا | 1 أيضا
+ar/ar | 1 اسف | 1 آسف
+ar/ar | 1 افضل | 1 أفضل
+ar/ar | 1 الاسلام | 1 الإسلام
+ar/ar | 1 الانجليزية | 1 الإنجليزية
+ar/ar | 1 الإسبوع | 1 الأسبوع
+ar/ar | 1 إستخدام | 1 استخدام
+ar/ar | 1 مستشفي | 1 مستشفى
+ar/ar | 1 هذة | 1 هذه
+ar/ar | 1 فى | 1 في
+ar/ar | 1 مكتبى | 1 مكتبي
+ar/ar | 1 هاذا | 1 هذا
+ar/ar | 1 لاكن | 1 لكن
+# Common mistakes, typos, and marks left out behind attached words.
+ar/ar | 1 ذالك | 1 ذلك
+ar/ar | 1 اللذي | 1 الذي
+ar/ar | 1 شكرن | 1 شكرا
+ar/ar | 1 انشالله | 1 إن شاء الله
+ar/ar | 1 الحمدلله | 1 الحمد لله
+ar/ar | 1 المدرصة | 1 المدرسة
+ar/ar | 1 عليكمم | 1 عليكم
+ar/ar | 1 العملل | 1 العمل
+ar/ar | 1 الخيير | 1 الخير
+ar/ar | 1 شكررا | 1 شكرا
+ar/ar | 1 مدرسسة | 1 مدرسة
+ar/ar | 1 والمدرسه | 1 والمدرسة
+ar/ar | 1 بالمدرسه | 1 بالمدرسة
+ar/ar | 1 للمدرسه | 1 للمدرسة
+ar/ar | 1 بالسياره | 1 بالسيارة
+ar/ar | 1 والحكومه | 1 والحكومة
+# Correct words, built ones too, and real pairs stay as typed.
+ar/ar | 1 مدرسة | 1 مدرسة
+ar/ar | 1 المدرسة | 1 المدرسة
+ar/ar | 1 والمدرسة | 1 والمدرسة
+ar/ar | 1 وبالمدرسة | 1 وبالمدرسة
+ar/ar | 1 للمدرسة | 1 للمدرسة
+ar/ar | 1 وسيارتهم | 1 وسيارتهم
+ar/ar | 1 فكتابك | 1 فكتابك
+ar/ar | 1 وأصدقائه | 1 وأصدقائه
+ar/ar | 1 لمدرستهم | 1 لمدرستهم
+ar/ar | 1 سأعطيك | 1 سأعطيك
+ar/ar | 1 فبالقلم | 1 فبالقلم
+ar/ar | 1 استخدمتم | 1 استخدمتم
+ar/ar | 1 كتابه | 1 كتابه
+ar/ar | 1 كتابة | 1 كتابة
+ar/ar | 1 علي | 1 علي
+ar/ar | 1 على | 1 على
+ar/ar | 1 أن | 1 أن
+ar/ar | 1 إن | 1 إن
+ar/ar | 1 آن | 1 آن
+ar/ar | 1 كان | 1 كان
+ar/ar | 1 كأن | 1 كأن
+ar/ar | 1 وحده | 1 وحده
+ar/ar | 1 وحدة | 1 وحدة
+ar/ar | 1 احنا | 1 احنا
+ar/ar | 1 مش | 1 مش
+# The start of a text and of a sentence: there are no capitals.
+ar/ar | الى | إلى
+ar/ar | نعم. انا | نعم. أنا
+# Abbreviations are left as typed.
+ar/ar | 1 الخ | 1 الخ
+ar/ar | 1 هـ | 1 هـ
+
+# Hebrew, written from right to left and without vowel points. Common typos:
+# a neighbouring key, swapped letters, a letter left out or typed twice.
+he/he | 1 תדוה | 1 תודה
+he/he | 1 שלןם | 1 שלום
+he/he | 1 שלוםם | 1 שלום
+he/he | 1 שללום | 1 שלום
+he/he | 1 יכןל | 1 יכול
+he/he | 1 לעשןת | 1 לעשות
+he/he | 1 להיןת | 1 להיות
+he/he | 1 חתןל | 1 חתול
+he/he | 1 ךלב | 1 כלב
+he/he | 1 אנחנן | 1 אנחנו
+he/he | 1 אפשג | 1 אפשר
+he/he | 1 אתמןל | 1 אתמול
+he/he | 1 מצטעק | 1 מצטער
+he/he | 1 שאלהה | 1 שאלה
+he/he | 1 חברסם | 1 חברים
+he/he | 1 עבודח | 1 עבודה
+he/he | 1 אןהב | 1 אוהב
+he/he | 1 מחשג | 1 מושג
+he/he | 1 משפחחה | 1 משפחה
+he/he | 1 אפשרר | 1 אפשר
+he/he | 1 צרריך | 1 צריך
+he/he | 1 להיוות | 1 להיות
+# The middle form of a letter at a word's end becomes the final form.
+he/he | 1 שלומ | 1 שלום
+he/he | 1 צריכ | 1 צריך
+he/he | 1 טלפונ | 1 טלפון
+he/he | 1 אנשיפ | 1 אנשים
+he/he | 1 חברימ | 1 חברים
+he/he | 1 ספריפ | 1 ספרים
+he/he | 1 ילדיפ | 1 ילדים
+# Common words stay.
+he/he | 1 שלום | 1 שלום
+he/he | 1 תודה | 1 תודה
+he/he | 1 בבקשה | 1 בבקשה
+he/he | 1 אתה | 1 אתה
+he/he | 1 אני | 1 אני
+he/he | 1 עכשיו | 1 עכשיו
+he/he | 1 אנחנו | 1 אנחנו
+he/he | 1 צריך | 1 צריך
+he/he | 1 משהו | 1 משהו
+he/he | 1 לעשות | 1 לעשות
+he/he | 1 היום | 1 היום
+# A loan word may end in the common pe.
+he/he | 1 קליפ | 1 קליפ
+he/he | 1 סטופ | 1 סטופ
+# Spelt with or without the extra vav and yod: both stay.
+he/he | 1 תוכנית | 1 תוכנית
+he/he | 1 תכנית | 1 תכנית
+he/he | 1 אמא | 1 אמא
+he/he | 1 אימא | 1 אימא
+he/he | 1 צהריים | 1 צהריים
+he/he | 1 צהרים | 1 צהרים
+he/he | 1 וילון | 1 וילון
+he/he | 1 ווילון | 1 ווילון
+he/he | 1 מילה | 1 מילה
+he/he | 1 מלה | 1 מלה
+# One-letter words written onto the next one, also several at once.
+he/he | 1 והכלב | 1 והכלב
+he/he | 1 ובבית | 1 ובבית
+he/he | 1 ושהלכתי | 1 ושהלכתי
+he/he | 1 מהחלון | 1 מהחלון
+he/he | 1 ולחברים | 1 ולחברים
+he/he | 1 כשהגעתי | 1 כשהגעתי
+he/he | 1 שבבית | 1 שבבית
+he/he | 1 וכשתגיע | 1 וכשתגיע
+he/he | 1 מהשולחן | 1 מהשולחן
+he/he | 1 ושהילדים | 1 ושהילדים
+he/he | 1 לחתולים | 1 לחתולים
+he/he | 1 בוורוד | 1 בוורוד
+# A geresh, a quote of an abbreviation, vowel points: left alone.
+he/he | 1 ג'ינס | 1 ג'ינס
+he/he | 1 ג'ון | 1 ג'ון
+he/he | 1 צה"ל | 1 צה"ל
+he/he | 1 עמ' | 1 עמ'
+he/he | 1 שָׁלוֹם | 1 שָׁלוֹם
+# A single letter is a list marker or stands before a number.
+he/he | 1 א | 1 א
+he/he | 1 ב | 1 ב
+he/he | 1 ה | 1 ה
+# Sentence start and punctuation: Hebrew has no capitals.
+he/he | שלום | שלום
+he/he | שלום. תודה | שלום. תודה
+he/he | 1 שלום, תדוה | 1 שלום, תודה
+# Typed on an English keyboard the layout decides nothing: final forms still work.
+he | 1 שלומ | 1 שלום

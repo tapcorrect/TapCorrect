@@ -47,14 +47,17 @@ KeyboardLayout::KeyboardLayout(std::wstring_view top, std::wstring_view middle, 
         for (int column = 0; column < static_cast<int>(_rows[row].size()); ++column)
         {
             wchar_t key = _rows[row][column];
-            if (key == L' ')
+            // A Hebrew or Arabic keyboard has keys that write marks or, as
+            // Windows names them, Latin letters: no neighbours of a letter.
+            auto other = [&](wchar_t c) { return c == L' ' || (_alphabet != Alphabet::Latin && AlphabetOf(c) != _alphabet); };
+            if (other(key))
                 continue;
             std::wstring &neighbors = _neighbors[key];
             for (wchar_t neighbor : { at(row, column - 1), at(row, column + 1),
                                       at(row - 1, column), at(row - 1, column + 1),
                                       at(row + 1, column - 1), at(row + 1, column) })
             {
-                if (neighbor != L' ')
+                if (!other(neighbor))
                     neighbors += neighbor;
             }
         }

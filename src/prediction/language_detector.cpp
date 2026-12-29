@@ -13,7 +13,7 @@ namespace
     {
         std::wstring lower(word);
         for (wchar_t &c : lower)
-            c = (c == 0x2018 || c == 0x2019 || c == 0x02BC) ? L'\'' : static_cast<wchar_t>(Casing::Lower(c));
+            c = (c == 0x2018 || c == 0x2019 || c == 0x02BC || c == 0x05F3) ? L'\'' : static_cast<wchar_t>(Casing::Lower(c));
         return lower;
     }
 
@@ -137,7 +137,7 @@ std::vector<LanguageDetector::CountedWord> LanguageDetector::CountedWords(std::w
         for (wchar_t &c : word)
         {
             hasDigit = hasDigit || CharClasses::IsDigit(c);
-            c = (c == 0x2018 || c == 0x2019 || c == 0x02BC) ? L'\'' : static_cast<wchar_t>(Casing::Lower(c));
+            c = (c == 0x2018 || c == 0x2019 || c == 0x02BC || c == 0x05F3) ? L'\'' : static_cast<wchar_t>(Casing::Lower(c));
         }
         bool current = atCaret;
         atCaret = false;

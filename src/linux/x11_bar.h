@@ -34,9 +34,10 @@ public:
     // A click on segment 0 to 2.
     void SetClickHandler(std::function<void(int index)> handler);
     // Slots in UTF-8, in the bar's order; the middle's colors while it is
-    // active; caret in root window coordinates.
+    // active; caret in root window coordinates. mirrored: the first slot on
+    // the right.
     void Show(const std::array<std::string, 3> &slots, bool middleActive, const HighlightPalette::Colors &active,
-        const Bar::Rect &caret);
+        const Bar::Rect &caret, bool mirrored);
     // The caret moved while the bar shows.
     void MoveTo(const Bar::Rect &caret);
     void Hide();

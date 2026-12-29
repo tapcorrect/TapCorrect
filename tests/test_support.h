@@ -54,6 +54,8 @@ KeyboardLayout TurkishKeyboard();
 KeyboardLayout CzechKeyboard();
 KeyboardLayout RomanianKeyboard();
 KeyboardLayout GreekKeyboard();
+KeyboardLayout HebrewKeyboard();
+KeyboardLayout ArabicKeyboard();
 KeyboardLayout DanishKeyboard();
 KeyboardLayout NorwegianKeyboard();
 KeyboardLayout KeyboardNamed(const std::wstring &name);

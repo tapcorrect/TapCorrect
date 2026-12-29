@@ -7,9 +7,11 @@ What TapCorrect can do in which language, and what was tested. The same list wit
 | German | Tested | Measured, tested in apps, used every day. Swiss spelling with ss too |
 | English | Tested | Measured and tested in apps. American and British spelling |
 | Spanish | Partly tested | Measured and tried in apps, not yet checked by a native speaker |
+| Arabic | Partly tested | Measured and tried in apps, not yet checked by a native speaker |
 | Danish | Partly tested | Measured and tried in apps, not yet checked by a native speaker |
 | French | Partly tested | Measured and tried in apps, not yet checked by a native speaker |
 | Greek | Partly tested | Measured and tried in apps, not yet checked by a native speaker |
+| Hebrew | Partly tested | Measured and tried in apps, not yet checked by a native speaker |
 | Indonesian | Partly tested | Measured and tried in apps, not yet checked by a native speaker |
 | Italian | Partly tested | Measured and tried in apps, not yet checked by a native speaker |
 | Dutch | Partly tested | Measured and tried in apps, not yet checked by a native speaker |
@@ -28,10 +30,8 @@ What TapCorrect can do in which language, and what was tested. The same list wit
 | Malay | Not supported | Not tested, may change words wrongly |
 | Hungarian | Not supported | Not tested, may change words wrongly |
 | Vietnamese | Not supported | Not tested, may change words wrongly |
-| Arabic | Not supported | Another script, your text stays as you type it |
 | Bengali | Not supported | Another script, your text stays as you type it |
 | Chinese | Not supported | Another script, your text stays as you type it |
-| Hebrew | Not supported | Another script, your text stays as you type it |
 | Hindi | Not supported | Another script, your text stays as you type it |
 | Japanese | Not supported | Another script, your text stays as you type it |
 | Korean | Not supported | Another script, your text stays as you type it |

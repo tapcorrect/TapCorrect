@@ -361,10 +361,11 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
     Check(L"scripts: accented and extended letters are Latin",
         Languages::ScriptOf(0x00DF) == Languages::Script::Latin && Languages::ScriptOf(0x00F1) == Languages::Script::Latin &&
         Languages::ScriptOf(0x1E9E) == Languages::Script::Latin && Languages::ScriptOf(0x0153) == Languages::Script::Latin);
-    Check(L"scripts: Cyrillic and Greek are their own, Arabic and CJK letters are other ones",
+    Check(L"scripts: Cyrillic, Greek, Hebrew and Arabic are their own, Thai and CJK letters are other ones",
         Languages::ScriptOf(0x0436) == Languages::Script::Cyrillic && Languages::ScriptOf(0x0457) == Languages::Script::Cyrillic && Languages::ScriptOf(0x03B1) == Languages::Script::Greek &&
         Languages::ScriptOf(0x1F00) == Languages::Script::Greek &&
-        Languages::ScriptOf(0x0628) == Languages::Script::Other && Languages::ScriptOf(0x4E2D) == Languages::Script::Other);
+        Languages::ScriptOf(0x0628) == Languages::Script::Arabic && Languages::ScriptOf(0x05D0) == Languages::Script::Hebrew &&
+        Languages::ScriptOf(0x0E01) == Languages::Script::Other && Languages::ScriptOf(0x4E2D) == Languages::Script::Other);
     ++t.host.version;
     t.host.learned.clear();
     const std::wstring cyrillic = { 0x043F, 0x0440, 0x0438, 0x0432, 0x0435, 0x0442 };

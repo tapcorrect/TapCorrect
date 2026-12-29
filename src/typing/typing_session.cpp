@@ -632,6 +632,7 @@ void TypingSession::KeyApplied(const KeyPlan &plan, wchar_t trailing, bool keyTy
 bool TypingSession::PunctuationApplies(wchar_t mark) const
 {
     Suggestions current;
+    current.word = _bar.word;
     current.middleIsActive = _bar.middleActive;
     current.middleOnlyAddsLetters = _bar.middleOnlyAddsLetters;
     return _bar.Shown() && SuggestionEngine::AppliesOnPunctuation(current, mark);

@@ -13,7 +13,7 @@
 namespace
 {
     // The same letters but for accents: "nino" and "ni\u00f1o" (Casing::Base).
-    bool OnlyAccentsDiffer(const std::wstring &lowerA, const std::wstring &lowerB, wchar_t (*plain)(wchar_t))
+    bool OnlyAccentsDiffer(std::wstring_view lowerA, std::wstring_view lowerB, wchar_t (*plain)(wchar_t))
     {
         if (lowerA.size() != lowerB.size() || lowerA == lowerB)
             return false;
@@ -71,10 +71,40 @@ namespace
 
     // U+02BC is the letter apostrophe, part of Ukrainian words.
     constexpr wchar_t kLetterApostrophe = 0x02BC;
+    // The Hebrew geresh, which most keyboards write as an apostrophe.
+    constexpr wchar_t kGeresh = 0x05F3;
+
+    // The marks above and below Hebrew and Arabic letters (vowels and more).
+    constexpr bool IsLetterMark(wchar_t c)
+    {
+        return (c >= 0x0591 && c <= 0x05C7 && c != 0x05BE && c != 0x05C0 && c != 0x05C3 && c != 0x05C6) ||
+            (c >= 0x0610 && c <= 0x061A) || (c >= 0x064B && c <= 0x065F) || c == 0x0670;
+    }
+
+    // A quote mark between two Hebrew letters stands in an abbreviation, it
+    // closes nothing.
+    bool IsInnerQuote(std::wstring_view text, size_t at)
+    {
+        auto isHebrew = [](wchar_t c) { return c >= 0x05D0 && c <= 0x05EA; };
+        return (text[at] == L'"' || text[at] == 0x05F4 || text[at] == 0x201D) && at > 0 && at + 1 < text.size() &&
+            isHebrew(text[at - 1]) && isHebrew(text[at + 1]);
+    }
+
+    // Written in a way no word list has: with vowel marks, stretched
+    // (tatweel), as a Hebrew abbreviation, in ligature characters, or with
+    // letters of Persian or Urdu. Such a word is left alone.
+    bool IsWrittenSpecially(std::wstring_view word)
+    {
+        return std::any_of(word.begin(), word.end(), [](wchar_t c)
+        {
+            return IsLetterMark(c) || c == 0x0640 || c == L'"' || c == 0x05F4 || c == 0x201D || (c >= 0x05EF && c <= 0x05F2) ||
+                (c >= 0x066E && c <= 0x06FF) || (c >= 0x0750 && c <= 0x077F) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFC);
+        });
+    }
 
     bool IsApostrophe(wchar_t c)
     {
-        return c == L'\'' || c == 0x2018 || c == kTypographicApostrophe || c == kLetterApostrophe;
+        return c == L'\'' || c == 0x2018 || c == kTypographicApostrophe || c == kLetterApostrophe || c == kGeresh;
     }
 
     std::wstring ToLower(std::wstring text)
@@ -214,7 +244,7 @@ namespace
             return false;
 
         wchar_t punctuation = text[i - 1];
-        if (punctuation == L'!' || punctuation == L'?')
+        if (punctuation == L'!' || punctuation == L'?' || punctuation == 0x061F) // the Arabic question mark
             return true;
         // The Greek question mark: a semicolon after a Greek word, or the
         // character of its own (0x037E).
@@ -264,7 +294,9 @@ size_t FindWordStart(std::wstring_view text)
     {
         wchar_t c = text[start - 1];
         bool inWord = CharClasses::IsLetterOrDigit(c) ||
-            (IsApostrophe(c) && start >= 2 && CharClasses::IsLetterOrDigit(text[start - 2]));
+            (IsApostrophe(c) && start >= 2 && CharClasses::IsLetterOrDigit(text[start - 2])) ||
+            (IsLetterMark(c) && start >= 2 && (CharClasses::IsLetter(text[start - 2]) || IsLetterMark(text[start - 2]))) ||
+            IsInnerQuote(text, start - 1);
         if (!inWord)
             break;
         --start;
@@ -399,7 +431,7 @@ int SuggestionEngine::AccentTwinFrequency(const std::wstring &lowerWord) const
         for (uint32_t index : dictionary.WordsBucket(first, lowerWord.size()))
         {
             std::wstring_view other = dictionary.WordAt(index);
-            if (OnlyAccentsDiffer(lowerWord, std::wstring(other), _plain))
+            if (OnlyAccentsDiffer(lowerWord, other, _plain))
                 best = (std::max)(best, dictionary.FrequencyAt(index));
         }
     };
@@ -847,6 +879,23 @@ std::pair<std::wstring, int> SuggestionEngine::CommonestWithInnerLetter(const st
             letters += c;
         return letters;
     }();
+    static const std::wstring kHebrew = []
+    {
+        std::wstring letters;
+        for (wchar_t c = 0x05D0; c <= 0x05EA; ++c)
+            letters += c;
+        return letters;
+    }();
+    static const std::wstring kArabic = []
+    {
+        std::wstring letters;
+        for (wchar_t c = 0x0621; c <= 0x064A; ++c)
+        {
+            if (CharClasses::IsLetter(c) && c != 0x0640)
+                letters += c;
+        }
+        return letters;
+    }();
     static const std::wstring kLatin = std::wstring(L"abcdefghijklmnopqrstuvwxyz") + wchar_t(0x00E4) + wchar_t(0x00F6) +
         wchar_t(0x00FC) + wchar_t(0x00DF);
     // Turkish: c and s with cedilla, g with breve, i without a dot.
@@ -854,6 +903,8 @@ std::pair<std::wstring, int> SuggestionEngine::CommonestWithInnerLetter(const st
     const Languages::Script script = Languages::ScriptOf(lowerWord[0]);
     const std::wstring &kLetters = script == Languages::Script::Cyrillic ? kCyrillic
         : script == Languages::Script::Greek ? kGreek
+        : script == Languages::Script::Hebrew ? kHebrew
+        : script == Languages::Script::Arabic ? kArabic
         : _dottedI ? kTurkish : kLatin;
     const Dictionary &dictionary = _predictor.GetDictionary();
     std::pair<std::wstring, int> best{ L"", 0 };
@@ -1007,6 +1058,12 @@ Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool at
     if (wordStart < textBeforeCaret.size())
     {
         std::wstring typed(textBeforeCaret.substr(wordStart));
+        if (IsWrittenSpecially(typed))
+        {
+            Suggestions result;
+            result.wordStart = wordStart;
+            return result;
+        }
         if (auto elided = SuggestElided(textBeforeCaret, wordStart, atDocumentStart))
             return *elided;
         // A name with one spelling ("tapcorrect", "Tapcorrect", "TApCorrect")

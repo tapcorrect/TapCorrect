@@ -10,7 +10,7 @@ TapCorrect fixes typos as you type, the way a phone keyboard does: type
 `teh` and press Space, and it becomes `the`; press Backspace right after,
 and you get your word back. A small bar above the cursor shows the word as
 typed, the correction or completion, and a second suggestion. It works in
-English, German and 16 more languages, in browsers, Word, Notepad, chat apps
+English, German and 18 more languages, in browsers, Word, Notepad, chat apps
 and web editors.
 
 **[Download](https://tapcorrect.com/download)** · [Website](https://tapcorrect.com) · **[☕ Buy me a coffee](https://tapcorrect.com/en/#coffee)**
@@ -27,11 +27,12 @@ and web editors.
   `Best regards`, `mfg` `Mit freundlichen Grüßen`; add your own in the
   settings window. Backspace right after brings the shortcut back.
 - **Detects the language:** tick the languages you write in (English,
-  German, Czech, Danish, Dutch, French, Greek, Indonesian, Italian,
-  Norwegian, Polish, Portuguese, Romanian, Russian, Spanish, Swedish,
-  Turkish, Ukrainian); the tray sets one, and three clearly
+  German, Arabic, Czech, Danish, Dutch, French, Greek, Hebrew, Indonesian,
+  Italian, Norwegian, Polish, Portuguese, Romanian, Russian, Spanish,
+  Swedish, Turkish, Ukrainian); the tray sets one, and three clearly
   typed words of another switch it for that text. English can be American,
   British or both.
+  For Arabic and Hebrew the bar is mirrored.
   Hinglish (Hindi in Latin letters) is left as you type it when ticked, by
   default in India.
   [Which languages are tested](docs/LANGUAGES.md), and which aren't supported.
@@ -39,7 +40,7 @@ and web editors.
   fields; an app can be excluded with one click in the tray menu; Ctrl+Shift+Q turns it
   off, Ctrl+Shift+W switches the language.
 - **Native and fast:** written in C++, a text service (TSF) on Windows and an
-  IBus input method on Linux, under a millisecond per word. No account, no cloud.
+  IBus input method on Linux, a few milliseconds per word at most. No account, no cloud.
 
 ## Privacy
 

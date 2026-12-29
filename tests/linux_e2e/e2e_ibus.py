@@ -305,10 +305,10 @@ class Driver:
         else:
             self.panel.click(index)
 
-    def language(self, code, keyboard):
+    def language(self, code, keyboard, languages='en,de'):
         os.makedirs(os.path.dirname(SETTINGS), exist_ok=True)
         with open(SETTINGS, 'w') as file:
-            file.write(f'enabled=1\nlanguage={code}\nlanguages=en,de\nautodetect=0\n')
+            file.write(f'enabled=1\nlanguage={code}\nlanguages={languages}\nautodetect=0\n')
         subprocess.run(['setxkbmap', keyboard], check=True)
         # The layout as GNOME names it; the engine reads its rows from there.
         subprocess.run(['gsettings', 'set', 'org.gnome.desktop.input-sources', 'mru-sources',
@@ -615,6 +615,41 @@ def german(d):
     d.expect('de on a Swiss keyboard: ss is the standard spelling', '1 süss ')
 
 
+def right_to_left(d):
+    """Hebrew and Arabic keyboards. The key for lam and alef together writes
+    the two letters, not the one character X11 names it after."""
+    d.language('en', 'il', 'en,he')
+    letters = lambda *codes: ''.join(map(chr, codes))
+    shalom = letters(0x5E9, 0x5DC, 0x5D5, 0x5DD)
+    d.start(); d.key('1', 'space', 'hebrew_shin', 'hebrew_lamed', 'hebrew_waw', 'hebrew_mem')
+    slots, active = d.bar()
+    typed = '"' + letters(0x5E9, 0x5DC, 0x5D5, 0x5DE) + '"'
+    # The panel follows the system's language (English here): turned round.
+    at = 0 if d.window is not None else 2
+    d.check('Hebrew: the bar, mirrored', slots is not None and slots[at] == typed and slots[1] == shalom and active,
+            (typed, shalom), (slots, active))
+    if d.window is not None:
+        segments = d.window.state()['segments']
+        d.check('Hebrew: the typed word on the right', segments[0][0] > segments[1][0] > segments[2][0], 'right to left', segments)
+    d.key('space')
+    d.expect('Hebrew: Space corrects', '1 ' + shalom + ' ')
+    d.key('BackSpace')
+    d.expect('Hebrew: Backspace gives the word back', '1 ' + typed.strip('"'))
+    d.start(); d.key('1', 'space', 'hebrew_shin', 'hebrew_lamed', 'hebrew_waw', 'hebrew_mem'); d.bar()
+    d.click(at)
+    d.expect('Hebrew: a click on the typed word keeps it', '1 ' + typed.strip('"') + ' ')
+
+    d.language('en', 'ara', 'en,ar')
+    d.start(); d.key('1', 'space', 'Arabic_alef', 'UFEFB', 'Arabic_noon', 'space')
+    d.expect('Arabic: Space corrects', '1 ' + letters(0x627, 0x644, 0x622, 0x646, 0x20))
+    lam, alef = chr(0x644), chr(0x627)
+    d.start(); d.key('Arabic_seen', 'UFEFB', 'Arabic_meem')
+    d.expect('the lam-alef key: two letters', chr(0x633) + lam + alef + chr(0x645))
+    d.start(); d.key('UFEFB', 'space', 'UFEFB', 'BackSpace')
+    d.expect('the lam-alef key: Backspace takes one letter', lam + alef + ' ' + lam)
+    d.language('en', 'us')
+
+
 def main():
     IBus.init()
     bus = IBus.Bus()
@@ -642,6 +677,7 @@ def main():
                 english(driver)
                 excluded_app(driver)
                 star_line(driver)
+                right_to_left(driver)
                 if driver.window is not None:
                     window_bar(driver)
             if 'de' in suites:

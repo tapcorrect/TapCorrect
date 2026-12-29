@@ -105,12 +105,14 @@ void CandidateWindow::SetClickHandler(ClickHandler handler)
     _clickHandler = std::move(handler);
 }
 
-void CandidateWindow::SetCandidates(std::wstring left, std::wstring middle, std::wstring right, bool middleActive)
+void CandidateWindow::SetCandidates(std::wstring left, std::wstring middle, std::wstring right, bool middleActive,
+    bool mirrored)
 {
     _candidates[0] = std::move(left);
     _candidates[1] = std::move(middle);
     _candidates[2] = std::move(right);
     _middleActive = middleActive;
+    _mirrored = mirrored;
 }
 
 void CandidateWindow::EnsureWindow()
@@ -169,7 +171,8 @@ void CandidateWindow::Layout(UINT dpi)
     SelectObject(dc, oldFont);
     ReleaseDC(nullptr, dc);
 
-    Bar::Layout layout = Bar::LayOut(textSizes, static_cast<int>(dpi));
+    Bar::Layout layout = Bar::LayOut(textSizes, static_cast<int>(dpi), _mirrored);
+    _dividers = layout.dividers;
     for (int i = 0; i < 3; ++i)
         _segmentRects[i] = ToRect(layout.segments[i]);
     _barSize = { layout.size.width, layout.size.height };
@@ -281,8 +284,8 @@ void CandidateWindow::Paint(HDC hdc)
         {
             HPEN dividerPen = CreatePen(PS_SOLID, 1, kDividerColor);
             HPEN oldPen = static_cast<HPEN>(SelectObject(hdc, dividerPen));
-            MoveToEx(hdc, seg.right, 0, nullptr);
-            LineTo(hdc, seg.right, client.bottom);
+            MoveToEx(hdc, _dividers[i], 0, nullptr);
+            LineTo(hdc, _dividers[i], client.bottom);
             SelectObject(hdc, oldPen);
             DeleteObject(dividerPen);
         }

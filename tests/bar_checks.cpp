@@ -41,6 +41,12 @@ void RunBarChecks()
     Check(L"bar: a segment is its text plus padding", layout.segments[0].left == 0 && layout.segments[0].right == 88);
     Check(L"bar: a short segment has the minimum width", layout.segments[1].right - layout.segments[1].left == 52);
     Check(L"bar: segments side by side", layout.segments[2].left == 140 && layout.segments[2].right == 248);
+    Check(L"bar: the lines stand between the segments", layout.dividers[0] == 88 && layout.dividers[1] == 140);
+    Bar::Layout mirrored = Bar::LayOut({ Bar::Size{ 60, 15 }, Bar::Size{ 10, 15 }, Bar::Size{ 80, 15 } }, 96, true);
+    Check(L"bar: mirrored, the first segment is on the right", mirrored.segments[2].left == 0 && mirrored.segments[2].right == 108 &&
+        mirrored.segments[1].left == 108 && mirrored.segments[0].left == 160 && mirrored.segments[0].right == 248 &&
+        mirrored.dividers[0] == 108 && mirrored.dividers[1] == 160 && mirrored.size.width == 248);
+    Check(L"bar: mirrored, a click still gives the segment", Bar::HitTest(mirrored, 200, 10) == 0 && Bar::HitTest(mirrored, 5, 10) == 2);
     Check(L"bar: height is text plus padding", layout.size.height == 35 && layout.segments[2].bottom == 35);
     Check(L"bar: width is the sum", layout.size.width == 248);
     Check(L"bar: twice the DPI, twice the padding", Bar::LayOut({ Bar::Size{ 60, 30 }, Bar::Size{}, Bar::Size{} }, 192).segments[0].right == 116);

@@ -163,7 +163,8 @@ public:
     // words ("src/tip", "E-Mail", "didn't"), where nothing has ended.
     static constexpr bool IsCorrectingPunctuation(wchar_t c)
     {
-        return c == L'.' || c == L',' || c == L'!' || c == L'?' || c == L';' || c == L':' || c == L')' || IsQuote(c);
+        return c == L'.' || c == L',' || c == L'!' || c == L'?' || c == L';' || c == L':' || c == L')' || IsQuote(c) ||
+            c == 0x060C || c == 0x061B || c == 0x061F; // the Arabic comma, semicolon and question mark
     }
 
     // Whether such a mark completes a word too, as Space does: "hel," ->
@@ -178,6 +179,10 @@ public:
     // Whether typing this mark right after the word applies the middle.
     static bool AppliesOnPunctuation(const Suggestions &s, wchar_t mark)
     {
+        // A quote after a Hebrew letter is as likely the one inside an
+        // abbreviation: nothing has ended yet.
+        if (IsQuote(mark) && !s.word.empty() && s.word.back() >= 0x05D0 && s.word.back() <= 0x05EA)
+            return false;
         return s.middleIsActive && IsCorrectingPunctuation(mark) &&
             (!s.middleOnlyAddsLetters || CompletesOnPunctuation(mark));
     }

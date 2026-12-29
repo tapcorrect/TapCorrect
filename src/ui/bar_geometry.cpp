@@ -18,7 +18,7 @@ namespace Bar
         return static_cast<int>((product + 36) / 72);
     }
 
-    Layout LayOut(const std::array<Size, 3> &textSizes, int dpi)
+    Layout LayOut(const std::array<Size, 3> &textSizes, int dpi, bool mirrored)
     {
         int paddingX = Scale(kPaddingX, dpi);
         int paddingY = Scale(kPaddingY, dpi);
@@ -27,12 +27,15 @@ namespace Bar
         Layout layout;
         int x = 0;
         int height = 0;
-        for (size_t i = 0; i < textSizes.size(); ++i)
+        for (size_t place = 0; place < textSizes.size(); ++place)
         {
+            size_t i = mirrored ? textSizes.size() - 1 - place : place;
             int width = (std::max)(textSizes[i].width + paddingX * 2, minSegmentWidth);
             height = (std::max)(height, textSizes[i].height + paddingY * 2);
             layout.segments[i] = Rect{ x, 0, x + width, 0 };
             x += width;
+            if (place < layout.dividers.size())
+                layout.dividers[place] = x;
         }
         for (Rect &segment : layout.segments)
             segment.bottom = height;

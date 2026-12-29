@@ -11,7 +11,7 @@ namespace
     // way the word lists spell them and SuggestionEngine looks words up.
     std::wstring PlainApostrophes(std::wstring word)
     {
-        std::replace_if(word.begin(), word.end(), [](wchar_t c) { return c == 0x2018 || c == 0x2019 || c == 0x02BC; }, L'\'');
+        std::replace_if(word.begin(), word.end(), [](wchar_t c) { return c == 0x2018 || c == 0x2019 || c == 0x02BC || c == 0x05F3; }, L'\'');
         return word;
     }
 
@@ -129,7 +129,7 @@ bool LearnedWords::IsLearnable(std::wstring_view word)
     {
         if (CharClasses::IsLetter(c))
             haveLetter = true;
-        else if (!CharClasses::IsDigit(c) && c != L'\'' && c != L'-' && c != 0x2018 && c != 0x2019 && c != 0x02BC)
+        else if (!CharClasses::IsDigit(c) && c != L'\'' && c != L'-' && c != 0x2018 && c != 0x2019 && c != 0x02BC && c != 0x05F3)
             return false;
     }
     return haveLetter;

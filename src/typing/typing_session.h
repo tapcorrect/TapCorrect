@@ -120,6 +120,8 @@ public:
         bool middleOnlyAddsLetters = false;
         const wchar_t *why = L"";
         bool Shown() const { return !word.empty(); }
+        // Drawn the other way round then: the typed word on the right.
+        bool RightToLeft() const { return Languages::IsRightToLeft(word); }
     };
     const Bar &CurrentBar() const { return _bar; }
     void ShowBar(const Suggestions &suggestions);

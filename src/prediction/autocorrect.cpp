@@ -106,6 +106,7 @@ namespace
     constexpr auto kAccentTwinTable = MakeAccentTwins(AccentTwinsOf);
     constexpr auto kCyrillicTwinTable = MakeAccentTwins(CyrillicTwinsOf);
     constexpr auto kGreekTwinTable = MakeAccentTwins(GreekTwinsOf);
+    constexpr uint32_t kNoTwins[32] = {};
     // The bits of the umlauts (kExtraLetters), for a language that types
     // them as a, o and u.
     constexpr int kAUmlautBit = 26;
@@ -367,6 +368,18 @@ void Autocorrector::SetKeyboardLayout(const KeyboardLayout &keyboard)
 {
     _keyboard = keyboard;
     // For LowerBound: each letter's own bit and its neighbours' bits.
+    if (MaskHasBaseLetters(_keyboard.LettersAlphabet()))
+    {
+        // By key: several letters may count as one there.
+        for (int bit = 0; bit < 32; ++bit)
+            _nearMask[bit] = bit < kOtherLetterBit ? 1u << bit : 0;
+        for (wchar_t key : _keyboard.Keys())
+        {
+            for (wchar_t neighbor : _keyboard.NeighborsOf(key))
+                _nearMask[MaskBitIndex(key)] |= 1u << MaskBitIndex(neighbor);
+        }
+        return;
+    }
     for (int bit = 0; bit < 32; ++bit)
     {
         _nearMask[bit] = 0;
@@ -407,7 +420,8 @@ float Autocorrector::LowerBound(uint32_t letters, size_t length, uint32_t otherL
     // A letter that may be an accented form of one the other word has
     // (or the plain form of one) may cost as little as kAccentCost.
     const uint32_t *twins = alphabet == Alphabet::Cyrillic ? kCyrillicTwinTable.bits
-        : alphabet == Alphabet::Greek ? kGreekTwinTable.bits : _accentTwins;
+        : alphabet == Alphabet::Greek ? kGreekTwinTable.bits
+        : alphabet == Alphabet::Latin ? _accentTwins : kNoTwins; // Hebrew, Arabic: in the mask they are the same letter
     auto cost = [&](uint32_t mine, uint32_t others)
     {
         float total = 0.0f;
@@ -471,10 +485,45 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
         capitalized[0] = static_cast<wchar_t>(Casing::Upper(capitalized[0]));
         return _dictionary.IsValidCasing(capitalized);
     };
-    auto consider = [&](uint32_t index, float sourceLimit)
+    // What the winner scores at the least (see the first look below): a word
+    // that can't reach it, or what the best so far has, isn't measured. A
+    // common word close by leads early, and then nearly every rarer one is
+    // out by how rare it is - in a list with few first letters (Arabic)
+    // that is what keeps this fast.
+    float floorScore = -1000.0f;
+    constexpr float kScoreLeeway = 0.001f; // rounding never decides
+    // A letter left out is measured dearer than it is ranked by.
+    auto leftOutLeeway = [&](size_t length) { return length == lower.size() + 1 ? kInsertCost - kSingleInsertCost : 0.0f; };
+    // How common a word of this length has to be to reach that score, were
+    // it as near as a word can be that isn't the typed one. Worked out anew
+    // only when the length or the score to reach is another.
+    size_t rareLength = 0;
+    float rareScore = 0.0f;
+    float rareBelow = 0.0f;
+    auto tooRare = [&](uint32_t index, size_t length)
+    {
+        float toReach = haveBest ? (std::max)(floorScore, bestScore) : floorScore;
+        if (length != rareLength || toReach != rareScore)
+        {
+            rareLength = length;
+            rareScore = toReach;
+            float nearest = (std::max)(kAccentCost, kDoubledLetterCost * static_cast<float>(
+                length > lower.size() ? length - lower.size() : lower.size() - length));
+            float needed = (toReach - 1.0f - kScoreLeeway + (nearest - leftOutLeeway(length)) /
+                static_cast<float>((std::max)(lower.size(), length))) / kSlipFrequencyWeight;
+            rareBelow = needed <= 0.0f ? 0.0f : std::pow(10.0f, (std::min)(needed, 30.0f));
+        }
+        return static_cast<float>((std::max)(1, _dictionary.FrequencyAt(index))) < rareBelow;
+    };
+    auto consider = [&](uint32_t index, float sourceLimit, bool firstLook)
     {
         ++_stats.considered;
         std::wstring_view candidate = _dictionary.WordAt(index);
+        if (tooRare(index, candidate.size()))
+        {
+            ++_stats.boundedOut;
+            return;
+        }
         if (typedHasApostrophe && candidate.find(L'\'') == std::wstring_view::npos)
             return;
         float candidateMaxLen = static_cast<float>((std::max)(lower.size(), candidate.size()));
@@ -484,14 +533,30 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
         // rest (a little leeway, so rounding never loses a candidate right
         // at the bar).
         float limit = (std::min)({ kMaxEditDistance, (1.0f - kConfidenceThreshold) * candidateMaxLen, sourceLimit }) + 0.01f;
-        if (LowerBound(typedMask, lower.size(), _dictionary.LettersAt(index), candidate.size(), alphabet) > limit)
+        const float lowerBound = LowerBound(typedMask, lower.size(), _dictionary.LettersAt(index), candidate.size(), alphabet);
+        if (lowerBound > limit)
+        {
+            ++_stats.boundedOut;
+            return;
+        }
+        const float commonness = std::log10(static_cast<float>((std::max)(1, _dictionary.FrequencyAt(index))));
+        // The distance past which its score can't be reached any more.
+        const float reachable = (1.0f + kSlipFrequencyWeight * commonness + kScoreLeeway -
+            (haveBest ? (std::max)(floorScore, bestScore) : floorScore)) * candidateMaxLen + leftOutLeeway(candidate.size());
+        const bool reachDecides = reachable < limit;
+        // Letters without a bit of their own can be nearer than the bound says
+        // (t with a comma is t without its mark): those are measured.
+        const bool boundHolds = ((typedMask | _dictionary.LettersAt(index)) & (1u << kOtherLetterBit)) == 0;
+        if (reachDecides && (reachable < 0.0f || (boundHolds && lowerBound > reachable)))
         {
             ++_stats.boundedOut;
             return;
         }
         ++_stats.computed;
         int edits = 0;
-        float distance = typedWord.DistanceTo(candidate, limit, edits);
+        float distance = typedWord.DistanceTo(candidate, reachDecides ? reachable : limit, edits);
+        if (reachDecides && distance > reachable)
+            return;
         if (edits == 1 && candidate.size() == lower.size() + 1 && std::abs(distance - kInsertCost) < 0.001f)
             distance = kSingleInsertCost;
         else if (edits == 1 && candidate.size() == lower.size() + 1 && std::abs(distance - kDoubledLetterCost) < 0.001f)
@@ -525,8 +590,13 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
         bool oneSlip = edits == 1 && distance <= kFirstInsertCost + 0.001f &&
             std::abs(distance - kSubstituteDefaultCost) > 0.001f;
         float score = candidateConfidence +
-            (oneSlip ? kSlipFrequencyWeight : kFrequencyWeight) * std::log10(static_cast<float>((std::max)(1, _dictionary.FrequencyAt(index)))) -
+            (oneSlip ? kSlipFrequencyWeight : kFrequencyWeight) * commonness -
             kExtraEditCost * static_cast<float>(edits - 1);
+        if (firstLook)
+        {
+            floorScore = (std::max)(floorScore, score - (nounMeant ? kNotANounCost : 0.0f) - kScoreLeeway);
+            return;
+        }
         // Asked only of a candidate about to lead: "Angebt" is "Angebot",
         // not "angeht", though the key next to the right one is closer.
         if (nounMeant && (!haveBest || score > bestScore) && !isNoun(candidate))
@@ -548,15 +618,28 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
     // scan - O(a few buckets) per keystroke, not O(the whole list).
     constexpr float kNoLimit = 1000.0f;
     const size_t n = lower.size();
+    // A first look at the commonest words of about this length: it only says
+    // what the winner has to score, the scans below decide in their order.
+    constexpr size_t kFirstLookWords = 100;
+    for (size_t len : { n, n + 1, n - 1 })
+    {
+        size_t looked = 0;
+        for (uint32_t index : _dictionary.WordsBucket(lower[0], len))
+        {
+            if (++looked > kFirstLookWords)
+                break;
+            consider(index, kNoLimit, true);
+        }
+    }
     for (size_t len = n > kMaxLengthDelta ? n - kMaxLengthDelta : 0; len <= n + kMaxLengthDelta; ++len)
     {
         for (uint32_t index : _dictionary.WordsBucket(lower[0], len))
-            consider(index, kNoLimit);
+            consider(index, kNoLimit, false);
         // A first letter typed without its dots is under another letter too.
         if (_looseUmlauts && Casing::UmlautOf(lower[0]) != 0)
         {
             for (uint32_t index : _dictionary.WordsBucket(Casing::UmlautOf(lower[0]), len))
-                consider(index, kNoLimit);
+                consider(index, kNoLimit, false);
         }
     }
 
@@ -585,7 +668,7 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
         for (size_t len = minSlipLen; len <= n + 1; ++len)
         {
             for (uint32_t index : _dictionary.WordsBucket(first, second, len))
-                consider(index, sourceLimit);
+                consider(index, sourceLimit, false);
         }
     };
     std::wstring_view neighbors = _keyboard.NeighborsOf(lower[0]);
@@ -600,14 +683,14 @@ std::optional<Autocorrector::Suggestion> Autocorrector::Suggest(std::wstring_vie
         scanPair(lower[1], lower[0], kFirstTransposeCost + kDoubledLetterCost);
     int64_t shorter = _dictionary.Find(std::wstring_view(lower).substr(1));
     if (shorter >= 0)
-        consider(static_cast<uint32_t>(shorter), kNoLimit);
+        consider(static_cast<uint32_t>(shorter), kNoLimit, false);
     std::wstring longer = L" " + lower;
     for (wchar_t key : _keyboard.Keys())
     {
         longer[0] = key;
         int64_t index = _dictionary.Find(longer);
         if (index >= 0)
-            consider(static_cast<uint32_t>(index), kNoLimit);
+            consider(static_cast<uint32_t>(index), kNoLimit, false);
     }
 
     if (!haveBest)

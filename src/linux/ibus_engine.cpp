@@ -306,12 +306,16 @@ public:
         if (X11Bar *window = TheShared().window.get())
         {
             TheShared().focused = this;
-            window->Show({ WideToUtf8(slots[0]), WideToUtf8(slots[1]), WideToUtf8(slots[2]) }, bar.middleActive, colors, Caret());
+            window->Show({ WideToUtf8(slots[0]), WideToUtf8(slots[1]), WideToUtf8(slots[2]) }, bar.middleActive, colors, Caret(), bar.RightToLeft());
             return;
         }
         ibus_lookup_table_clear(_table);
-        for (const std::wstring &slot : slots)
+        // The panel lays its candidates out in the direction of the system's
+        // language: turned round where the word's is the other one.
+        _reversed = bar.RightToLeft() != SystemIsRightToLeft();
+        for (int i = 0; i < 3; ++i)
         {
+            const std::wstring &slot = slots[_reversed ? 2 - i : i];
             IBusText *text = ibus_text_new_from_string(WideToUtf8(slot).c_str());
             // The highlight's colors go along as text attributes: the GNOME
             // extension paints the segment with them.
@@ -471,6 +475,11 @@ private:
             Hold({ false, keyval, keycode, state });
             return TRUE;
         }
+        if (WriteLigature(key, keycode, replay))
+        {
+            _eatenKeyval = keyval;
+            return TRUE;
+        }
         // The bar for a letter typed now comes from a report without the
         // last keys: it follows the report once that catches up.
         if (key.kind != KeyEvent::Kind::Modifier)
@@ -484,6 +493,45 @@ private:
         gboolean handled = PassOn(key, keyval, keycode, state);
         NotePassed(key, handled);
         return handled;
+    }
+
+    // An Arabic keyboard has a key for lam and alef together. X11 names it
+    // after the one character that shows the two joined, which no word is
+    // written with, and the app would write just that. So the key becomes the
+    // two letters it stands for: written here, or, behind keys that were held
+    // and forwarded (a commit would overtake them), forwarded as two keys.
+    bool WriteLigature(const KeyEvent &key, guint keycode, bool replay)
+    {
+        if (key.kind != KeyEvent::Kind::Text || _composing)
+            return false;
+        guint alef = 0;
+        switch (key.ch)
+        {
+        case 0xFEF5: alef = IBUS_KEY_Arabic_maddaonalef; break;
+        case 0xFEF7: alef = IBUS_KEY_Arabic_hamzaonalef; break;
+        case 0xFEF9: alef = IBUS_KEY_Arabic_hamzaunderalef; break;
+        case 0xFEFB: alef = IBUS_KEY_Arabic_alef; break;
+        default: return false;
+        }
+        std::wstring letters;
+        for (guint keyval : { static_cast<guint>(IBUS_KEY_Arabic_lam), alef })
+        {
+            KeyEvent letter;
+            letter.kind = KeyEvent::Kind::Text;
+            letter.ch = static_cast<wchar_t>(ibus_keyval_to_unicode(keyval));
+            letters += letter.ch;
+            _staleBar = _pending.Due();
+            _keys.OnKey(letter);
+            NotePassed(letter, FALSE);
+            if (replay)
+            {
+                ibus_engine_forward_key_event(_ibus, keyval, keycode, 0);
+                ibus_engine_forward_key_event(_ibus, keyval, keycode, IBUS_RELEASE_MASK);
+            }
+        }
+        if (!replay)
+            ibus_engine_commit_text(_ibus, ibus_text_new_from_string(WideToUtf8(letters).c_str()));
+        return true;
     }
 
     // IBusEngineSimple commits every character above ASCII itself. Such a
@@ -748,7 +796,19 @@ public:
         _resetPending = false;
         CaretMoved();
     }
+    // index: the segment, not its place in the panel.
     void CandidateClicked(guint index) { _keys.OnBarClick(static_cast<int>(index)); }
+    void PanelClicked(guint place) { CandidateClicked(_reversed && place < 3 ? 2 - place : place); }
+
+    static bool SystemIsRightToLeft()
+    {
+        static const bool rightToLeft = []
+        {
+            const std::string language = std::string(g_get_language_names()[0]).substr(0, 2);
+            return language == "ar" || language == "he" || language == "fa" || language == "ur";
+        }();
+        return rightToLeft;
+    }
 
     // Only fields for prose: not passwords, PINs, numbers, URLs, e-mail
     // addresses, names or terminals - phone keyboards switch off there too.
@@ -994,6 +1054,7 @@ private:
     IBusEngine *_ibus;
     KeyHandler _keys;
     IBusLookupTable *_table = nullptr;
+    bool _reversed = false; // the panel has the slots the other way round
     IBusPropList *_properties = nullptr;
     bool _starInMenu = false;
     std::wstring _lastBefore;
@@ -1039,7 +1100,7 @@ namespace
     void OnFocusOut(IBusEngine *engine) { Of(engine)->FocusOut(); }
     void OnReset(IBusEngine *engine) { Of(engine)->Reset(); }
     void OnDisable(IBusEngine *engine) { Of(engine)->FocusOut(); }
-    void OnCandidateClicked(IBusEngine *engine, guint index, guint, guint) { Of(engine)->CandidateClicked(index); }
+    void OnCandidateClicked(IBusEngine *engine, guint index, guint, guint) { Of(engine)->PanelClicked(index); }
     void OnSetCursorLocation(IBusEngine *engine, gint x, gint y, gint w, gint h)
     {
         // IBus keeps the rectangle in cursor_area before this is called.

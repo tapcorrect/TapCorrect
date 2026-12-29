@@ -284,6 +284,25 @@ KeyboardLayout GreekKeyboard()
     return KeyboardLayout(top, middle, bottom);
 }
 
+KeyboardLayout HebrewKeyboard()
+{
+    // Marks where others have q and w.
+    const wchar_t top[] = { L'/', L'\'', 0x05E7, 0x05E8, 0x05D0, 0x05D8, 0x05D5, 0x05DF, 0x05DD, 0x05E4, 0 };
+    const wchar_t middle[] = { 0x05E9, 0x05D3, 0x05D2, 0x05DB, 0x05E2, 0x05D9, 0x05D7, 0x05DC, 0x05DA, 0x05E3, 0 };
+    const wchar_t bottom[] = { 0x05D6, 0x05E1, 0x05D1, 0x05D4, 0x05E0, 0x05DE, 0x05E6, 0x05EA, 0x05E5, 0 };
+    return KeyboardLayout(top, middle, bottom);
+}
+
+KeyboardLayout ArabicKeyboard()
+{
+    // The fifth key of the bottom row writes two letters, lam and alef;
+    // Windows names it after its Latin letter.
+    const wchar_t top[] = { 0x0636, 0x0635, 0x062B, 0x0642, 0x0641, 0x063A, 0x0639, 0x0647, 0x062E, 0x062D, 0x062C, 0x062F, 0 };
+    const wchar_t middle[] = { 0x0634, 0x0633, 0x064A, 0x0628, 0x0644, 0x0627, 0x062A, 0x0646, 0x0645, 0x0643, 0x0637, 0 };
+    const wchar_t bottom[] = { 0x0626, 0x0621, 0x0624, 0x0631, L'b', 0x0649, 0x0629, 0x0648, 0x0632, 0x0638, 0 };
+    return KeyboardLayout(top, middle, bottom);
+}
+
 KeyboardLayout DanishKeyboard()
 {
     // a ring right of p; ae, then o with stroke, right of l.
@@ -314,6 +333,7 @@ KeyboardLayout KeyboardNamed(const std::wstring &name)
         : name == L"fr" ? FrenchKeyboard()
         : name == L"ru" ? RussianKeyboard() : name == L"uk" ? UkrainianKeyboard() : name == L"tr" ? TurkishKeyboard()
         : name == L"cs" ? CzechKeyboard() : name == L"ro" ? RomanianKeyboard() : name == L"el" ? GreekKeyboard()
+        : name == L"he" ? HebrewKeyboard() : name == L"ar" ? ArabicKeyboard()
         : name == L"da" ? DanishKeyboard() : name == L"nb" ? NorwegianKeyboard()
         : name == L"sv" ? SwedishKeyboard() : name == L"swiss" ? SwissKeyboard() : KeyboardLayout::Qwerty();
 }

@@ -1170,7 +1170,7 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
             LanguageState::Highlight highlight = LanguageState::ReadHighlight();
             HighlightColors::Colors colors = HighlightColors::Resolve(highlight.color, highlight.strong);
             _caretOverlay.SetActiveColors(colors.fill, colors.text);
-            _caretOverlay.SetCandidates(L"\"" + bar.word + L"\"", bar.middle, bar.right, bar.middleActive);
+            _caretOverlay.SetCandidates(L"\"" + bar.word + L"\"", bar.middle, bar.right, bar.middleActive, bar.RightToLeft());
             _caretOverlay.ShowAt(rect);
         }
         else
@@ -1490,7 +1490,9 @@ void TextService::NoteTypedCharacter(WPARAM vk, LPARAM lParam, bool types)
     int count = types && vk != VK_PACKET && vk != VK_RETURN && GetKeyboardState(state)
         ? ToUnicodeEx(static_cast<UINT>(vk), static_cast<UINT>((lParam >> 16) & 0xFF), state, typed, 8, kLeaveKeyboardState, GetKeyboardLayout(0))
         : 0;
-    if (count != 1 || typed[0] < 0x20)
+    // One key of an Arabic keyboard writes two letters, lam and alef.
+    const bool twoLetters = count == 2 && CharClasses::IsLetter(typed[0]) && CharClasses::IsLetter(typed[1]);
+    if ((count != 1 && !twoLetters) || typed[0] < 0x20)
     {
         // Not certain what it puts in, or a key that moves the caret.
         _typedTail.clear();
@@ -1500,11 +1502,11 @@ void TextService::NoteTypedCharacter(WPARAM vk, LPARAM lParam, bool types)
         return;
     }
     constexpr size_t kTypedTailMax = 32;
-    _typedTail += typed[0];
+    _typedTail.append(typed, static_cast<size_t>(count));
     _unreported.KeyTyped(GetTickCount64());
     _pace.KeyTyped(GetTickCount64());
     for (LateKey &late : _lateKeys)
-        ++late.typedAfter;
+        late.typedAfter += count;
     if (_typedTail.size() > kTypedTailMax)
         _typedTail.erase(0, _typedTail.size() - kTypedTailMax);
 }
@@ -1979,7 +1981,7 @@ wchar_t TextService::CorrectingPunctuationFor(WPARAM vk)
     bool alt = GetKeyState(VK_MENU) < 0;
     // Which marks correct is decided in one place, the engine.
     for (wchar_t mark : { L',', L'!', L'?', L';', L':', L'.', L')', L'"', wchar_t(0x201C), wchar_t(0x201D),
-        wchar_t(0x00AB), wchar_t(0x00BB) })
+        wchar_t(0x00AB), wchar_t(0x00BB), wchar_t(0x060C), wchar_t(0x061B), wchar_t(0x061F) })
     {
         if (!SuggestionEngine::IsCorrectingPunctuation(mark))
             continue;

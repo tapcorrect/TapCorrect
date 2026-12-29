@@ -79,6 +79,8 @@ namespace
     const SuggestionEngine *g_turkishEngine = nullptr;
     const SuggestionEngine *g_czechEngine = nullptr;
     const SuggestionEngine *g_greekEngine = nullptr;
+    const SuggestionEngine *g_arabicEngine = nullptr;
+    const SuggestionEngine *g_hebrewEngine = nullptr;
     const SuggestionEngine *g_romanianEngine = nullptr;
     const SuggestionEngine *g_frenchEngine = nullptr;
     const SuggestionEngine *g_dutchEngine = nullptr;
@@ -120,8 +122,8 @@ namespace
                 : Languages::FromShortCode(fields[0].substr(0, fields[0].find(L'/')));
             std::wstring keyboard = fields.empty() || fields[0].find(L'/') == std::wstring::npos
                 ? L"qwerty" : fields[0].substr(fields[0].find(L'/') + 1);
-            static constexpr std::wstring_view kKeyboards[] = { L"qwerty", L"qwertz", L"es", L"it", L"pt", L"fr", L"sv", L"ru", L"uk", L"tr", L"cs", L"ro", L"el",
-                L"da", L"nb", L"swiss" };
+            static constexpr std::wstring_view kKeyboards[] = { L"qwerty", L"qwertz", L"es", L"it", L"pt", L"fr", L"sv", L"ru", L"uk", L"tr", L"cs", L"ro", L"el", L"ar",
+                L"da", L"nb", L"he", L"swiss" };
             if (fields.size() < 3 || fields.size() > 4 || !language ||
                 std::find(std::begin(kKeyboards), std::end(kKeyboards), keyboard) == std::end(kKeyboards))
             {
@@ -1481,6 +1483,36 @@ namespace
         Check(L"alphabets: the final sigma has the same capital", Casing::Upper(0x03C2) == 0x03A3 && Casing::Lower(0x03A3) == 0x03C3);
         Check(L"alphabets: neighbouring keys on a Greek keyboard",
             GreekKeyboard().AreAdjacent(0x03BC, 0x03BD) && !GreekKeyboard().AreAdjacent(0x03B1, 0x03BC) && !GreekKeyboard().AreAdjacent(L'a', 0x03C3));
+        // Hebrew (shalom, melech): a neighbouring key, the common form at a
+        // word's end, two letters swapped, one left out
+        run(L"Hebrew", L"\x05E9\x05DC\x05D5\x05DD 9000\n\x05DE\x05DC\x05DA 900\n", HebrewKeyboard(), {
+            { L"\x05E9\x05DC\x05DF\x05DD", L"\x05E9\x05DC\x05D5\x05DD" },
+            { L"\x05DE\x05DC\x05DB", L"\x05DE\x05DC\x05DA" },
+            { L"\x05E9\x05D5\x05DC\x05DD", L"\x05E9\x05DC\x05D5\x05DD" },
+            { L"\x05E9\x05DC\x05DD", L"\x05E9\x05DC\x05D5\x05DD" } });
+        // Arabic (madrasa, shukran, su'al, ila): heh for teh marbuta, the
+        // neighbours of teh marbuta and reh, hamza and the alef's left out
+        run(L"Arabic", L"\x0645\x062F\x0631\x0633\x0629 9000\n\x0634\x0643\x0631\x0627 5000\n\x0633\x0624\x0627\x0644 900\n\x0625\x0644\x0649 7000\n", ArabicKeyboard(), {
+            { L"\x0645\x062F\x0631\x0633\x0647", L"\x0645\x062F\x0631\x0633\x0629" },
+            { L"\x0645\x062F\x0631\x0633\x0648", L"\x0645\x062F\x0631\x0633\x0629" },
+            { L"\x0634\x0643\x0624\x0627", L"\x0634\x0643\x0631\x0627" },
+            { L"\x0633\x0648\x0627\x0644", L"\x0633\x0624\x0627\x0644" },
+            { L"\x0627\x0644\x064A", L"\x0625\x0644\x0649" } });
+        Check(L"alphabets: neighbouring keys on a Hebrew keyboard",
+            HebrewKeyboard().AreAdjacent(0x05D5, 0x05DF) && !HebrewKeyboard().AreAdjacent(0x05E9, 0x05DC) && !HebrewKeyboard().AreAdjacent(L'\'', 0x05E7));
+        Check(L"alphabets: neighbouring keys on an Arabic keyboard",
+            ArabicKeyboard().AreAdjacent(0x0629, 0x0648) && ArabicKeyboard().AreAdjacent(0x0624, 0x0631) && !ArabicKeyboard().AreAdjacent(L'b', 0x0649));
+        // Every Arabic letter that isn't a variant has a bit of its own.
+        uint32_t bits = 0;
+        for (wchar_t c : kArabicLetters)
+            bits |= 1u << LetterBitIndex(c);
+        Check(L"alphabets: a bit for each Arabic letter", bits == 0x7FFFFFFFu && LetterBitIndex(0x0623) == kOtherLetterBit);
+        // A word goes on over its marks and over the quote of a Hebrew
+        // abbreviation; a quote around a word is none of it.
+        Check(L"alphabets: a word goes on over its vowel marks", FindWordStart(L"\x0645\x064F\x062F\x0631\x0651\x0633") == 0);
+        Check(L"alphabets: a Hebrew abbreviation is one word", FindWordStart(L"\x05E6\x05D4\"\x05DC") == 0);
+        Check(L"alphabets: a quoted Hebrew word begins after the quote", FindWordStart(L"\x05E9 \"\x05DC\x05D5") == 3);
+        Check(L"alphabets: right to left", Languages::IsRightToLeft(L"\x05E9") && Languages::IsRightToLeft(L"\x0634") && !Languages::IsRightToLeft(L"a"));
     }
 
     // Ukrainian: its alphabet is its own, and the apostrophe in any of its
@@ -1539,6 +1571,60 @@ namespace
         Check(L"detect: English with the tray on Greek",
             detector.Detect(L"I think this is", Language::Greek, nullptr, true, all) == Language::English);
         Check(L"el: Greek words are in Greek letters only", LanguageDetector::WithLettersOf(L"\x03BA\x03B1\x03BB\x03AC", greek) == greek);
+    }
+
+    // Arabic: an alphabet of its own, so the script picks it. Its cases are
+    // in suggestion_cases.txt.
+    void RunArabicChecks(std::array<SuggestionEngine, Languages::kCount> &engines)
+    {
+        using Language = LanguageDetector::Language;
+        LanguageDetector detector;
+        for (int i = 0; i < LanguageDetector::kLanguageCount; ++i)
+            detector.SetDictionary(static_cast<Language>(i), &engines[i].GetPredictor().GetDictionary());
+        const unsigned arabic = LanguageDetector::Bit(Language::Arabic);
+        const unsigned all = LanguageDetector::kAllLanguages;
+        // "I want to go"
+        const std::wstring text = L"\x0623\x0631\x064A\x062F \x0623\x0646 \x0623\x0630\x0647\x0628";
+        for (Language tray : { Language::English, Language::German, Language::Russian, Language::Greek })
+        {
+            Check(L"detect: Arabic with the tray on " + std::wstring(Languages::InfoOf(tray).englishName),
+                detector.Likeliest(text, Language::Arabic, nullptr, true, arabic) == Language::Arabic &&
+                    detector.Detect(text, tray, nullptr, true, all) == Language::Arabic);
+        }
+        Check(L"detect: German with the tray on Arabic",
+            detector.Detect(L"Ich glaube, das ist", Language::Arabic, nullptr, true, all) == Language::German);
+        Check(L"detect: English with the tray on Arabic",
+            detector.Detect(L"I think this is", Language::Arabic, nullptr, true, all) == Language::English);
+        Check(L"ar: Arabic words are in Arabic letters only",
+            LanguageDetector::WithLettersOf(L"\x0643\x062A\x0627\x0628", arabic) == arabic);
+    }
+
+    // Hebrew: an alphabet of its own, so the script picks it; written from
+    // right to left and without capitals.
+    void RunHebrewChecks(std::array<SuggestionEngine, Languages::kCount> &engines)
+    {
+        using Language = LanguageDetector::Language;
+        LanguageDetector detector;
+        for (int i = 0; i < LanguageDetector::kLanguageCount; ++i)
+            detector.SetDictionary(static_cast<Language>(i), &engines[i].GetPredictor().GetDictionary());
+        const unsigned hebrew = LanguageDetector::Bit(Language::Hebrew);
+        const unsigned all = LanguageDetector::kAllLanguages;
+        const std::wstring text = L"\x05D0\x05E0\x05D9 \x05DC\x05D0 \x05D9\x05D5\x05D3\x05E2 \x05DE\x05D4 \x05D6\x05D4";
+        for (Language tray : { Language::English, Language::German, Language::Russian, Language::Greek })
+        {
+            Check(L"detect: Hebrew with the tray on " + std::wstring(Languages::InfoOf(tray).englishName),
+                detector.Likeliest(text, Language::Hebrew, nullptr, true, hebrew) == Language::Hebrew &&
+                    detector.Detect(text, tray, nullptr, true, all) == Language::Hebrew);
+        }
+        Check(L"detect: German with the tray on Hebrew",
+            detector.Detect(L"Ich glaube, das ist", Language::Hebrew, nullptr, true, all) == Language::German);
+        Check(L"detect: English with the tray on Hebrew",
+            detector.Detect(L"I think this is", Language::Hebrew, nullptr, true, all) == Language::English);
+        Check(L"he: Hebrew words are in Hebrew letters only",
+            LanguageDetector::WithLettersOf(L"\x05E9\x05DC\x05D5\x05DD", hebrew) == hebrew);
+        Check(L"he: a word is written from right to left", Languages::IsRightToLeft(L"\x05E9\x05DC\x05D5\x05DD"));
+        SuggestionEngine &engine = engines[static_cast<int>(Language::Hebrew)];
+        Check(L"he: the list has words", engine.GetPredictor().GetDictionary().WordCount() > 100000);
     }
 
     // Turkish: detection next to the others, and the two letters i where
@@ -1766,6 +1852,8 @@ namespace
             : &engine == g_turkishEngine ? TurkishKeyboard()
             : &engine == g_czechEngine ? CzechKeyboard()
             : &engine == g_greekEngine ? GreekKeyboard()
+            : &engine == g_arabicEngine ? ArabicKeyboard()
+            : &engine == g_hebrewEngine ? HebrewKeyboard()
             : &engine == g_norwegianEngine ? NorwegianKeyboard()
             : &engine == g_danishEngine ? DanishKeyboard()
             : &engine == g_romanianEngine ? RomanianKeyboard()
@@ -2020,6 +2108,8 @@ static int Run(int argc, wchar_t **argv)
     g_turkishEngine = &turkish;
     g_czechEngine = &engines[static_cast<int>(Languages::Language::Czech)];
     g_greekEngine = &engines[static_cast<int>(Languages::Language::Greek)];
+    g_arabicEngine = &engines[static_cast<int>(Languages::Language::Arabic)];
+    g_hebrewEngine = &engines[static_cast<int>(Languages::Language::Hebrew)];
     g_romanianEngine = &engines[static_cast<int>(Languages::Language::Romanian)];
     SuggestionEngine &french = engines[static_cast<int>(Languages::Language::French)];
     g_frenchEngine = &french;
@@ -2171,6 +2261,8 @@ static int Run(int argc, wchar_t **argv)
     RunTurkishChecks(engines);
     RunCzechChecks(engines);
     RunGreekChecks(engines);
+    RunArabicChecks(engines);
+    RunHebrewChecks(engines);
     RunNorwegianChecks(engines);
     RunDanishChecks(engines);
     RunRomanianChecks(engines);

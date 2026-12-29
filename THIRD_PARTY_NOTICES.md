@@ -15,7 +15,7 @@ sources as described above. This covers those files only, not the program.
 hermitdave/FrequencyWords, https://github.com/hermitdave/FrequencyWords,
 the files `content/2018/<language>/<language>_full.txt` for `en`, `de`, `es`,
 `it`, `pt`, `pt_br`, `nl`, `fr`, `pl`, `sv`, `uk`, `ru`, `id`,
-`tr`, `cs`, `ro`, `el`, `da` and `no` (Norwegian), derived from OpenSubtitles. The project's code
+`tr`, `cs`, `ro`, `el`, `he`, `ar`, `da` and `no` (Norwegian), derived from OpenSubtitles. The project's code
 is under the MIT License; its content, which is what's used here, is under
 CC BY-SA 4.0. Copyright (c) 2016 Hermit Dave
 
@@ -23,7 +23,7 @@ CC BY-SA 4.0. Copyright (c) 2016 Hermit Dave
 
 Counts of how often words occur in the Wikipedia of each language, from
 `enwiki-2023-04-13.txt` and the 2022-08 lists `dewiki`, `eswiki`, `itwiki`,
-`ptwiki`, `nlwiki`, `frwiki`, `plwiki`, `svwiki`, `ukwiki` and `ruwiki` of IlyaSemenov/wikipedia-word-frequency,
+`ptwiki`, `nlwiki`, `frwiki`, `plwiki`, `svwiki`, `ukwiki`, `ruwiki` and `arwiki` of IlyaSemenov/wikipedia-word-frequency,
 https://github.com/IlyaSemenov/wikipedia-word-frequency (MIT License, Copyright
 (c) 2015 Ilya Semenov). Wikipedia's text is by its contributors, CC BY-SA
 (https://www.wikipedia.org, one address per language such as
@@ -36,7 +36,7 @@ Wikipedia's counts with those of FrequencyWords and Tatoeba, and words only
 Wikipedia has are in the list too.
 
 There are no such counts for Indonesian, Turkish, Czech, Romanian, Greek,
-Danish and Norwegian: their `_counts.bin` files are made from the
+Hebrew, Danish and Norwegian: their `_counts.bin` files are made from the
 FrequencyWords files (above) and Tatoeba sentences (below). The Norwegian list
 also uses the Danish FrequencyWords file and Tatoeba sentences, to leave Danish
 words out and as evidence for the capitals of names.

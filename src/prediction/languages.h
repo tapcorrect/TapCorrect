@@ -33,8 +33,10 @@ namespace Languages
         Norwegian = 15,
         Danish = 16,
         Romanian = 17,
+        Arabic = 18,
+        Hebrew = 19,
     };
-    constexpr int kCount = 18;
+    constexpr int kCount = 20;
     constexpr unsigned Bit(Language language) { return 1u << static_cast<int>(language); }
     constexpr unsigned kAll = (1u << kCount) - 1;
 
@@ -46,6 +48,8 @@ namespace Languages
         Latin,
         Cyrillic,
         Greek,
+        Hebrew,
+        Arabic,
         Other,
     };
 
@@ -131,6 +135,8 @@ namespace Languages
         { Language::Norwegian, L"nb_NO", L"nb", L"Norwegian", L"Norwegisch", L"Norsk", 0x14, false, false, Language::English, Script::Latin, false },
         { Language::Danish, L"da_DK", L"da", L"Danish", L"D\x00E4nisch", L"Dansk", 0x06, false, false, Language::English, Script::Latin, false },
         { Language::Romanian, L"ro_RO", L"ro", L"Romanian", L"Rum\x00E4nisch", L"Rom\x00E2n\x0103", 0x18, false, false, Language::English, Script::Latin, false },
+        { Language::Arabic, L"ar_SA", L"ar", L"Arabic", L"Arabisch", L"\x0627\x0644\x0639\x0631\x0628\x064A\x0629", 0x01, false, false, std::nullopt, Script::Arabic, false },
+        { Language::Hebrew, L"he_IL", L"he", L"Hebrew", L"Hebr\x00E4isch", L"\x05E2\x05D1\x05E8\x05D9\x05EA", 0x0D, false, false, std::nullopt, Script::Hebrew, false },
     } };
 
     constexpr const Info &InfoOf(Language language) { return kTable[static_cast<int>(language)]; }
@@ -144,7 +150,20 @@ namespace Languages
             (c >= 0x2C60 && c < 0x2C80) || (c >= 0xA720 && c < 0xA800) || (c >= 0xAB30 && c < 0xAB70) ||
             (c >= 0xFB00 && c < 0xFB07) || (c >= 0xFF21 && c < 0xFF3B) || (c >= 0xFF41 && c < 0xFF5B);
         return latin ? Script::Latin : c >= 0x0400 && c < 0x0530 ? Script::Cyrillic
-            : (c >= 0x0370 && c < 0x0400) || (c >= 0x1F00 && c < 0x2000) ? Script::Greek : Script::Other;
+            : (c >= 0x0370 && c < 0x0400) || (c >= 0x1F00 && c < 0x2000) ? Script::Greek
+            : (c >= 0x0590 && c < 0x0600) || (c >= 0xFB1D && c < 0xFB50) ? Script::Hebrew
+            : (c >= 0x0600 && c < 0x0700) || (c >= 0x0750 && c < 0x0780) || (c >= 0xFB50 && c < 0xFE00) || (c >= 0xFE70 && c < 0xFEFF)
+                ? Script::Arabic : Script::Other;
+    }
+
+    // Whether a word is written from right to left: its first letter says so
+    // (the caller passes the word, which begins with one).
+    constexpr bool IsRightToLeft(std::wstring_view word)
+    {
+        if (word.empty())
+            return false;
+        Script script = ScriptOf(word.front());
+        return script == Script::Hebrew || script == Script::Arabic;
     }
 
     // Those of the languages (Bit each) written in the script of the word's

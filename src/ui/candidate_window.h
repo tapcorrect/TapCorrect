@@ -26,8 +26,10 @@ public:
     // Updates the three candidate strings. Takes effect on the next ShowAt.
     // middleActive marks the middle slot as a live autocorrect/capitalization
     // that Space will apply (highlighted, phone-keyboard style) rather than
-    // a passive completion suggestion (click-only, no highlight).
-    void SetCandidates(std::wstring left, std::wstring middle, std::wstring right, bool middleActive);
+    // a passive completion suggestion (click-only, no highlight). mirrored:
+    // the first one on the right, for words written from right to left.
+    void SetCandidates(std::wstring left, std::wstring middle, std::wstring right, bool middleActive,
+        bool mirrored = false);
 
     // Fill and text color of the active middle slot - chosen in
     // the tray's "Highlight color" menu (default: white, dark text).
@@ -70,6 +72,8 @@ private:
 
     std::array<std::wstring, 3> _candidates;
     bool _middleActive;
+    bool _mirrored = false;
+    std::array<int, 2> _dividers{};
     COLORREF _activeFill = RGB(255, 255, 255);
     COLORREF _activeText = RGB(28, 28, 30);
     std::array<RECT, 3> _segmentRects; // client-relative, valid after Layout()

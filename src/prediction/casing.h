@@ -167,6 +167,19 @@ namespace Casing
             default: return c;
             }
         }
+        // Hebrew: the five letters with a form of their own at a word's end.
+        if (c == 0x05DA || c == 0x05DD || c == 0x05DF || c == 0x05E3 || c == 0x05E5)
+            return static_cast<wchar_t>(c + 1);
+        // Arabic: alef with madda or hamza is typed as the plain one, waw and
+        // yeh with hamza alike; teh marbuta as heh, alef maksura as yeh.
+        if (c == 0x0622 || c == 0x0623 || c == 0x0625)
+            return 0x0627;
+        if (c == 0x0624)
+            return 0x0648;
+        if (c == 0x0626 || c == 0x0649)
+            return 0x064A;
+        if (c == 0x0629)
+            return 0x0647;
         if (c == 0x0451)
             return 0x0435;
         if (c == 0x0457)
