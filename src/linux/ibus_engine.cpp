@@ -337,7 +337,8 @@ public:
                 // them: they cover no letter.
                 IBusAttrList *colors = ibus_attr_list_new();
                 for (guint number : { value(p.background), value(p.border), value(p.divider), value(p.hover), value(p.text),
-                         static_cast<guint>(settings.compact), static_cast<guint>(settings.opacity) })
+                         static_cast<guint>(settings.compact), static_cast<guint>(settings.opacity.background),
+                         static_cast<guint>(settings.opacity.words) })
                     ibus_attr_list_append(colors, ibus_attribute_new(IBUS_ATTR_TYPE_FOREGROUND, number, 0, 0));
                 ibus_text_set_attributes(label, colors);
             }

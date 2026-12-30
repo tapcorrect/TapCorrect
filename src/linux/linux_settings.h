@@ -33,7 +33,7 @@ struct LinuxSettings
     BarLook::Choice look;
     bool compact = false;
     // How much of the bar's background is seen, in percent.
-    int opacity = 100;
+    BarLook::Opacity opacity;
 
     // The defaults for this user: the language of the session (LANG),
     // English and German written, as on Windows.

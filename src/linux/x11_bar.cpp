@@ -87,7 +87,7 @@ struct X11Bar::State
     std::array<std::string, 3> slots;
     bool middleActive = false;
     bool mirrored = false;
-    X11Bar::Style style{ { BarLook::kLight, BarLook::ActiveFrom(Bar::kActive) } };
+    X11Bar::Style style{ { BarLook::kLight, BarLook::ActiveFrom(Bar::kActive) }, false, {} };
     Bar::Layout layout;
     Bar::Rect caret;
     int dpi = 96;
@@ -216,9 +216,10 @@ struct X11Bar::State
         cairo_push_group(cr);
 
         const BarLook::Palette &palette = style.look.palette;
-        // Only the background, the lines and the border let things through.
-        const bool blended = style.opacity < 100 && compositor != 0 && XGetSelectionOwner(display, compositor) != 0;
-        const double alpha = blended ? style.opacity / 100.0 : 1;
+        // What is behind the window is seen only where something composes them;
+        // the words fade into the background everywhere.
+        const bool blended = style.opacity.background < 100 && compositor != 0 && XGetSelectionOwner(display, compositor) != 0;
+        const double alpha = blended ? style.opacity.background / 100.0 : 1;
         // In place of what is there, or two see-through colors would add up.
         auto line = [&](auto draw) {
             cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -229,6 +230,15 @@ struct X11Bar::State
         };
         SetColor(cr, palette.background, alpha);
         cairo_paint(cr);
+        SetColor(cr, palette.divider, alpha);
+        for (int divider : layout.dividers)
+        {
+            line([&] {
+                cairo_move_to(cr, divider + 0.5, 0);
+                cairo_line_to(cr, divider + 0.5, height);
+            });
+        }
+        cairo_push_group(cr);
         for (int i = 0; i < 3; ++i)
         {
             const Bar::Rect &segment = layout.segments[i];
@@ -248,15 +258,9 @@ struct X11Bar::State
                 segment.top + (segment.bottom - segment.top - textHeight) / 2);
             pango_cairo_show_layout(cr, pango);
             g_object_unref(pango);
-            if (i < 2)
-            {
-                SetColor(cr, palette.divider, alpha);
-                line([&] {
-                    cairo_move_to(cr, layout.dividers[i] + 0.5, 0);
-                    cairo_line_to(cr, layout.dividers[i] + 0.5, height);
-                });
-            }
         }
+        cairo_pop_group_to_source(cr);
+        cairo_paint_with_alpha(cr, style.opacity.words / 100.0);
         SetColor(cr, palette.border, alpha);
         line([&] { RoundedRect(cr, 0.5, 0.5, width - 0.5, height - 0.5, Bar::Scale(Bar::kCornerRadius, dpi)); });
 

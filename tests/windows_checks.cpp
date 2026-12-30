@@ -18,6 +18,7 @@
 #include "../src/common/update_manifest.h"
 #include "../src/tip/brake.h"
 #include "../src/typing/typed_keys.h"
+#include "../src/ui/candidate_window.h"
 #include "../src/tray/entry_watch.h"
 #include "../src/tray/installer_file.h"
 #include "../src/tray/last_check.h"
@@ -657,8 +658,49 @@ int CompareCharClasses()
     return differ == 0 ? 0 : 1;
 }
 
+// Letters in a bar that is barely see-through look like those in a solid one.
+static void CheckSeeThroughLetters()
+{
+    for (const BarLook::Palette &palette : { BarLook::kLight, BarLook::kDark })
+    {
+        // How far the letters stand out from the background, summed up.
+        auto ink = [&](BarLook::Opacity opacity, UINT dpi)
+        {
+            CandidateWindow bar;
+            bar.SetAppearance({ palette, BarLook::ActiveFrom(Bar::kActive) }, false, opacity);
+            bar.SetCandidates(L"\"mach\"", L"machen", L"macht", false);
+            SIZE size{};
+            const std::vector<uint32_t> picture = bar.Picture(dpi, size);
+            double sum = 0;
+            // Inside the border.
+            for (int y = 3; y < size.cy - 3; ++y)
+                for (int x = 12; x < size.cx - 12; ++x)
+                    sum += std::abs(static_cast<int>(picture[static_cast<size_t>(y * size.cx + x)] >> 8 & 0xFF) - palette.background.g);
+            return sum;
+        };
+        // Without a background gray letters stay gray, no colored edges.
+        {
+            CandidateWindow bar;
+            bar.SetAppearance({ palette, BarLook::ActiveFrom(Bar::kActive) }, false, { 0, 100 });
+            bar.SetCandidates(L"\"mach\"", L"machen", L"macht", false);
+            SIZE size{};
+            int colored = 0;
+            for (uint32_t pixel : bar.Picture(96, size))
+                colored += std::abs(static_cast<int>(pixel >> 16 & 0xFF) - static_cast<int>(pixel & 0xFF)) > 6;
+            Check(L"bar opacity: no colored edges, " + std::to_wstring(colored), size.cx > 0 && colored == 0);
+        }
+        for (UINT dpi : { 96u, 144u })
+        {
+            const double solid = ink({}, dpi), clear = ink({ 99, 100 }, dpi);
+            // 1 % of the background is missing everywhere.
+            Check(L"bar opacity: letters as heavy as in a solid bar, " + std::to_wstring(solid) + L" and " + std::to_wstring(clear), clear > solid * 0.9 && clear < solid * 1.25);
+        }
+    }
+}
+
 void RunWindowsChecks()
 {
+    CheckSeeThroughLetters();
     // Never into a real diagnostics file (a running tray may have
     // recording on).
     Diagnostics::OffInThisProcess();

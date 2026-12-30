@@ -71,8 +71,8 @@ blocks unsigned programs entirely.
 After installing, TapCorrect runs in the notification area. Its menu has
 on/off, the language and a one-click switch for the app you were just in;
 "Settings..." opens a window with the rest: start with Windows, the bar,
-language detection, the look of the bar (ten designs or your own colours, opacity,
-compact), excluded apps, learned words and updates. A new user first sees a short
+language detection, the look of the bar (ten designs or your own colours, the
+opacity of the background and of the words, compact), excluded apps, learned words and updates. A new user first sees a short
 setup: languages, then the look. Menu and window are in German on a German Windows, otherwise in
 English.
 

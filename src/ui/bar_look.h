@@ -180,6 +180,23 @@ namespace BarLook
             : HighlightPalette::Resolve(choice.highlight, choice.strong, accent) };
     }
 
+    // How much of the bar is seen, in percent. The highlight belongs to the
+    // words. They never fade out completely: a bar nobody sees looks broken.
+    constexpr int kLeastWords = 20;
+    struct Opacity
+    {
+        int background = 100;
+        int words = 100;
+
+        bool operator==(const Opacity &) const = default;
+        constexpr bool SeeThrough() const { return background < 100 || words < 100; }
+    };
+    constexpr Opacity Limited(long background, long words)
+    {
+        auto within = [](long value, int least) { return static_cast<int>(value < least ? least : value > 100 ? 100 : value); };
+        return { within(background, 0), within(words, kLeastWords) };
+    }
+
     // The three colors a look shows, as the settings offer them to change.
     inline Colors ColorsOf(const Look &look) { return { look.palette.background, look.palette.text, look.active.fill }; }
 

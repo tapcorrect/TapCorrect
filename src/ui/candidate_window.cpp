@@ -187,9 +187,7 @@ void CandidateWindow::EnsureWindow()
 
 void CandidateWindow::UpdateFont(UINT dpi)
 {
-    // ClearType's colored edges need a solid background.
-    const bool smooth = IsSeeThrough();
-    if (_font != nullptr && _fontDpi == dpi && _fontCompact == _compact && _fontSmooth == smooth)
+    if (_font != nullptr && _fontDpi == dpi && _fontCompact == _compact)
         return;
 
     if (_font != nullptr)
@@ -199,13 +197,12 @@ void CandidateWindow::UpdateFont(UINT dpi)
     lf.lfHeight = -Bar::FontPixels(static_cast<int>(dpi), _compact);
     lf.lfWeight = FW_NORMAL;
     lf.lfCharSet = DEFAULT_CHARSET;
-    lf.lfQuality = smooth ? ANTIALIASED_QUALITY : CLEARTYPE_QUALITY;
+    lf.lfQuality = CLEARTYPE_QUALITY;
     wcscpy_s(lf.lfFaceName, L"Segoe UI");
 
     _font = CreateFontIndirectW(&lf);
     _fontDpi = dpi;
     _fontCompact = _compact;
-    _fontSmooth = smooth;
 }
 
 void CandidateWindow::Layout(UINT dpi)
@@ -326,32 +323,52 @@ void CandidateWindow::Redraw()
 
 void CandidateWindow::PresentSeeThrough()
 {
+    if (_barSize.cx <= 0 || _barSize.cy <= 0)
+        return;
+    Canvas canvas(_barSize.cx, _barSize.cy);
+    if (canvas.pixels == nullptr)
+        return;
+    DrawSeeThrough(canvas.Dc(), canvas.pixels);
+
+    POINT source{};
+    SIZE size{ _barSize };
+    BLENDFUNCTION blend{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    UpdateLayeredWindow(_hwnd, nullptr, nullptr, &size, canvas.Dc(), &source, 0, &blend, ULW_ALPHA);
+}
+
+std::vector<uint32_t> CandidateWindow::Picture(UINT dpi, SIZE &size)
+{
+    Layout(dpi);
+    size = _barSize;
+    Canvas canvas(size.cx, size.cy);
+    if (canvas.pixels == nullptr)
+        return {};
+    if (IsSeeThrough())
+        DrawSeeThrough(canvas.Dc(), canvas.pixels);
+    else
+        Paint(canvas.Dc(), canvas.pixels, Part::Whole);
+    GdiFlush();
+    return { canvas.pixels, canvas.pixels + static_cast<size_t>(size.cx) * static_cast<size_t>(size.cy) };
+}
+
+void CandidateWindow::DrawSeeThrough(HDC hdc, uint32_t *pixels)
+{
     const int width = _barSize.cx, height = _barSize.cy;
-    if (width <= 0 || height <= 0)
-        return;
-    Canvas canvas(width, height);
-    uint32_t *pixels = canvas.pixels;
-    if (pixels == nullptr)
-        return;
     const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
 
     auto picture = [&](uint32_t start, Part part)
     {
         std::fill(pixels, pixels + count, start);
-        Paint(canvas.Dc(), pixels, part);
+        Paint(hdc, pixels, part);
         GdiFlush();
         return std::vector<uint32_t>(pixels, pixels + count);
     };
-    const std::vector<uint32_t> whole = picture(0, Part::Whole);
-    const std::vector<uint32_t> onBlack = picture(0, Part::Solid);
-    const std::vector<uint32_t> onWhite = picture(0xFFFFFF, Part::Solid);
-    BarAlpha::Compose(whole.data(), onBlack.data(), onWhite.data(), pixels, width, height, _opacity,
-        Scale(Bar::kCornerRadius, _fontDpi));
-
-    POINT source{};
-    SIZE size{ width, height };
-    BLENDFUNCTION blend{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
-    UpdateLayeredWindow(_hwnd, nullptr, nullptr, &size, canvas.Dc(), &source, 0, &blend, ULW_ALPHA);
+    const std::vector<uint32_t> bare = picture(0, Part::Bare);
+    const std::vector<uint32_t> onBlack = picture(0, Part::Words);
+    const std::vector<uint32_t> onWhite = picture(0xFFFFFF, Part::Words);
+    BarAlpha::Compose(bare.data(), onBlack.data(), onWhite.data(), pixels, width, height, _opacity.background,
+        _opacity.words, Scale(Bar::kCornerRadius, _fontDpi),
+        static_cast<uint32_t>(_look.palette.text.r << 16 | _look.palette.text.g << 8 | _look.palette.text.b));
 }
 
 void CandidateWindow::Paint(HDC hdc, uint32_t *pixels, Part part)
@@ -360,7 +377,7 @@ void CandidateWindow::Paint(HDC hdc, uint32_t *pixels, Part part)
     const BarLook::Palette &palette = _look.palette;
     const COLORREF textColor = ToColorRef(palette.text);
 
-    if (part == Part::Whole)
+    if (part != Part::Words)
     {
         HBRUSH bg = CreateSolidBrush(ToColorRef(palette.background));
         FillRect(hdc, &client, bg);
@@ -377,19 +394,22 @@ void CandidateWindow::Paint(HDC hdc, uint32_t *pixels, Part part)
         // Persistent (not just under the mouse) for a live correction Space
         // will apply, in the color picked in the settings.
         const bool active = i == 1 && _middleActive;
-        if (active || i == _hoveredIndex)
+        if (part != Part::Bare && (active || i == _hoveredIndex))
         {
             GdiFlush();
             FillRounded(pixels, _barSize.cx, Bar::Highlight({ seg.left, seg.top, seg.right, seg.bottom }, static_cast<int>(_fontDpi)),
                 Scale(Bar::kHighlightRadius, _fontDpi), active ? _look.active.fill : palette.hover);
         }
 
-        SetTextColor(hdc, active ? ToColorRef(_look.active.text) : textColor);
-        RECT textRect = seg;
-        DrawTextW(hdc, _candidates[i].c_str(), static_cast<int>(_candidates[i].size()),
-            &textRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
+        if (part != Part::Bare)
+        {
+            SetTextColor(hdc, active ? ToColorRef(_look.active.text) : textColor);
+            RECT textRect = seg;
+            DrawTextW(hdc, _candidates[i].c_str(), static_cast<int>(_candidates[i].size()),
+                &textRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
+        }
 
-        if (i < 2 && part == Part::Whole)
+        if (i < 2 && part != Part::Words)
         {
             HPEN dividerPen = CreatePen(PS_SOLID, 1, ToColorRef(palette.divider));
             HPEN oldPen = static_cast<HPEN>(SelectObject(hdc, dividerPen));
@@ -401,7 +421,7 @@ void CandidateWindow::Paint(HDC hdc, uint32_t *pixels, Part part)
     }
 
     SelectObject(hdc, oldFont);
-    if (part == Part::Solid)
+    if (part == Part::Words)
         return;
 
     // A subtle rounded border rather than a bold rectangle - the window's
@@ -502,9 +522,9 @@ catch (...)
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-void CandidateWindow::SetAppearance(const BarLook::Look &look, bool compact, int opacity)
+void CandidateWindow::SetAppearance(const BarLook::Look &look, bool compact, BarLook::Opacity opacity)
 {
     _look = look;
     _compact = compact;
-    _opacity = std::clamp(opacity, 0, 100);
+    _opacity = BarLook::Limited(opacity.background, opacity.words);
 }

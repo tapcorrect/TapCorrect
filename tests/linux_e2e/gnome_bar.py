@@ -166,10 +166,11 @@ def main():
             ('classic', ['design=light'], [[gray, dark], green, [gray, dark]], 255),
             ('half', ['design=light', 'opacity=50'], [[gray, dark], green, [gray, dark]], 128),
             ('clear', ['design=light', 'opacity=0'], None, 0),
+            ('words', ['design=light', 'wordsopacity=40'], [[gray, dark], green, [gray, dark]], 255),
             ('compact', ['design=light', 'compact=1'], [[gray, dark], green, [gray, dark]], 255)]:
         with open(settings) as file:
             kept = [line for line in file
-                    if not line.startswith(('design=', 'own', 'color=', 'strongcolor=', 'opacity=', 'compact='))]
+                    if not line.startswith(('design=', 'own', 'color=', 'strongcolor=', 'opacity=', 'wordsopacity=', 'compact='))]
         with open(settings, 'w') as file:
             file.writelines([*kept, 'color=green\n', 'strongcolor=1\n', *[line + '\n' for line in lines]])
         if name == 'system-dark':
@@ -183,9 +184,10 @@ def main():
         sizes[name] = bar['popup']['width'], bar['popup']['height']
         check(f'design: {name}', bar['visible'] and (expected is None or bar['colors'] == expected), bar['colors'])
         check(f'design: {name}, the background seen', abs(bar['alpha'] - alpha) <= 1, bar['alpha'])
+        check(f'design: {name}, the words seen', bar['words'] == [102 if name == 'words' else 255] * 3, bar['words'])
         helper.shot(around(bar), os.path.join(out, f'bar-design-{name}.png'))
     check('compact is smaller', sizes['compact'][0] < sizes['classic'][0] and sizes['compact'][1] < sizes['classic'][1], sizes)
-    check('see-through is as large', sizes['half'] == sizes['classic'] == sizes['clear'], sizes)
+    check('see-through is as large', sizes['half'] == sizes['classic'] == sizes['clear'] == sizes['words'], sizes)
 
     # An excluded app: the shell extension tells the engine which app has
     # the keyboard. This window goes by the script's name.

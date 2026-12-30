@@ -117,6 +117,7 @@ export default class TestHelper extends Extension {
                 return [fill.alpha > 0 ? fill : bar, label.get_foreground_color()].map(color => [color.red, color.green, color.blue]);
             }),
             alpha: area.get_parent().get_theme_node().get_background_color().alpha,
+            words: area._candidateBoxes.filter(slot => slot.visible).map(slot => slot._candidateLabel.opacity),
             lines: area.get_children().filter(child => child.visible && child.has_style_class_name?.('tapcorrect-line'))
                 .map(line => ({...box(line), color: (c => [c.red, c.green, c.blue])(line.get_theme_node().get_background_color())})),
             scale: monitorScale(),

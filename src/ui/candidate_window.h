@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 #include <functional>
+#include <vector>
 
 // The three-candidate bar, anchored to the caret rect reported
 // by ITfContextView::GetTextExt - horizontally centered on it, above it if
@@ -34,9 +35,13 @@ public:
     void SetCandidates(std::wstring left, std::wstring middle, std::wstring right, bool middleActive,
         bool mirrored = false);
 
-    // The colors, the compact size, and the background's opacity in percent
-    // (words and highlight stay solid). Takes effect on the next ShowAt.
-    void SetAppearance(const BarLook::Look &look, bool compact, int opacity);
+    // The colors, the compact size, and how much of the background and of the
+    // words is seen. Takes effect on the next ShowAt.
+    void SetAppearance(const BarLook::Look &look, bool compact, BarLook::Opacity opacity);
+
+    // The bar as it would be drawn, without a window: 0x..RRGGBB, with alpha
+    // (premultiplied) when it is see-through.
+    std::vector<uint32_t> Picture(UINT dpi, SIZE &size);
 
     // Shows (creating the window on first use) the candidate bar anchored
     // to caretRect, which must be in screen coordinates.
@@ -64,12 +69,13 @@ private:
     // A read-only query for the typing tests: wParam = segment index, the
     // result its left and right client x packed (LOWORD/HIWORD), 0 if none.
     static constexpr UINT kSegmentQuery = WM_APP + 0x51;
-    enum class Part { Whole, Solid };
-    // Solid: only what stays when the background fades, on what is there.
+    enum class Part { Whole, Bare, Words };
+    // Bare: without words and highlight. Words: only those, on what is there.
     // pixels: hdc's bitmap, _barSize large.
     void Paint(HDC hdc, uint32_t *pixels, Part part);
-    bool IsSeeThrough() const { return _opacity < 100; }
+    bool IsSeeThrough() const { return _opacity.SeeThrough(); }
     void PresentSeeThrough();
+    void DrawSeeThrough(HDC hdc, uint32_t *pixels);
     void Redraw();
     void SetHoveredIndex(int index);
 
@@ -79,7 +85,6 @@ private:
     HFONT _font;
     UINT _fontDpi;
     bool _fontCompact = false;
-    bool _fontSmooth = false;
 
     std::array<std::wstring, 3> _candidates;
     bool _middleActive;
@@ -87,7 +92,7 @@ private:
     std::array<int, 2> _dividers{};
     BarLook::Look _look{ BarLook::kLight, BarLook::ActiveFrom(Bar::kActive) };
     bool _compact = false;
-    int _opacity = 100;
+    BarLook::Opacity _opacity;
     std::array<RECT, 3> _segmentRects; // client-relative, valid after Layout()
     SIZE _barSize;
 

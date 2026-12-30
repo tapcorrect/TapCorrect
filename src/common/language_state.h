@@ -136,12 +136,12 @@ namespace LanguageState
     void WriteShortcuts(bool on);
 
     // How the suggestion bar looks: its colors (src/ui/bar_look.h), its size
-    // and how much of its background is seen, in percent.
+    // and how much of it is seen.
     struct BarStyle
     {
         BarLook::Choice colors;
         bool compact = false;
-        int opacity = 100;
+        BarLook::Opacity opacity;
     };
     BarStyle BarStyleSetting();
     void WriteBarStyle(const BarStyle &style);

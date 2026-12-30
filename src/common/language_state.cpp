@@ -77,6 +77,8 @@ namespace
         LONG barOwnBackground;
         LONG barOwnText;
         LONG barOwnHighlight;
+        // As barClear, for the words and the highlight.
+        LONG barWordsClear;
     };
 
     HANDLE g_mappingHandle = nullptr;
@@ -109,7 +111,8 @@ namespace
     {
         const BarLook::Choice &choice = style.colors;
         state->barIsCompact = style.compact ? 1 : 0;
-        state->barClear = 100 - style.opacity;
+        state->barClear = 100 - style.opacity.background;
+        state->barWordsClear = 100 - style.opacity.words;
         state->highlightColor = choice.highlight;
         state->highlightStrong = choice.strong ? 1 : 0;
         state->highlightOwnColor = BarLook::ToNumber(choice.highlightColor);
@@ -658,7 +661,7 @@ namespace LanguageState
             read(L"BarOwnBackground", BarLook::ToNumber(none.ownBackground)), read(L"BarOwnText", BarLook::ToNumber(none.ownText)),
             read(L"BarOwnHighlight", kFollowsAccent));
         style.compact = read(L"BarCompact", 0) != 0;
-        style.opacity = static_cast<int>(std::clamp(read(L"BarOpacityPercent", 100), 0L, 100L));
+        style.opacity = BarLook::Limited(read(L"BarOpacityPercent", 100), read(L"BarWordsOpacityPercent", 100));
         return style;
     }
 
@@ -674,7 +677,8 @@ namespace LanguageState
         write(L"BarOwnHighlight", OwnHighlightNumber(choice));
         write(L"BarDesign", choice.design);
         write(L"BarCompact", style.compact ? 1 : 0);
-        write(L"BarOpacityPercent", style.opacity);
+        write(L"BarOpacityPercent", style.opacity.background);
+        write(L"BarWordsOpacityPercent", style.opacity.words);
         EnsureMappingOpenForWrite();
         if (g_mappedState != nullptr)
             PublishBarStyle(g_mappedState, style);
@@ -696,7 +700,7 @@ namespace LanguageState
         style.colors = MakeChoice(now.barDesign, now.highlightColor, now.highlightStrong, now.highlightOwnColor,
             now.barOwnBackground, now.barOwnText, now.barOwnHighlight);
         style.compact = now.barIsCompact != 0;
-        style.opacity = 100 - static_cast<int>(std::clamp<LONG>(now.barClear, 0, 100));
+        style.opacity = BarLook::Limited(100 - now.barClear, 100 - now.barWordsClear);
         return style;
     }
 }

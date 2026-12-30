@@ -95,6 +95,7 @@ namespace
         kIdSetupNext,
         kIdSetupGuide,
         kIdSetupAgain,
+        kIdWordsOpacitySlider,
         kIdDesignBase = 200,
         kIdColorBase = 220,
         kIdKeyFieldBase = 300,
@@ -254,8 +255,9 @@ namespace
 
     // Opened for SaveScreenshots: off screen, never activated.
     bool g_offScreen = false;
-    HWND g_opacityValue = nullptr;
-    int g_opacity = 100; // the bar's background, in percent
+    // The two opacity sliders: the background's, in g_rowOpacity, and the words'.
+    HWND g_opacityLabels[2]{}, g_opacitySliders[2]{}, g_opacityValues[2]{};
+    BarLook::Opacity g_opacity;
     UINT g_shotDpi = 0; // the pictures' DPI; 0: the monitor's
     std::vector<AppExclusions::App> g_listedApps;
     std::vector<std::wstring> g_listedWords; // the rows shown: those the search finds
@@ -555,13 +557,20 @@ namespace
         g_lookFix = Button(kAppearance, kIdLookFix, Pick(L"Make it readable", L"Lesbar machen"));
         g_rowOpacity = {
             Label(kAppearance, Pick(L"Opacity", L"Deckkraft")),
-            Label(kAppearance, Pick(L"Of the background. The words stay solid.",
-                L"Des Hintergrunds. Die W\x00F6rter bleiben voll sichtbar."), true),
-            Add(kAppearance, TRACKBAR_CLASSW, Pick(L"Opacity", L"Deckkraft"), TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, kIdOpacitySlider)
+            Label(kAppearance, Pick(L"How much of the bar is seen.",
+                L"Wie viel davon zu sehen ist."), true),
+            Add(kAppearance, TRACKBAR_CLASSW, Pick(L"Opacity: background", L"Deckkraft: Hintergrund"), TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, kIdOpacitySlider)
         };
-        SendMessageW(g_rowOpacity.control, TBM_SETRANGE, FALSE, MAKELPARAM(0, 100));
-        SendMessageW(g_rowOpacity.control, TBM_SETPAGESIZE, 0, 10);
-        g_opacityValue = Label(kAppearance, L"");
+        g_opacitySliders[0] = g_rowOpacity.control;
+        g_opacitySliders[1] = Add(kAppearance, TRACKBAR_CLASSW, Pick(L"Opacity: words", L"Deckkraft: W\x00F6rter"),
+            TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, kIdWordsOpacitySlider);
+        for (int i = 0; i < 2; ++i)
+        {
+            SendMessageW(g_opacitySliders[i], TBM_SETRANGE, FALSE, MAKELPARAM(i == 0 ? 0 : BarLook::kLeastWords, 100));
+            SendMessageW(g_opacitySliders[i], TBM_SETPAGESIZE, 0, 10);
+            g_opacityLabels[i] = Label(kAppearance, i == 0 ? Pick(L"Background", L"Hintergrund") : Pick(L"Words", L"W\x00F6rter"));
+            g_opacityValues[i] = Label(kAppearance, L"");
+        }
         g_rowCompact = MakeRow(kAppearance, kIdCompactSwitch, Pick(L"Compact bar", L"Kompakte Leiste"),
             Pick(L"Smaller letters, less space around the words.", L"Kleinere Schrift, weniger Platz um die W\x00F6rter."));
 
@@ -673,7 +682,8 @@ namespace
             ShowWindow(g_nav, SW_HIDE);
             g_notInSetup = { g_rowAutoDetect.title, g_rowAutoDetect.sub, g_rowAutoDetect.control, g_rowLanguage.title,
                 g_rowLanguage.sub, g_rowLanguage.control, g_languageNote, g_rowOpacity.title, g_rowOpacity.sub,
-                g_rowOpacity.control, g_opacityValue, g_rowCompact.title, g_rowCompact.sub, g_rowCompact.control };
+                g_opacityLabels[0], g_opacityLabels[1], g_opacitySliders[0], g_opacitySliders[1], g_opacityValues[0],
+                g_opacityValues[1], g_rowCompact.title, g_rowCompact.sub, g_rowCompact.control };
         }
         else
         {
@@ -818,9 +828,14 @@ namespace
             Place(g_colors[i], kContentLeft + i * (kColorWidth + 10), top + 224, kColorWidth, 44);
         Place(g_lookNote, kContentLeft, top + 280, kContentWidth - 150, 20);
         Place(g_lookFix, kContentLeft + kContentWidth - 140, top + 274, 140, 28);
-        PlaceRow(g_rowOpacity, top + 306, 210, 28);
-        Place(g_rowOpacity.control, kContentLeft + kContentWidth - 210, top + 306 + 26, 160, 28);
-        Place(g_opacityValue, kContentLeft + kContentWidth - 44, top + 306 + 21, 44, 20);
+        PlaceRow(g_rowOpacity, top + 306, 300, 28);
+        for (int i = 0; i < 2; ++i)
+        {
+            const int line = top + 306 + 6 + i * 30;
+            Place(g_opacityLabels[i], kContentLeft + kContentWidth - 300, line + 1, 86, 20);
+            Place(g_opacitySliders[i], kContentLeft + kContentWidth - 210, line + 6, 160, 24);
+            Place(g_opacityValues[i], kContentLeft + kContentWidth - 44, line + 1, 44, 20);
+        }
         PlaceRow(g_rowCompact, top + 306 + kRowHeight);
 
         constexpr int kKeyRow = 44;
@@ -1173,12 +1188,16 @@ namespace
 
 
     // The Appearance page for this choice, saved or not yet.
-    void ShowOpacity(int percent)
+    void ShowOpacity(BarLook::Opacity opacity)
     {
-        g_opacity = percent;
-        if (SendMessageW(g_rowOpacity.control, TBM_GETPOS, 0, 0) != percent)
-            SendMessageW(g_rowOpacity.control, TBM_SETPOS, TRUE, percent);
-        SetWindowTextW(g_opacityValue, (std::to_wstring(percent) + L" %").c_str());
+        g_opacity = opacity;
+        for (int i = 0; i < 2; ++i)
+        {
+            const int percent = i == 0 ? opacity.background : opacity.words;
+            if (SendMessageW(g_opacitySliders[i], TBM_GETPOS, 0, 0) != percent)
+                SendMessageW(g_opacitySliders[i], TBM_SETPOS, TRUE, percent);
+            SetWindowTextW(g_opacityValues[i], (std::to_wstring(percent) + L" %").c_str());
+        }
         InvalidateRect(g_lookPreview, nullptr, FALSE);
     }
 
@@ -1513,36 +1532,52 @@ namespace
         {
             Gdiplus::Graphics graphics(dc);
             graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-            // The background fades, words and highlight don't (bar_alpha.h).
-            const BYTE alpha = static_cast<BYTE>(g_opacity * 255 / 100);
+            // Background and words fade each by its own share (bar_alpha.h).
+            const BYTE alpha = static_cast<BYTE>(g_opacity.background * 255 / 100);
             const float radius = static_cast<float>(Scale(Bar::kCornerRadius));
             Gdiplus::SolidBrush background(Argb(Rgb(look.palette.background), alpha));
             Gdiplus::Pen border(Argb(Rgb(look.palette.border), alpha), 1.0f);
             FillRoundRect(graphics, &background, &border, RectOf(bar), radius);
         }
+        {
+            Gdiplus::Graphics graphics(dc);
+            Gdiplus::SolidBrush line(Argb(Rgb(look.palette.divider), static_cast<BYTE>(g_opacity.background * 255 / 100)));
+            for (int divider : layout.dividers)
+                graphics.FillRectangle(&line, left + divider, top + 1, 1, layout.size.height - 2);
+        }
+        // The words with the highlight, on a copy of what is there so far;
+        // the copy goes back by the words' share.
+        const int width = layout.size.width, height = layout.size.height;
+        HDC page = dc;
+        dc = CreateCompatibleDC(page);
+        HBITMAP copy = CreateCompatibleBitmap(page, width, height);
+        HGDIOBJ oldCopy = SelectObject(dc, copy);
+        HGDIOBJ oldFont = SelectObject(dc, font);
+        BitBlt(dc, 0, 0, width, height, page, left, top, SRCCOPY);
         const Bar::Rect middle = Bar::Highlight(layout.segments[1], static_cast<int>(g_dpi));
         {
             Gdiplus::Graphics graphics(dc);
             Gdiplus::SolidBrush active(Argb(Rgb(look.active.fill)));
             graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-            FillRoundRect(graphics, &active, nullptr, Gdiplus::RectF(static_cast<float>(left + middle.left) - 0.5f,
-                static_cast<float>(top + middle.top) - 0.5f, static_cast<float>(middle.right - middle.left),
+            FillRoundRect(graphics, &active, nullptr, Gdiplus::RectF(static_cast<float>(middle.left) - 0.5f,
+                static_cast<float>(middle.top) - 0.5f, static_cast<float>(middle.right - middle.left),
                 static_cast<float>(middle.bottom - middle.top)), static_cast<float>(Scale(Bar::kHighlightRadius)));
-            graphics.SetSmoothingMode(Gdiplus::SmoothingModeNone);
-            const BYTE alpha = static_cast<BYTE>(g_opacity * 255 / 100);
-            Gdiplus::SolidBrush line(Argb(Rgb(look.palette.divider), alpha));
-            for (int divider : layout.dividers)
-                graphics.FillRectangle(&line, left + divider, top + 1, 1, layout.size.height - 2);
         }
         SetBkMode(dc, TRANSPARENT);
         for (int i = 0; i < 3; ++i)
         {
             const Bar::Rect &segment = layout.segments[i];
-            RECT text{ left + segment.left, top + segment.top, left + segment.right, top + segment.bottom };
+            RECT text{ segment.left, segment.top, segment.right, segment.bottom };
             SetTextColor(dc, Rgb(i == 1 ? look.active.text : look.palette.text));
             DrawTextW(dc, words[i], -1, &text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
         }
-        SelectObject(dc, old);
+        GdiAlphaBlend(page, left, top, width, height, dc, 0, 0, width, height,
+            { AC_SRC_OVER, 0, static_cast<BYTE>(g_opacity.words * 255 / 100), 0 });
+        SelectObject(dc, oldFont);
+        SelectObject(dc, oldCopy);
+        DeleteObject(copy);
+        DeleteDC(dc);
+        SelectObject(page, old);
         DeleteObject(font);
     }
 
@@ -2241,15 +2276,17 @@ namespace
         }
 
         case WM_HSCROLL:
-            if (reinterpret_cast<HWND>(lParam) == g_rowOpacity.control)
+            if (lParam != 0 && (reinterpret_cast<HWND>(lParam) == g_opacitySliders[0]
+                || reinterpret_cast<HWND>(lParam) == g_opacitySliders[1]))
             {
-                const int percent = static_cast<int>(SendMessageW(g_rowOpacity.control, TBM_GETPOS, 0, 0));
-                if (percent != g_opacity)
+                const BarLook::Opacity opacity{ static_cast<int>(SendMessageW(g_opacitySliders[0], TBM_GETPOS, 0, 0)),
+                    static_cast<int>(SendMessageW(g_opacitySliders[1], TBM_GETPOS, 0, 0)) };
+                if (opacity != g_opacity)
                 {
                     LanguageState::BarStyle style = LanguageState::BarStyleSetting();
-                    style.opacity = percent;
+                    style.opacity = opacity;
                     LanguageState::WriteBarStyle(style);
-                    ShowOpacity(percent);
+                    ShowOpacity(opacity);
                 }
                 return 0;
             }
@@ -2556,10 +2593,10 @@ namespace SettingsWindow
                 unreadable.ownText = { 90, 100, 110 };
                 ShowLook(unreadable);
                 save(L"appearance-unreadable");
-                for (int percent : { 50, 0 })
+                for (BarLook::Opacity opacity : { BarLook::Opacity{ 50, 100 }, { 0, 100 }, { 100, 50 }, { 30, BarLook::kLeastWords } })
                 {
-                    ShowOpacity(percent);
-                    save(L"appearance-opacity-" + std::to_wstring(percent));
+                    ShowOpacity(opacity);
+                    save(L"appearance-opacity-" + std::to_wstring(opacity.background) + L"-" + std::to_wstring(opacity.words));
                 }
                 ShowOpacity(LanguageState::BarStyleSetting().opacity);
                 ShowLook(before);

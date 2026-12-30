@@ -24,7 +24,7 @@ namespace
         bool active;
         BarLook::Design design;
         bool compact;
-        int opacity;
+        BarLook::Opacity opacity;
         int preset;
         bool strong;
         bool mirrored = false;
@@ -113,28 +113,35 @@ int wmain(int argc, wchar_t **argv)
 
     const State states[] = {
         // Classic: no third word, all three, nothing marked, a strong color.
-        { L"\"hallo\"", L"Hallo", L"", true, BarLook::kLightDesign, false, 100, 0, false },
-        { L"\"hall\"", L"Hall", L"Hallo", true, BarLook::kLightDesign, false, 100, 0, false },
-        { L"\"hal\"", L"halt", L"Hallo", false, BarLook::kLightDesign, false, 100, 0, false },
-        { L"\"teh\"", L"The", L"Tehran", true, BarLook::kLightDesign, false, 100, 1, true },
-        { L"\"teh\"", L"The", L"Tehran", true, BarLook::kLightDesign, true, 100, 1, true },
+        { L"\"hallo\"", L"Hallo", L"", true, BarLook::kLightDesign, false, { 100, 100 }, 0, false },
+        { L"\"hall\"", L"Hall", L"Hallo", true, BarLook::kLightDesign, false, { 100, 100 }, 0, false },
+        { L"\"hal\"", L"halt", L"Hallo", false, BarLook::kLightDesign, false, { 100, 100 }, 0, false },
+        { L"\"teh\"", L"The", L"Tehran", true, BarLook::kLightDesign, false, { 100, 100 }, 1, true },
+        { L"\"teh\"", L"The", L"Tehran", true, BarLook::kLightDesign, true, { 100, 100 }, 1, true },
         // Dark, normal and compact.
-        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, false, 100, 0, false },
-        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, true, 100, 1, true },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, false, { 100, 100 }, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, true, { 100, 100 }, 1, true },
+        // Solid and barely see-through: the same letters.
+        { L"\"mach\"", L"machen", L"macht", false, BarLook::kLightDesign, false, { 100, 100 }, 0, false },
+        { L"\"mach\"", L"machen", L"macht", false, BarLook::kLightDesign, false, { 98, 100 }, 0, false },
         // See-through: half, and only the words.
-        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, false, 50, 1, true },
-        { L"\"teh\"", L"the", L"", true, BarLook::kLightDesign, false, 50, 1, true },
-        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, false, 0, 1, true },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, false, { 50, 100 }, 1, true },
+        { L"\"teh\"", L"the", L"", true, BarLook::kLightDesign, false, { 50, 100 }, 1, true },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, false, { 0, 100 }, 1, true },
+        // The words see-through: on the solid bar, and both.
+        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, false, { 100, 50 }, 1, true },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kLightDesign, false, { 50, 50 }, 1, true },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, false, { 0, 20 }, 1, true },
         // Hebrew and Arabic, from right to left.
-        { L"\"\x05E9\x05DC\x05DF\x05DD\"", L"\x05E9\x05DC\x05D5\x05DD", L"\x05E9\x05DC\x05D5\x05DE\x05DA", true, BarLook::kLightDesign, false, 100, 1, true, true },
-        { L"\"\x0634\x0643\x0624\x0627\"", L"\x0634\x0643\x0631\x0627", L"", true, BarLook::kDarkDesign, false, 100, 1, true, true },
+        { L"\"\x05E9\x05DC\x05DF\x05DD\"", L"\x05E9\x05DC\x05D5\x05DD", L"\x05E9\x05DC\x05D5\x05DE\x05DA", true, BarLook::kLightDesign, false, { 100, 100 }, 1, true, true },
+        { L"\"\x0634\x0643\x0624\x0627\"", L"\x0634\x0643\x0631\x0627", L"", true, BarLook::kDarkDesign, false, { 100, 100 }, 1, true, true },
         // The other designs.
-        { L"\"teh\"", L"the", L"they", true, BarLook::kMidnight, false, 100, 0, false },
-        { L"\"teh\"", L"the", L"they", true, BarLook::kForest, false, 100, 0, false },
-        { L"\"teh\"", L"the", L"they", true, BarLook::kBerry, false, 100, 0, false },
-        { L"\"teh\"", L"the", L"they", true, BarLook::kSand, false, 100, 0, false },
-        { L"\"teh\"", L"the", L"they", true, BarLook::kLavender, false, 100, 0, false },
-        { L"\"teh\"", L"the", L"they", true, BarLook::kContrast, false, 100, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kMidnight, false, { 100, 100 }, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kForest, false, { 100, 100 }, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kBerry, false, { 100, 100 }, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kSand, false, { 100, 100 }, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kLavender, false, { 100, 100 }, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kContrast, false, { 100, 100 }, 0, false },
     };
 
     // Room for the widest bar right of the caret.

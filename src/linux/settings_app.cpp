@@ -330,7 +330,7 @@ public:
     AdwComboRow *LanguageRow() const { return _language; }
     AdwSwitchRow *HinglishRow() const { return _hinglish; }
     AdwSwitchRow *CompactRow() const { return _compact; }
-    GtkRange *Opacity() const { return _opacity; }
+    GtkRange *Opacity(int which) const { return _opacity[which]; }
     GtkDropDown *SpellingChoice() const { return _spelling; }
     // Whether the search field stands above the list it searches.
     bool SearchAboveLanguages() const
@@ -905,31 +905,35 @@ private:
         adw_preferences_group_add(own, GTK_WIDGET(_lookNote));
 
         AdwPreferencesGroup *more = _lookMore = Group(kAppearance, nullptr, nullptr);
-        GtkWidget *opacityRow = adw_action_row_new();
-        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(opacityRow), T("Opacity", "Deckkraft"));
-        adw_action_row_set_subtitle(ADW_ACTION_ROW(opacityRow), T("Of the background. The words stay solid.",
-            "Des Hintergrunds. Die W\xC3\xB6rter bleiben voll sichtbar."));
-        GtkWidget *scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1);
-        gtk_scale_set_draw_value(GTK_SCALE(scale), TRUE);
-        gtk_scale_set_value_pos(GTK_SCALE(scale), GTK_POS_RIGHT);
-        gtk_scale_set_format_value_func(GTK_SCALE(scale), +[](GtkScale *, double value, gpointer) {
-            return g_strdup_printf("%.0f %%", value);
-        }, nullptr, nullptr);
-        gtk_widget_set_size_request(scale, 220, -1);
-        gtk_widget_set_valign(scale, GTK_ALIGN_CENTER);
-        gtk_accessible_update_property(GTK_ACCESSIBLE(scale), GTK_ACCESSIBLE_PROPERTY_LABEL, T("Opacity", "Deckkraft"), -1);
-        _opacity = GTK_RANGE(scale);
-        g_signal_connect(scale, "value-changed", G_CALLBACK(+[](GtkRange *range, gpointer data) {
-            SettingsWindow *self = static_cast<SettingsWindow *>(data);
-            const int percent = static_cast<int>(gtk_range_get_value(range) + 0.5);
-            if (self->_filling || percent == self->_settings.opacity)
-                return;
-            self->_settings.opacity = percent;
-            self->Save();
-            self->ShowLook();
-        }), this);
-        adw_action_row_add_suffix(ADW_ACTION_ROW(opacityRow), scale);
-        adw_preferences_group_add(more, opacityRow);
+        for (int i = 0; i < 2; ++i)
+        {
+            const char *title = i == 0 ? T("Opacity of the background", "Deckkraft des Hintergrunds")
+                : T("Opacity of the words", "Deckkraft der W\xC3\xB6rter");
+            GtkWidget *row = adw_action_row_new();
+            adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), title);
+            GtkWidget *scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, i == 0 ? 0 : BarLook::kLeastWords, 100, 1);
+            gtk_scale_set_draw_value(GTK_SCALE(scale), TRUE);
+            gtk_scale_set_value_pos(GTK_SCALE(scale), GTK_POS_RIGHT);
+            gtk_scale_set_format_value_func(GTK_SCALE(scale), +[](GtkScale *, double value, gpointer) {
+                return g_strdup_printf("%.0f %%", value);
+            }, nullptr, nullptr);
+            gtk_widget_set_size_request(scale, 220, -1);
+            gtk_widget_set_valign(scale, GTK_ALIGN_CENTER);
+            gtk_accessible_update_property(GTK_ACCESSIBLE(scale), GTK_ACCESSIBLE_PROPERTY_LABEL, title, -1);
+            _opacity[i] = GTK_RANGE(scale);
+            g_signal_connect(scale, "value-changed", G_CALLBACK(+[](GtkRange *range, gpointer data) {
+                SettingsWindow *self = static_cast<SettingsWindow *>(data);
+                int &shown = range == self->_opacity[0] ? self->_settings.opacity.background : self->_settings.opacity.words;
+                const int percent = static_cast<int>(gtk_range_get_value(range) + 0.5);
+                if (self->_filling || percent == shown)
+                    return;
+                shown = percent;
+                self->Save();
+                self->ShowLook();
+            }), this);
+            adw_action_row_add_suffix(ADW_ACTION_ROW(row), scale);
+            adw_preferences_group_add(more, row);
+        }
         _compact = SwitchRow(more, T("Compact bar", "Kompakte Leiste"),
             T("Smaller letters, less space around the words.", "Kleinere Schrift, weniger Platz um die W\xC3\xB6rter."),
             &LinuxSettings::compact);
@@ -964,17 +968,21 @@ private:
     void ShowLook()
     {
         const BarLook::Look now = LookNow(_settings.look);
-        auto rgba = [](Bar::Color c, int percent) {
-            // A whole number and a fraction: a German system writes 0,5.
-            return "rgba(" + std::to_string(c.r) + "," + std::to_string(c.g) + "," + std::to_string(c.b) + ","
-                + std::to_string(percent / 100) + "." + (percent % 100 < 10 ? "0" : "") + std::to_string(percent % 100) + ")";
+        // A whole number and a fraction: a German system writes 0,5.
+        auto share = [](int percent) {
+            return std::to_string(percent / 100) + "." + (percent % 100 < 10 ? "0" : "") + std::to_string(percent % 100);
         };
-        auto barCss = [&](const std::string &bar, const BarLook::Look &look, int opacity) {
+        auto rgba = [&](Bar::Color c, int percent) {
+            return "rgba(" + std::to_string(c.r) + "," + std::to_string(c.g) + "," + std::to_string(c.b) + "," + share(percent) + ")";
+        };
+        auto barCss = [&](const std::string &bar, const BarLook::Look &look, BarLook::Opacity seen) {
+            const int opacity = seen.background;
             const BarLook::Palette &p = look.palette;
             return bar + " { background: " + rgba(p.background, opacity) + "; border: 1px solid " + rgba(p.border, opacity)
                 + "; color: " + BarLook::ToHex(p.text) + "; }" + bar + " .tc-line { background: " + rgba(p.divider, opacity) + "; }"
                 + bar + " label.tc-active { background: " + BarLook::ToHex(look.active.fill) + "; color: "
-                + BarLook::ToHex(look.active.text) + "; }";
+                + BarLook::ToHex(look.active.text) + "; }"
+                + bar + " label { opacity: " + share(seen.words) + "; }";
         };
         std::string style =
             ".tc-preview { border: 1px solid alpha(currentColor, 0.15); border-radius: 12px; }"
@@ -993,7 +1001,7 @@ private:
         {
             BarLook::Choice choice = _settings.look;
             choice.design = info.design;
-            style += barCss(std::string(".tc-sample-") + info.id, LookNow(choice), 100);
+            style += barCss(std::string(".tc-sample-") + info.id, LookNow(choice), {});
         }
         gtk_css_provider_load_from_string(_lookCss, style.c_str());
 
@@ -1002,7 +1010,8 @@ private:
         gtk_toggle_button_set_active(_designs[_settings.look.design], TRUE);
         const BarLook::Colors colors = BarLook::ColorsOf(now);
         const Bar::Color shown[] = { colors.background, colors.text, colors.highlight };
-        gtk_range_set_value(_opacity, _settings.opacity);
+        gtk_range_set_value(_opacity[0], _settings.opacity.background);
+        gtk_range_set_value(_opacity[1], _settings.opacity.words);
         for (int i = 0; i < 3; ++i)
         {
             GdkRGBA rgba = ToRgba(shown[i]);
@@ -1548,7 +1557,7 @@ private:
     AdwSwitchRow *_autoDetect = nullptr;
     AdwSwitchRow *_hinglish = nullptr;
     AdwSwitchRow *_compact = nullptr;
-    GtkRange *_opacity = nullptr;
+    GtkRange *_opacity[2]{}; // the background's and the words'
     GtkDropDown *_spelling = nullptr;
     GtkWidget *_languageSearch = nullptr;
     std::vector<std::pair<Languages::Language, GtkWidget *>> _languageRows;
@@ -1696,7 +1705,7 @@ namespace
 
         using BarLook::Part;
         auto saved = [] { return LinuxSettings::Load(LinuxPaths::SettingsFile()).look; };
-        Check("a new user's bar is the classic one", SettingsText().find("compact=0\nopacity=100\ndesign=light\ncolor=accent\nstrongcolor=1") != std::string::npos,
+        Check("a new user's bar is the classic one", SettingsText().find("compact=0\nopacity=100\nwordsopacity=100\ndesign=light\ncolor=accent\nstrongcolor=1") != std::string::npos,
             SettingsText());
         for (const BarLook::DesignInfo &info : BarLook::kDesigns)
         {
@@ -1737,16 +1746,20 @@ namespace
             WriteWholeFile(old, "design=neon\nownbackground=red\nowntext=#12\ncolor=pink\n");
             Check("unknown values keep the defaults", LinuxSettings::Load(old).look == BarLook::Choice{});
             WriteWholeFile(old, "opacity=101\ncompact=1\n");
-            Check("an impossible opacity is none", LinuxSettings::Load(old).opacity == 100 && LinuxSettings::Load(old).compact);
+            Check("an impossible opacity is none", LinuxSettings::Load(old).opacity == BarLook::Opacity{} && LinuxSettings::Load(old).compact);
             WriteWholeFile(old, "opacity=5x\n");
-            Check("no number is none", LinuxSettings::Load(old).opacity == 100);
+            Check("no number is none", LinuxSettings::Load(old).opacity == BarLook::Opacity{});
+            WriteWholeFile(old, "opacity=0\nwordsopacity=0\n");
+            Check("the words never fade out completely", LinuxSettings::Load(old).opacity == BarLook::Opacity{ 0, BarLook::kLeastWords });
             std::filesystem::remove(old);
         }
-        for (int percent : { 0, 45, 100 })
+        for (BarLook::Opacity opacity : { BarLook::Opacity{ 0, 100 }, { 45, 60 }, { 100, BarLook::kLeastWords }, {} })
         {
-            gtk_range_set_value(window.Opacity(), percent);
-            Check("the slider writes the opacity", SettingsText().find("opacity=" + std::to_string(percent) + "\n") != std::string::npos
-                && LinuxSettings::Load(LinuxPaths::SettingsFile()).opacity == percent, SettingsText());
+            gtk_range_set_value(window.Opacity(0), opacity.background);
+            gtk_range_set_value(window.Opacity(1), opacity.words);
+            Check("the sliders write the opacity", SettingsText().find("\nopacity=" + std::to_string(opacity.background)
+                    + "\nwordsopacity=" + std::to_string(opacity.words) + "\n") != std::string::npos
+                && LinuxSettings::Load(LinuxPaths::SettingsFile()).opacity == opacity, SettingsText());
         }
         adw_switch_row_set_active(window.CompactRow(), TRUE);
         Check("compact on", LinuxSettings::Load(LinuxPaths::SettingsFile()).compact, SettingsText());
@@ -1972,6 +1985,15 @@ namespace
                     g_window->ShowColors();
                     Pump(600);
                     SaveShot(g_window->Window(), g_shots + "/settings-appearance-own.png");
+                    gtk_toggle_button_set_active(g_window->Tile(BarLook::kLightDesign), TRUE);
+                    gtk_range_set_value(g_window->Opacity(0), 60);
+                    gtk_range_set_value(g_window->Opacity(1), 40);
+                    Pump(600);
+                    SaveShot(g_window->Window(), g_shots + "/settings-appearance-opacity.png");
+                    g_window->ShowColors();
+                    gtk_widget_grab_focus(GTK_WIDGET(g_window->Opacity(1)));
+                    Pump(600);
+                    SaveShot(g_window->Window(), g_shots + "/settings-appearance-sliders.png");
                 }
             }
         }

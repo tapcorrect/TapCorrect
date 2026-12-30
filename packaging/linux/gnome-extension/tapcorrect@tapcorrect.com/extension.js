@@ -8,6 +8,7 @@
 // It also tells the engine which app has the keyboard, for the apps
 // TapCorrect does nothing in: only the shell knows that, and only the
 // engine is told.
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -212,11 +213,11 @@ export default class TapCorrectBar extends Extension {
             return found;
         };
         const bar = numbers(table.get_label(0));
-        if (bar.length !== 7)
+        if (bar.length < 7)
             return null;
-        const [background, border, divider, hover, text, compact, opacity] = bar;
+        const [background, border, divider, hover, text, compact, opacity, words = 100] = bar;
         const active = table.is_cursor_visible() ? numbers(table.get_candidate(MIDDLE)) : [];
-        return {background, border, divider, hover, text, compact: compact === 1, opacity, active: active.length === 2 ? active : null};
+        return {background, border, divider, hover, text, compact: compact === 1, opacity, words, active: active.length === 2 ? active : null};
     }
 
     _paint(table) {
@@ -231,7 +232,8 @@ export default class TapCorrectBar extends Extension {
             if (actor.get_style() !== style)
                 actor.set_style(style);
         };
-        // Only the background, the border and the lines fade.
+        // The background, the border and the lines fade by one share, a word
+        // together with its highlight by the other.
         const color = (value, percent = 100) =>
             `rgba(${value >> 16 & 255}, ${value >> 8 & 255}, ${value & 255}, ${percent / 100})`;
         const boxes = area._candidateBoxes.slice(0, SLOTS);
@@ -241,8 +243,10 @@ export default class TapCorrectBar extends Extension {
             area.remove_style_class_name(COMPACT_STYLE);
         if (!look) {
             set(area.get_parent(), null);
-            for (const box of boxes)
+            for (const box of boxes) {
                 set(box._candidateLabel, null);
+                box._candidateLabel.opacity = 255;
+            }
             return;
         }
         set(area.get_parent(), `background-color: ${color(look.background, look.opacity)}; border-color: ${color(look.border, look.opacity)};`);
@@ -255,6 +259,8 @@ export default class TapCorrectBar extends Extension {
             else if (box.hover)
                 style += ` background-color: ${color(look.hover)};`;
             set(box._candidateLabel, style);
+            box._candidateLabel.offscreen_redirect = Clutter.OffscreenRedirect.AUTOMATIC_FOR_OPACITY;
+            box._candidateLabel.opacity = Math.round(look.words * 255 / 100);
         });
     }
 

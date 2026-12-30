@@ -128,14 +128,21 @@ static void CheckBarLook()
 static void CheckSeeThrough()
 {
     constexpr int kWidth = 20, kHeight = 12, kWord = 6 * kWidth + 10, kFree = 6 * kWidth + 5;
-    auto compose = [&](int percent)
+    auto compose = [&](int background, int words = 100)
     {
-        std::vector<uint32_t> whole(kWidth * kHeight, 0x64C828), black(whole.size(), 0), white(whole.size(), 0xFFFFFF);
-        whole[kWord] = black[kWord] = 0xFFFFFF;
-        std::vector<uint32_t> result(whole.size());
-        BarAlpha::Compose(whole.data(), black.data(), white.data(), result.data(), kWidth, kHeight, percent, 4);
+        std::vector<uint32_t> bare(kWidth * kHeight, 0x64C828), black(bare.size(), 0), white(bare.size(), 0xFFFFFF);
+        black[kWord] = 0xFFFFFF;
+        std::vector<uint32_t> result(bare.size());
+        BarAlpha::Compose(bare.data(), black.data(), white.data(), result.data(), kWidth, kHeight, background, words, 4, 0xF0F0F0);
         return result;
     };
+    Check(L"bar opacity: half the words on the solid background", compose(100, 50)[kWord] == 0xFFB2E494);
+    Check(L"bar opacity: half the words, no background", compose(0, 50)[kWord] == 0x80808080);
+    Check(L"bar opacity: half of both", compose(50, 50)[kWord] == 0xBF99B28A);
+    Check(L"bar opacity: the words' share leaves the background alone", compose(50, 20)[kFree] == compose(50)[kFree]);
+    Check(L"bar opacity: limits", BarLook::Limited(-5, 0) == BarLook::Opacity{ 0, BarLook::kLeastWords }
+        && BarLook::Limited(300, 300) == BarLook::Opacity{} && !BarLook::Opacity{}.SeeThrough()
+        && BarLook::Opacity{ 100, 90 }.SeeThrough() && BarLook::Opacity{ 90, 100 }.SeeThrough());
     Check(L"bar opacity: words stay solid", compose(0)[kWord] == 0xFFFFFFFF && compose(50)[kWord] == 0xFFFFFFFF);
     Check(L"bar opacity: at 0 the background is gone but still takes clicks", compose(0)[kFree] == 0x01000000);
     Check(L"bar opacity: half", compose(50)[kFree] == 0x80326414);

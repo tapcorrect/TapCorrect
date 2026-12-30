@@ -172,12 +172,13 @@ LinuxSettings LinuxSettings::Load(const std::filesystem::path &file)
             settings.bar = on;
         else if (key == "compact")
             settings.compact = on;
-        else if (key == "opacity")
+        else if (key == "opacity" || key == "wordsopacity")
         {
             int percent = 0;
             const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), percent);
             if (error == std::errc() && end == value.data() + value.size() && percent >= 0 && percent <= 100)
-                settings.opacity = percent;
+                (key == "opacity" ? settings.opacity.background : settings.opacity.words) = percent;
+            settings.opacity = BarLook::Limited(settings.opacity.background, settings.opacity.words);
         }
         else if (key == "design")
         {
@@ -246,7 +247,8 @@ bool LinuxSettings::Save(const std::filesystem::path &file) const
     text += "shortcuts=" + std::string(shortcuts ? "1" : "0") + "\n";
     text += "bar=" + std::string(bar ? "1" : "0") + "\n";
     text += "compact=" + std::string(compact ? "1" : "0") + "\n";
-    text += "opacity=" + std::to_string(opacity) + "\n";
+    text += "opacity=" + std::to_string(opacity.background) + "\n";
+    text += "wordsopacity=" + std::to_string(opacity.words) + "\n";
     text += "design=" + std::string(BarLook::InfoOf(look.design).id) + "\n";
     text += "color=" + (look.highlight >= 0 && look.highlight < HighlightPalette::kCount
         ? std::string(HighlightPalette::kPresets[look.highlight].id) : BarLook::ToHex(look.highlightColor)) + "\n";

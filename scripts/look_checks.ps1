@@ -202,6 +202,18 @@ Start-Sleep -Milliseconds 300
 & $closed | Out-Null
 (Shot ([Look]::Settings()) "look-own.png").Dispose()
 
+# The two opacity sliders, by Home and End: each its own value.
+$background = 138; $words = 143
+[Look]::Key([Look]::Settings(), $words, 0x24)
+Report "opacity: the words stop at 20 %" (WaitFor { (Setting "BarWordsOpacityPercent") -eq 20 }) "$(Setting "BarWordsOpacityPercent")"
+Report "opacity: the background keeps its own" ((Setting "BarOpacityPercent") -eq 100) "$(Setting "BarOpacityPercent")"
+[Look]::Key([Look]::Settings(), $background, 0x24)
+Report "opacity: the background goes down to 0 %" (WaitFor { (Setting "BarOpacityPercent") -eq 0 }) "$(Setting "BarOpacityPercent")"
+(Shot ([Look]::Settings()) "look-opacity.png").Dispose()
+[Look]::Key([Look]::Settings(), $words, 0x23)
+[Look]::Key([Look]::Settings(), $background, 0x23)
+Report "opacity: and back" (WaitFor { (Setting "BarWordsOpacityPercent") -eq 100 -and (Setting "BarOpacityPercent") -eq 100 })
+
 # After a restart of the tray it's still there, and the bar in an app has it.
 Get-Process PredictiveInputTray -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Seconds 1
