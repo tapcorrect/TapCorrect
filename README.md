@@ -1,3 +1,8 @@
+<p>
+  <a href="https://tapcorrect.com/en/#coffee"><img src="docs/coffee-button.png" alt="Buy me a coffee" height="42" align="middle"></a>
+  &nbsp; Free and open source. A ⭐ helps too.
+</p>
+
 # TapCorrect
 
 **You know it from your phone. Now on your PC.**
@@ -13,7 +18,7 @@ typed, the correction or completion, and a second suggestion. It works in
 English, German and 18 more languages, in browsers, Word, Notepad, chat apps
 and web editors.
 
-**[Download](https://tapcorrect.com/download)** · [Website](https://tapcorrect.com) · **[☕ Buy me a coffee](https://tapcorrect.com/en/#coffee)**
+**[Download](https://tapcorrect.com/download)** · [Website](https://tapcorrect.com)
 
 ![TapCorrect fixing typos as they are typed](docs/demo-en.gif)
 
