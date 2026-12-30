@@ -199,6 +199,12 @@ thing. Code contributions need a short contributor agreement; see
 hello@tapcorrect.com, not into an issue; see [SECURITY.md](SECURITY.md).
 Please keep to the [code of conduct](CODE_OF_CONDUCT.md).
 
+### Thanks
+
+- [@SickleSako](https://github.com/SickleSako) for the ideas behind the
+  bar's designs, opacity and compact size
+- [@DavidOfMA](https://github.com/DavidOfMA) for finding two bugs in Firefox
+
 ---
 
 ## Deutsch
