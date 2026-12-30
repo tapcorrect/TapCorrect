@@ -301,32 +301,48 @@ public:
         // Always three slots, in the bar's order: the typed word in quotes,
         // the middle (highlighted when Space takes it), the right word.
         std::wstring slots[3] = { L"\"" + bar.word + L"\"", bar.middle, bar.right };
-        HighlightPalette::Colors colors = HighlightPalette::Resolve(settings.color, settings.strongColor,
-            settings.color == HighlightPalette::kAccent ? SystemAccent() : std::nullopt);
+        const BarLook::Look look = LookNow(settings.look);
         if (X11Bar *window = TheShared().window.get())
         {
             TheShared().focused = this;
-            window->Show({ WideToUtf8(slots[0]), WideToUtf8(slots[1]), WideToUtf8(slots[2]) }, bar.middleActive, colors, Caret(), bar.RightToLeft());
+            window->Show({ WideToUtf8(slots[0]), WideToUtf8(slots[1]), WideToUtf8(slots[2]) }, bar.middleActive,
+                { look, settings.compact, settings.opacity }, Caret(), bar.RightToLeft());
             return;
         }
         ibus_lookup_table_clear(_table);
         // The panel lays its candidates out in the direction of the system's
         // language: turned round where the word's is the other one.
         _reversed = bar.RightToLeft() != SystemIsRightToLeft();
+        auto value = [](Bar::Color c) { return static_cast<guint>(BarLook::ToNumber(c)); };
         for (int i = 0; i < 3; ++i)
         {
             const std::wstring &slot = slots[_reversed ? 2 - i : i];
             IBusText *text = ibus_text_new_from_string(WideToUtf8(slot).c_str());
-            // The highlight's colors go along as text attributes: the GNOME
-            // extension paints the segment with them.
+            // The highlight's colors go along as text attributes, for any
+            // panel that shows them.
             if (&slot == &slots[1] && bar.middleActive)
             {
-                auto value = [](Bar::Color c) { return static_cast<guint>(c.r << 16 | c.g << 8 | c.b); };
-                ibus_text_append_attribute(text, IBUS_ATTR_TYPE_BACKGROUND, value(colors.fill), 0, -1);
-                ibus_text_append_attribute(text, IBUS_ATTR_TYPE_FOREGROUND, value(colors.text), 0, -1);
+                ibus_text_append_attribute(text, IBUS_ATTR_TYPE_BACKGROUND, value(look.active.fill), 0, -1);
+                ibus_text_append_attribute(text, IBUS_ATTR_TYPE_FOREGROUND, value(look.active.text), 0, -1);
             }
             ibus_lookup_table_append_candidate(_table, text);
-            ibus_lookup_table_append_label(_table, ibus_text_new_from_static_string(""));
+            // The rest of the look for the GNOME extension, in the order it
+            // reads them (extension.js), on an empty label: other panels
+            // show nothing of it.
+            IBusText *label = ibus_text_new_from_static_string("");
+            if (i == 0)
+            {
+                const BarLook::Palette &p = look.palette;
+                // Appended one by one ibus_text_append_attribute would drop
+                // them: they cover no letter.
+                IBusAttrList *colors = ibus_attr_list_new();
+                for (guint number : { value(p.background), value(p.border), value(p.divider), value(p.hover), value(p.text),
+                         static_cast<guint>(settings.compact), static_cast<guint>(settings.opacity) })
+                    ibus_attr_list_append(colors, ibus_attribute_new(IBUS_ATTR_TYPE_FOREGROUND, number, 0, 0));
+                ibus_text_set_attributes(label, colors);
+            }
+            // In its place: clearing the table leaves the labels.
+            ibus_lookup_table_set_label(_table, static_cast<guint>(i), label);
         }
         ibus_lookup_table_set_cursor_pos(_table, 1);
         ibus_lookup_table_set_cursor_visible(_table, bar.middleActive);
@@ -761,9 +777,13 @@ public:
         TheShared().focused = this;
         TheShared().app.FieldFocused();
         _keys.OnFocusChanged();
-        // The line about the star comes after a week and goes once answered.
-        if (bool star = StarHintFile::IsDue(StarHintFile::Now()); _properties == nullptr || star != _starInMenu)
+        // The coffee's and the star's lines come after a week, the star's
+        // goes once clicked (common/star_hint.h).
+        const long long now = StarHintFile::Now();
+        const bool coffee = StarHintFile::IsWeekOver(now), star = StarHintFile::IsDue(now);
+        if (_properties == nullptr || coffee != _coffeeInMenu || star != _starInMenu)
         {
+            _coffeeInMenu = coffee;
             _starInMenu = star;
             BuildProperties();
         }
@@ -838,6 +858,11 @@ public:
         else if (prop == "settings")
         {
             OpenSettingsWindow();
+            return;
+        }
+        else if (prop == "coffee")
+        {
+            g_app_info_launch_default_for_uri_async(StarHint::CoffeeUrl(GermanTexts()), nullptr, nullptr, nullptr, nullptr);
             return;
         }
         else if (prop == "star")
@@ -1009,6 +1034,16 @@ private:
             g_object_unref(_properties);
         _properties = ibus_prop_list_new();
         g_object_ref_sink(_properties);
+        // First, as on Windows. The menu shows only text: the cup (U+2615)
+        // and the star (U+2B50) are characters.
+        auto line = [&](const char *name, const char *text) {
+            ibus_prop_list_append(_properties, ibus_property_new(name, PROP_TYPE_NORMAL, ibus_text_new_from_static_string(text),
+                nullptr, nullptr, TRUE, TRUE, PROP_STATE_UNCHECKED, nullptr));
+        };
+        if (_coffeeInMenu)
+            line("coffee", german ? "\xE2\x98\x95 Kaffee spendieren" : "\xE2\x98\x95 Buy me a coffee");
+        if (_starInMenu)
+            line("star", german ? "\xE2\xAD\x90 Stern auf GitHub geben" : "\xE2\xAD\x90 Give a star on GitHub");
         ibus_prop_list_append(_properties, ibus_property_new("enabled", PROP_TYPE_TOGGLE,
             ibus_text_new_from_static_string(german ? "TapCorrect an" : "TapCorrect on"), nullptr, nullptr, TRUE, TRUE,
             settings.enabled ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED, nullptr));
@@ -1031,11 +1066,6 @@ private:
             ibus_prop_list_append(_properties, ibus_property_new("settings", PROP_TYPE_NORMAL,
                 ibus_text_new_from_static_string(german ? "Einstellungen..." : "Settings..."), nullptr, nullptr, TRUE, TRUE,
                 PROP_STATE_UNCHECKED, nullptr));
-        // The menu shows only text: the yellow dot is a character (U+1F7E1).
-        if (_starInMenu)
-            ibus_prop_list_append(_properties, ibus_property_new("star", PROP_TYPE_NORMAL,
-                ibus_text_new_from_static_string(german ? "\xF0\x9F\x9F\xA1 Stern auf GitHub geben" : "\xF0\x9F\x9F\xA1 Give a star on GitHub"),
-                nullptr, nullptr, TRUE, TRUE, PROP_STATE_UNCHECKED, nullptr));
     }
 
     struct Tap
@@ -1056,6 +1086,7 @@ private:
     IBusLookupTable *_table = nullptr;
     bool _reversed = false; // the panel has the slots the other way round
     IBusPropList *_properties = nullptr;
+    bool _coffeeInMenu = false;
     bool _starInMenu = false;
     std::wstring _lastBefore;
     // Nothing reported after the caret at the last read.

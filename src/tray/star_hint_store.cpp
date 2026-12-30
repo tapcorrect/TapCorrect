@@ -39,6 +39,12 @@ void StarHintStore::NoteStart(long long now, const wchar_t *key)
     RegSetKeyValueW(HKEY_CURRENT_USER, key, kSinceValue, REG_QWORD, &since, sizeof(since));
 }
 
+bool StarHintStore::IsWeekOver(long long now, const wchar_t *key)
+{
+    ULONGLONG since = 0;
+    return ReadNumber(key, kSinceValue, since) && StarHint::IsWeekOver(static_cast<long long>(since), now);
+}
+
 bool StarHintStore::IsDue(long long now, const wchar_t *key)
 {
     ULONGLONG since = 0;

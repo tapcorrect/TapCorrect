@@ -134,6 +134,80 @@ function Report([string]$name, [bool]$ok, [string]$detail = "") {
     Add-Content -Path $installerLog -Value ("{0,-50} {1}   {2}" -f $name, $(if ($ok) { "PASS" } else { "FAIL" }), $detail)
 }
 
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+// The tray's setup window (settings_window.cpp, ShowSetup), used by messages
+// to the window, never the pointer. Control IDs from ControlId there.
+public static class SetupUi {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
+    [DllImport("user32.dll")] static extern IntPtr GetDlgItem(IntPtr h, int id);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, EnumProc f, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")] static extern IntPtr GetText(IntPtr h, uint msg, IntPtr w, StringBuilder s);
+    static string TextOf(IntPtr h) { var s = new StringBuilder(512); GetText(h, 0x000D, (IntPtr)512, s); return s.ToString(); }
+    // The window while it is the setup window: only that has "Next" (140).
+    public static IntPtr Window() {
+        IntPtr h = FindWindowW("TapCorrectSettings", null);
+        return h != IntPtr.Zero && GetDlgItem(h, 140) != IntPtr.Zero ? h : IntPtr.Zero;
+    }
+    // From the settings (the tray's command 1017), its link clicked.
+    public static void OpenAgain() {
+        PostMessageW(FindWindowW("PredictiveInputTrayWindow", null), 0x0111, (IntPtr)1017, IntPtr.Zero);
+        for (int i = 0; i < 40 && FindWindowW("TapCorrectSettings", null) == IntPtr.Zero; i++) System.Threading.Thread.Sleep(250);
+        System.Threading.Thread.Sleep(500);
+        IntPtr link = GetDlgItem(FindWindowW("TapCorrectSettings", null), 142);
+        PostMessageW(link, 0x0201, (IntPtr)1, (IntPtr)0x000A000A);
+        PostMessageW(link, 0x0202, IntPtr.Zero, (IntPtr)0x000A000A);
+    }
+    public static bool InFront() { return Window() != IntPtr.Zero && GetForegroundWindow() == Window(); }
+    public static bool Shows(int id) { return IsWindowVisible(GetDlgItem(Window(), id)); }
+    public static void Click(int id) {
+        RECT r;
+        IntPtr h = GetDlgItem(Window(), id);
+        GetWindowRect(h, out r);
+        IntPtr at = (IntPtr)(((r.Bottom - r.Top) / 2 << 16) | 10);
+        PostMessageW(h, 0x0201, (IntPtr)1, at);
+        PostMessageW(h, 0x0202, IntPtr.Zero, at);
+    }
+    // The check box of a language (400 to 499) by its name, 0 without one.
+    public static int Language(string english, string german) {
+        int found = 0;
+        EnumChildWindows(Window(), (h, l) => {
+            int id = GetDlgCtrlID(h);
+            string text = id >= 400 && id < 500 ? TextOf(h) : "";
+            if (text != "" && (text == english || text == german)) found = id;
+            return found == 0;
+        }, IntPtr.Zero);
+        return found;
+    }
+}
+"@
+function SetupSetting([string]$name) { (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).$name }
+function WaitForSetup([bool]$there) {
+    for ($i = 0; $i -lt 60 -and (([SetupUi]::Window() -ne [IntPtr]::Zero) -ne $there); $i++) { Start-Sleep -Milliseconds 250 }
+    return ([SetupUi]::Window() -ne [IntPtr]::Zero) -eq $there
+}
+function ScreenShot([string]$file) {
+    try {
+        Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+        $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $picture = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+        $g = [System.Drawing.Graphics]::FromImage($picture)
+        $g.CopyFromScreen(0, 0, 0, 0, $picture.Size)
+        $picture.Save((Join-Path $results $file))
+        $g.Dispose(); $picture.Dispose()
+    } catch { Write-Host "picture ${file}: $_" }
+}
+
 # Watches for notifications while it runs: every visible window of the
 # shell's notification hosts (ShellExperienceHost, ShellHost), or whose
 # title says "notification" (a toast or balloon shows as "Neue
@@ -243,7 +317,15 @@ try {
         $install = Join-Path $env:ProgramFiles $(if ($PreviousSetup -and -not $PreviousDir) { "PredictiveInput" } else { "TapCorrect" })
         if ($PreviousSetup) {
             $previousArgs = @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$results\setup-previous.log`"")
-            if ($PreviousDir) { $previousArgs += "/DIR=`"$PreviousDir`"" }
+            if ($PreviousDir) {
+                $previousArgs += "/DIR=`"$PreviousDir`""
+            } else {
+                # The first versions' folder, where their users still have it: a
+                # newer installer goes there only over a copy that is there.
+                $known = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{36ABD995-0287-4300-A3EF-2D60D7EECFA9}_is1"
+                New-Item $known -Force | Out-Null
+                Set-ItemProperty $known -Name "Inno Setup: App Path" -Value $install
+            }
             $process = Start-Process -FilePath $PreviousSetup -ArgumentList $previousArgs -PassThru
             $process.WaitForExit()
             Report "upgrade: old version installed" ($process.ExitCode -eq 0) "$($process.ExitCode)"
@@ -309,6 +391,21 @@ try {
         # With -UpdateFiles the older version is installed here: its default.
         elseif ($UpdateFiles) { $colorBefore = $colorIs }
         else { Report "install: the Windows accent is the color" ($colorIs -eq "6,1") $colorIs }
+        # A new user's first start asks for the languages and the look; the
+        # user of an older version is never asked. "Skip" (139) keeps what it
+        # started with. (The older installer of -UpdateFiles may not ask yet.)
+        if ($PreviousSetup) {
+            Start-Sleep -Seconds 2
+            Report "upgrade: no setup window" ([SetupUi]::Window() -eq [IntPtr]::Zero)
+        }
+        elseif (-not $UpdateFiles) {
+            Report "setup window: a new user gets it" (WaitForSetup $true)
+            $languages = SetupSetting "Languages"
+            [SetupUi]::Click(139)
+            Report "setup window: Skip closes it" (WaitForSetup $false)
+            Report "setup window: Skip keeps the languages found" ($languages -gt 0 -and (SetupSetting "Languages") -eq $languages) "$languages"
+        }
+        elseif (WaitForSetup $true) { [SetupUi]::Click(139); Start-Sleep -Seconds 1 }
         if (-not $PreviousSetup) {
             $tray = Join-Path $install "PredictiveInputTray.exe"
             # The tray notes the install time at its first start (a silent
@@ -398,6 +495,14 @@ try {
         $registration = Start-Process -FilePath $regsvr32 -ArgumentList "/s", "`"$dll`"" -Wait -PassThru
         Write-Host "regsvr32 exit code: $($registration.ExitCode)"
         if ($registration.ExitCode -ne 0) { throw "Registering the text service failed ($($registration.ExitCode))." }
+        # The bar in colors of the user's own: the picture each suite takes
+        # of it has to show them (below). An installed copy keeps the defaults.
+        # The languages too, or the tray would ask a new user for them.
+        $look = "HKCU:\Software\PredictiveInput"
+        if (-not (Test-Path $look)) { New-Item $look -Force | Out-Null }
+        foreach ($value in @{ Languages = 3; BarDesign = 9; BarOwnBackground = 0x204060; BarOwnText = 0xFFFFFF; BarOwnHighlight = 0xFFD400 }.GetEnumerator()) {
+            Set-ItemProperty $look -Name $value.Key -Type DWord -Value $value.Value
+        }
     }
 
     if ($UpdateFiles) {
@@ -613,6 +718,17 @@ try {
             Write-Host "    exit code $LASTEXITCODE"
             continue
         }
+        # "look": the color picker, Windows' contrast mode, Remote Desktop
+        # (look_checks.ps1).
+        if ($app -eq "look") {
+            Write-Host "=== $suite"
+            $ErrorActionPreference = "Continue"
+            & powershell -NoProfile -ExecutionPolicy Bypass -File "C:\pi\scripts\look_checks.ps1" -Results $results `
+                -Tray (Join-Path $install "PredictiveInputTray.exe") *> $log
+            $ErrorActionPreference = "Stop"
+            Write-Host "    exit code $LASTEXITCODE"
+            continue
+        }
         # A suite stops when its window loses the focus (something else
         # popped up, sometimes right at the start): then
         # it's run once more, the first attempt's log kept next to it.
@@ -629,6 +745,23 @@ try {
             Write-Host "    exit code $LASTEXITCODE"
             if (-not (Select-String -Path $log -Pattern "^ABORTED:" -Quiet)) { break }
             if ($attempt -eq 1) { Move-Item -LiteralPath $log -Destination ($log -replace "\.log$", ".attempt1.log") -Force }
+        }
+        if (-not $Setup -and (Test-Path $shot)) {
+            # Most of the bar is its background, part of it the highlight.
+            Add-Type -AssemblyName System.Drawing
+            $picture = New-Object System.Drawing.Bitmap($shot)
+            $own = 0; $marked = 0
+            for ($y = 0; $y -lt $picture.Height; $y++) {
+                for ($x = 0; $x -lt $picture.Width; $x++) {
+                    $pixel = $picture.GetPixel($x, $y).ToArgb() -band 0xFFFFFF
+                    if ($pixel -eq 0x204060) { $own++ } elseif ($pixel -eq 0xFFD400) { $marked++ }
+                }
+            }
+            $all = $picture.Width * $picture.Height
+            $picture.Dispose()
+            $ok = $own -gt $all / 4 -and $marked -gt $all / 20
+            ("{0,-62} {1}   {2} and {3} of {4} pixels" -f "look: the bar in the user's own colors", $(if ($ok) { "PASS" } else { "FAIL" }), $own, $marked, $all) |
+                Out-File $log -Append -Encoding Unicode
         }
     }
 
@@ -649,8 +782,8 @@ try {
     if (Test-Path $diagnosticsFile) { Copy-Item $diagnosticsFile (Join-Path $results "diagnostics.log") -Force }
 
     if ($Setup) {
-        # The first week is over: the menu and the settings show the hint
-        # about a star on GitHub.
+        # The first week is over: the menu starts with the lines about a
+        # coffee and a star on GitHub.
         if (-not $UpdateFiles) {
             Set-ItemProperty "HKCU:\Software\PredictiveInput" -Name StarHintSince -Type QWord `
                 -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 8 * 86400)
@@ -680,6 +813,15 @@ public static class TrayMenuShot {
     [DllImport("user32.dll")] static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr menu, uint id, uint flags);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern uint GetMenuItemID(IntPtr menu, int position);
+    // The command at this place of the open menu.
+    public static uint ItemAt(IntPtr menuWindow, int position) {
+        return GetMenuItemID(SendMessageW(menuWindow, 0x01E1, IntPtr.Zero, IntPtr.Zero), position);
+    }
+    [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
+    public static int Count(IntPtr menuWindow) {
+        return GetMenuItemCount(SendMessageW(menuWindow, 0x01E1, IntPtr.Zero, IntPtr.Zero));
+    }
     // Whether the open menu (its window) has the command (MN_GETHMENU).
     public static bool HasItem(IntPtr menuWindow, uint id) {
         return GetMenuState(SendMessageW(menuWindow, 0x01E1, IntPtr.Zero, IntPtr.Zero), id, 0) != 0xFFFFFFFF;
@@ -707,9 +849,9 @@ public static class TrayMenuShot {
                 $shot.Save((Join-Path $results "tray-menu.png"))
             } catch { Write-Host "tray menu picture: $_" }
             $g.Dispose(); $shot.Dispose()
-            # kMenuIdStar and, to know the question works, kMenuIdSettings.
+            # kMenuIdCoffee and kMenuIdStar.
             if (-not $UpdateFiles) {
-                Report "star hint: in the menu after a week" ([TrayMenuShot]::HasItem($menuWindow, 1017) -and [TrayMenuShot]::HasItem($menuWindow, 1019))
+                Report "coffee and star: first in the menu after a week" ([TrayMenuShot]::ItemAt($menuWindow, 0) -eq 1008 -and [TrayMenuShot]::ItemAt($menuWindow, 1) -eq 1019)
             }
             Add-Type -AssemblyName System.Windows.Forms
             [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
@@ -787,24 +929,26 @@ public static class SettingsUi {
         Report "settings: a second start opens the window" ([SettingsUi]::Window() -ne [IntPtr]::Zero)
         if ([SettingsUi]::Window() -ne [IntPtr]::Zero) {
             if (-not $UpdateFiles) {
-                # The card on the General page: "No thanks", and it is gone,
-                # from the menu too. kIdStar 131, kIdNoStar 132, kIdStarLink 133.
-                $card = "(Gef.llt dir TapCorrect|Do you like TapCorrect)"
-                $before = [SettingsUi]::Texts()
-                [SettingsUi]::Click(132)
-                Start-Sleep -Milliseconds 700
-                $after = [SettingsUi]::Texts()
+                # The two buttons under the pages, on every one of them. The
+                # star's opens the project's page, and its line leaves the
+                # menu; the coffee's stays. kIdStar 131, kIdCoffee 132.
+                $buttons = "(Kaffee spendieren|Buy me a coffee)\n(Stern auf GitHub|Star on GitHub)\n"
+                $everywhere = [SettingsUi]::Texts() -match $buttons -and [SettingsUi]::ShowPageWith($idUpdateNow) -and [SettingsUi]::Texts() -match $buttons
+                Report "coffee and star: buttons on every page" $everywhere
+                [SettingsUi]::Click(131)
+                Start-Sleep -Milliseconds 1500
                 $answered = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).StarHintAnswered
-                Report "star hint: the card goes with an answer" ($before -match $card -and $after -notmatch $card -and $answered -eq 1) "answered: $answered"
-                Report "star hint: the quiet line stays" ([SettingsUi]::ShowPageWith(133) -and [SettingsUi]::Texts() -match "GitHub")
+                Report "star: the click is noted, the button stays" ($answered -eq 1 -and [SettingsUi]::Texts() -match $buttons) "answered: $answered"
                 [TrayMenuShot]::PostMessageW($trayWindow, 0x8001, [IntPtr]::Zero, [IntPtr]0x0205) | Out-Null
                 $menuWindow = [IntPtr]::Zero
                 for ($i = 0; $i -lt 20 -and $menuWindow -eq [IntPtr]::Zero; $i++) {
                     Start-Sleep -Milliseconds 250
                     $menuWindow = [TrayMenuShot]::FindWindowW("#32768", $null)
                 }
-                Report "star hint: not in the menu any more" ($menuWindow -ne [IntPtr]::Zero -and
-                    [TrayMenuShot]::HasItem($menuWindow, 1017) -and -not [TrayMenuShot]::HasItem($menuWindow, 1019))
+                Report "menu: Exit after the guide, no version line" ([TrayMenuShot]::ItemAt($menuWindow, [TrayMenuShot]::Count($menuWindow) - 1) -eq 1004 -and
+                    [TrayMenuShot]::ItemAt($menuWindow, [TrayMenuShot]::Count($menuWindow) - 3) -eq 1015)
+                Report "star: not in the menu any more, the coffee is" ($menuWindow -ne [IntPtr]::Zero -and
+                    [TrayMenuShot]::ItemAt($menuWindow, 0) -eq 1008 -and -not [TrayMenuShot]::HasItem($menuWindow, 1019))
                 [System.Windows.Forms.SendKeys]::SendWait("{ESC}")
                 Start-Sleep -Milliseconds 300
                 # The menu took the focus: a second start brings the window back.
@@ -972,11 +1116,10 @@ public static class SettingsUi {
         $unscheduled = @($left | Where-Object { $pending -notlike "*$_*" })
         Report "uninstall: files removed or removed at restart" ($unscheduled.Count -eq 0) "left: $($left -join ', ')"
 
-        # The "I write in" page of a first install, shown (the run above was
-        # silent): ticked like this PC (display language, keyboard layouts,
-        # else English), the display language first; Spanish clicked, then
-        # through the wizard; the tray's "Languages" must be exactly that.
-        # Then the "Color" page the same way.
+        # The wizard shown (the run above was silent): "Who is it for?", then
+        # the setup window of the tray it starts: ticked like this PC (display
+        # language, keyboard layouts, else English); Spanish clicked, a design
+        # picked, the guide left out.
         # Not with -UpdateFiles: the installer tested there is the older one.
         if (-not $PreviousSetup -and -not $UpdateFiles) {
             Add-Type -AssemblyName System.Drawing
@@ -1042,18 +1185,18 @@ public static class SetupPageShot {
     }
 }
 "@ -ReferencedAssemblies System.Drawing
-            # What the page should tick and in which order (the app's table).
+            # What the window should tick (the app's table; no other languages here).
             $table = @(@{ Bit = 1; Id = 0x09 }, @{ Bit = 2; Id = 0x07 }, @{ Bit = 4; Id = 0x0A })
             $display = [Globalization.CultureInfo]::CurrentUICulture.LCID -band 0x3FF
             $keyboards = @((Get-ItemProperty "HKCU:\Keyboard Layout\Preload" -ErrorAction SilentlyContinue).PSObject.Properties |
                 Where-Object { $_.Name -match '^\d+$' } | ForEach-Object { [Convert]::ToInt32($_.Value, 16) -band 0x3FF })
-            $order = @($table | Where-Object { $_.Id -eq $display }) + @($table | Where-Object { $_.Id -ne $display })
             $expected = 0
             foreach ($l in $table) { if ($l.Id -eq $display -or $keyboards -contains $l.Id) { $expected = $expected -bor $l.Bit } }
             if ($expected -eq 0) { $expected = 1 }
-            $spanishRow = [Array]::IndexOf(@($order | ForEach-Object { $_.Id }), 0x0A)
-            $expected = $expected -bxor 4
 
+            # Windows the checks before left open (the star's page): a browser
+            # later on is then the guide's.
+            Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             $setupRun = Start-Process -FilePath $Setup -ArgumentList "/LANG=de", "/NORESTART", "/LOG=`"$results\setup-page.log`"" -PassThru
             $wizard = [IntPtr]::Zero
             $list = [IntPtr]::Zero
@@ -1078,76 +1221,73 @@ public static class SetupPageShot {
                 [SetupPageShot]::Click($list, 60, 2 + $rowHeight + [int]($rowHeight / 2))
                 Start-Sleep -Milliseconds 500
                 try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-for-whom-clicked.png")) } catch { }
-                $forWhomList = $list
-                [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
-                $list = [IntPtr]::Zero
-                for ($i = 0; $i -lt 20 -and $list -eq [IntPtr]::Zero; $i++) {
-                    Start-Sleep -Milliseconds 250
-                    $list = [SetupPageShot]::FindChild($wizard, "TNewCheckListBox")
-                    if ($list -eq $forWhomList) { $list = [IntPtr]::Zero }
-                }
-            }
-            $windows = if ($wizard -ne [IntPtr]::Zero) { [SetupPageShot]::ChildClasses($wizard) } else { "" }
-            Report "language page: shown on a first install" ($list -ne [IntPtr]::Zero) "wizard $wizard; child classes: $windows"
-            if ($list -ne [IntPtr]::Zero) {
-                Start-Sleep -Milliseconds 800
-                try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-languages.png")) } catch { Write-Host "page picture: $_" }
-                # LB_GETITEMHEIGHT: the rows' height, to click Spanish's row.
-                $rowHeight = [int][SetupPageShot]::SendMessageW($list, 0x01A1, [IntPtr]::Zero, [IntPtr]::Zero)
-                $r = New-Object SetupPageShot+RECT
-                [SetupPageShot]::GetWindowRect($list, [ref]$r) | Out-Null
-                [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
-                Start-Sleep -Milliseconds 200
-                [SetupPageShot]::Click($list, 60, 2 + $rowHeight * $spanishRow + [int]($rowHeight / 2))
-                Start-Sleep -Milliseconds 500
-                try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-languages-clicked.png")) } catch { }
-                # Next: the "Color" page. Two colors clicked, a picture of
-                # each; the second one (green) has to be the setting.
-                [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
-                [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
-                $swatches = @()
-                for ($i = 0; $i -lt 20 -and $swatches.Count -eq 0; $i++) {
-                    Start-Sleep -Milliseconds 250
-                    $swatches = @([SetupPageShot]::FindChildren($wizard, "TBitmapButton"))
-                }
-                Report "color page: seven colors on a first install" ($swatches.Count -eq 7) "$($swatches.Count); child classes: $([SetupPageShot]::ChildClasses($wizard))"
-                Start-Sleep -Milliseconds 500
-                try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-color.png")) } catch { Write-Host "page picture: $_" }
-                foreach ($pick in @(4, 2)) {
-                    if ($swatches.Count -le $pick) { continue }
-                    [SetupPageShot]::GetWindowRect($swatches[$pick], [ref]$r) | Out-Null
-                    [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
-                    Start-Sleep -Milliseconds 200
-                    [SetupPageShot]::Click($swatches[$pick], [int](($r.Right - $r.Left) / 2), [int](($r.Bottom - $r.Top) / 2))
-                    Start-Sleep -Milliseconds 500
-                    try { [SetupPageShot]::Shot($wizard, (Join-Path $results "installer-color-$pick.png")) } catch { }
-                }
                 # Next (this page), Next (tasks), Install (ready page).
                 foreach ($step in 1..3) {
                     [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
                     [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
                     Start-Sleep -Seconds 2
                 }
-                # The finished page once the files are in; Finish.
-                for ($i = 0; $i -lt 60 -and -not (Test-Path (Join-Path $install "unins000.exe")); $i++) { Start-Sleep -Milliseconds 500 }
+                # The finished page once the files are in (the log says so; Enter
+                # any earlier is the "Cancel" button); Finish.
+                $installed = $false
+                for ($i = 0; $i -lt 180 -and -not $installed; $i++) {
+                    Start-Sleep -Milliseconds 500
+                    $installed = [bool](Select-String -Path "$results\setup-page.log" -Pattern "Installation process succeeded" -Quiet -ErrorAction SilentlyContinue)
+                }
+                Report "installed through the wizard" $installed
                 Start-Sleep -Seconds 3
                 [SetupPageShot]::SetForegroundWindow($wizard) | Out-Null
                 [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
                 $setupRun.WaitForExit(30000) | Out-Null
-                $written = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).Languages
-                Report "language page: the ticked languages are the setting" ($written -eq $expected) "expected $expected, got $written (display $display, keyboards $($keyboards -join ','))"
+                Report "setup window: opens after the installation" (WaitForSetup $true)
+                Start-Sleep -Seconds 1
+                Report "setup window: in front" ([SetupUi]::InFront())
+                ScreenShot "setup-1.png"
+                $written = SetupSetting "Languages"
+                Report "setup window: ticked like this PC" ($written -eq $expected) "expected $expected, got $written (display $display, keyboards $($keyboards -join ','))"
                 $mine = (Get-ItemProperty -Path $runKey -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray
                 $all = (Get-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray
-                $settings = Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue
-                Report "color page: the color clicked last is the setting" ("$($settings.HighlightColor),$($settings.HighlightStrong)" -eq "2,1") "$($settings.HighlightColor),$($settings.HighlightStrong)"
                 Report "for whom page: the choice is the entry" ($all -like "*--autostart" -and -not $mine) "mine '$mine', all '$all'"
-                # The tray started from the finished page selects one of them.
+                # Spanish, then "Next" (140), the third design (202) and "Done"
+                # without the guide (141).
+                $spanish = [SetupUi]::Language("Spanish", "Spanisch")
+                [SetupUi]::Click($spanish)
+                Start-Sleep -Milliseconds 500
+                $expected = $expected -bxor 4
+                Report "setup window: a click ticks a language" ($spanish -gt 0 -and (SetupSetting "Languages") -eq $expected) "control $spanish, $(SetupSetting "Languages")"
+                [SetupUi]::Click(140)
+                Start-Sleep -Milliseconds 700
+                Report "setup window: Next shows the look" ([SetupUi]::Shows(202) -and -not [SetupUi]::Shows($spanish))
+                [SetupUi]::Click(202)
+                Start-Sleep -Milliseconds 500
+                ScreenShot "setup-2.png"
+                Report "setup window: a click picks a design" ((SetupSetting "BarDesign") -eq 2) "$(SetupSetting "BarDesign")"
+                [SetupUi]::Click(141)
+                Start-Sleep -Milliseconds 300
+                [SetupUi]::Click(140)
+                Report "setup window: Done closes it" (WaitForSetup $false)
+                Report "setup window: no browser without the guide" (-not (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }))
+                # Once only: the next start of the tray has no setup window.
+                Get-Process PredictiveInputTray -ErrorAction SilentlyContinue | Stop-Process -Force
+                Start-Sleep -Seconds 1
+                Start-Process -FilePath (Join-Path $install "PredictiveInputTray.exe")
+                Start-Sleep -Seconds 4
+                Report "setup window: not at the next start" ([SetupUi]::Window() -eq [IntPtr]::Zero -and (Get-Process PredictiveInputTray -ErrorAction SilentlyContinue))
+                # Asked for again in the settings (kIdSetupAgain 142): what was
+                # chosen is still there.
+                [SetupUi]::OpenAgain()
+                Report "setup window: opens again from the settings" (WaitForSetup $true)
+                Start-Sleep -Milliseconds 700
+                ScreenShot "setup-again.png"
+                [SetupUi]::Click(139)
+                Report "setup window: Skip keeps what was chosen" ((WaitForSetup $false) -and (SetupSetting "Languages") -eq $expected -and (SetupSetting "BarDesign") -eq 2)
+                # The tray selects one of the ticked languages.
                 $selected = $null
                 for ($i = 0; $i -lt 20 -and $null -eq $selected; $i++) {
                     Start-Sleep -Milliseconds 500
                     $selected = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).Language
                 }
-                Report "language page: the selected language is a ticked one" ($null -ne $selected -and ($expected -band (1 -shl $selected)) -ne 0) "selected $selected"
+                Report "setup window: the selected language is a ticked one" ($null -ne $selected -and ($expected -band (1 -shl $selected)) -ne 0) "selected $selected"
             }
             if (-not $setupRun.HasExited) { Stop-Process -Id $setupRun.Id -Force -ErrorAction SilentlyContinue }
             Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue

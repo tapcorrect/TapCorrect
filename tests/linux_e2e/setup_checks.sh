@@ -14,7 +14,19 @@ contains() {
 }
 
 command=$(sed -n 's/^Exec=//p' /etc/xdg/autostart/tapcorrect-setup.desktop)
-$command
+# With a screen, for the setup window a new user gets.
+WAYLAND_DISPLAY=wayland-0 GDK_BACKEND=wayland $command
+opened=
+for _ in $(seq 50); do
+    opened=$(pgrep -f '^/usr/lib/tapcorrect/tapcorrect-settings --welcome' | head -1)
+    [ -n "$opened" ] && break
+    sleep 0.1
+done
+expect "the setup window opens" "${opened:+yes}" "yes"
+sleep 2
+expect "and stays open" "$(kill -0 "$opened" 2>/dev/null && echo yes)" "yes"
+kill "$opened" 2>/dev/null
+contains "the languages are written" "$(cat "$XDG_CONFIG_HOME/tapcorrect/settings.conf")" "languages="
 sources=$(gsettings get org.gnome.desktop.input-sources sources)
 expect "the layout, then TapCorrect, as input sources" "$sources" "[('xkb', 'us'), ('ibus', 'tapcorrect')]"
 starts_with "TapCorrect is the current source" "$(gsettings get org.gnome.desktop.input-sources mru-sources)" "[('ibus', 'tapcorrect')"
@@ -36,6 +48,7 @@ expect "the running shell switches to TapCorrect" "$shell_source" "tapcorrect"
 # The user takes TapCorrect out; the next login leaves it out.
 gsettings set org.gnome.desktop.input-sources sources "[('xkb', 'us')]"
 $command
+expect "no second setup window" "$(pgrep -f '^/usr/lib/tapcorrect/tapcorrect-settings --welcome')" ""
 expect "runs once only" "$(gsettings get org.gnome.desktop.input-sources sources)" "[('xkb', 'us')]"
 gsettings set org.gnome.desktop.input-sources sources "$sources"
 exit $code

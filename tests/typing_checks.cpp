@@ -202,15 +202,17 @@ namespace
             if (line.empty() || line[0] == L'#')
                 continue;
             auto fields = Split(line, L" | ");
-            std::optional<Languages::Language> language = fields.empty() ? std::nullopt
-                : Languages::FromShortCode(fields[0].substr(0, fields[0].find(L'/')));
+            std::optional<CaseLanguage> language = fields.empty() ? std::nullopt : ParseCaseLanguage(fields[0]);
             if (fields.size() < 3 || !language)
                 continue;
-            std::wstring keyboard = fields[0].find(L'/') == std::wstring::npos ? L"qwerty" : fields[0].substr(fields[0].find(L'/') + 1);
+            // A detected language needs the words before it (tested below).
+            if (language->main)
+                continue;
             std::wstring typed = Unescape(fields[1]);
             std::wstring expected = Unescape(fields[2]) + L" ";
 
-            t.Language(*language, keyboard);
+            t.Language(language->language, language->keyboard);
+            t.host.choice.languages = language->written;
             // Nothing learned from the cases before.
             ++t.host.version;
             t.host.learned.clear();
@@ -407,6 +409,53 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
         t.Start(L"");
         t.Type(L"1 teh ");
         CheckText(L"Latin letters: still English", t, L"1 the ");
+    }
+
+    // German with an English name in it: detection is on English for the
+    // last words, which stay as typed. Only while German is ticked.
+    {
+        using Languages::Language;
+        const std::wstring sentence = L"Ich finde dass wir das mit dem Buy me a coffee etwas mehr prominent zeigen ";
+        t.Language(Language::German, L"qwertz");
+        t.host.choice.languages |= Languages::Bit(Language::English);
+        t.host.choice.autoDetect = true;
+        t.Start(L"");
+        t.Type(sentence);
+        CheckText(L"German around an English name", t, sentence);
+        Check(L"keys: ... whose last word was judged as English", t.session.TypingLanguage() == Language::English);
+        // Back to German after English: the first words are still judged as
+        // English, and typos in them are fixed in German, which counts as
+        // German for the words after.
+        t.Start(L"");
+        t.Type(L"I think we should do this together tomorrow ");
+        Check(L"keys: English text is judged as English", t.session.TypingLanguage() == Language::English);
+        t.Type(L"becuase eigentlcih ");
+        CheckText(L"a typo of each language in English text", t,
+            L"I think we should do this together tomorrow because eigentlich ");
+        Check(L"keys: ... one German word isn't German yet", t.session.TypingLanguage() == Language::English);
+        t.Type(L"vieleicht nciht wihctig schreibne zeigne nciht ");
+        CheckText(L"German typos after English text", t,
+            L"I think we should do this together tomorrow because eigentlich vielleicht nicht wichtig schreiben zeigen nicht ");
+        t.Type(L"ihc");
+        Check(L"keys: ... corrected, they bring German back", t.session.TypingLanguage() == Language::German);
+        t.Language(Language::English, L"qwertz");
+        t.Start(L"1 ");
+        t.Type(L"eigentlcih zeigen ");
+        CheckText(L"only German of the tray corrects in English text", t, L"1 eigentlcih teigen ");
+        // English in the tray, back to it after German.
+        t.host.choice.languages |= Languages::Bit(Language::German);
+        t.host.choice.autoDetect = true;
+        ++t.host.version;
+        t.Start(L"");
+        t.Type(L"Ich glaube wir sollten das morgen zusammen machen ");
+        Check(L"keys: German text is judged as German", t.session.TypingLanguage() == Language::German);
+        t.Type(L"becuase ");
+        CheckText(L"an English typo after German text, English in the tray", t,
+            L"Ich glaube wir sollten das morgen zusammen machen because ");
+        t.Language(Language::English, L"qwertz");
+        t.Start(L"1 ");
+        t.Type(L"zeigen ");
+        CheckText(L"a German word where only English is written", t, L"1 teigen ");
     }
 
     // French puts a space before ? ! : ; and after a word typed right it

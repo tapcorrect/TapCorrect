@@ -15,6 +15,8 @@ namespace Bar
     struct Color
     {
         unsigned char r, g, b;
+
+        bool operator==(const Color &) const = default;
     };
 
     constexpr int kPointSize = 11;
@@ -24,6 +26,20 @@ namespace Bar
     // The gap between the bar and the caret.
     constexpr int kMargin = 10;
     constexpr int kCornerRadius = 10;
+    // The highlight stays this far from its segment's edges.
+    constexpr int kHighlightInset = 4;
+    constexpr int kHighlightRadius = 6;
+
+    // The sizes of the normal bar (the ones above) and of the compact one,
+    // at 96 DPI.
+    struct Metrics
+    {
+        int pointSize, paddingX, paddingY, minSegmentWidth, margin;
+    };
+    constexpr Metrics MetricsFor(bool compact)
+    {
+        return compact ? Metrics{ 10, 10, 6, 40, 8 } : Metrics{ kPointSize, kPaddingX, kPaddingY, kMinSegmentWidth, kMargin };
+    }
 
     // Dark enough that the default highlight (plain white) stands out.
     constexpr Color kBackground{ 224, 224, 227 };
@@ -37,7 +53,7 @@ namespace Bar
     // A size at 96 DPI at the given DPI, rounded as Windows' MulDiv does.
     int Scale(int valueAt96Dpi, int dpi);
     // The font's height in pixels at the given DPI.
-    int FontPixels(int dpi);
+    int FontPixels(int dpi, bool compact = false);
 
     struct Size
     {
@@ -65,11 +81,15 @@ namespace Bar
         // Where the lines between the segments are.
         std::array<int, 2> dividers{};
     };
-    Layout LayOut(const std::array<Size, 3> &textSizes, int dpi, bool mirrored = false);
+    Layout LayOut(const std::array<Size, 3> &textSizes, int dpi, bool mirrored = false, bool compact = false);
+
+    // Where the color of a segment goes: the word Space takes, the one under
+    // the mouse.
+    Rect Highlight(const Rect &segment, int dpi);
 
     // The bar's top left: centered above the caret, below it when there
     // is no room above, kept inside the work area left and right.
-    Point Place(const Rect &caret, Size bar, const Rect &workArea, int dpi);
+    Point Place(const Rect &caret, Size bar, const Rect &workArea, int dpi, bool compact = false);
 
     // The segment a point relative to the bar is in, -1 for none.
     int HitTest(const Layout &layout, int x, int y);

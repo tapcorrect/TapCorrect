@@ -32,6 +32,7 @@ class Panel:
     """The bar as the engine sends it: three slots, the middle active or not."""
 
     def __init__(self, bus):
+        self.labels_grow = False
         self.slots = None
         self.active = False
         self.cursor = None
@@ -48,6 +49,8 @@ class Panel:
             self.slots = None
             return
         self.slots = [table.get_candidate(i).get_text() for i in range(table.get_number_of_candidates())]
+        # One label for each word, however many bars came before.
+        self.labels_grow = self.labels_grow or table.get_label(len(self.slots)) is not None
         self.active = table.is_cursor_visible() and table.get_cursor_pos() == 1
 
     def _hide(self, _service):
@@ -500,12 +503,37 @@ def window_bar(d):
                         os.path.join(shots, 'x11-bar-completion.png')], check=True)
     d.key('Escape')
 
+    # Another design, own colors, and compact: with the next word.
+    normal = None
+    for lines, palette, colors in [
+            ('design=light\ncolor=green\nstrongcolor=1\n', '224 224 227,28 28 30', '31 138 60,255 255 255'),
+            ('design=dark\n', '36 36 40,240 240 243', '31 138 60,255 255 255'),
+            ('design=own\nownbackground=#fff0c0\nowntext=#402000\nownhighlight=#802000\n', '255 240 192,64 32 0', '128 32 0,255 255 255'),
+            ('compact=1\n', '255 240 192,64 32 0', '128 32 0,255 255 255')]:
+        with open(SETTINGS, 'a') as file:
+            file.write(lines)
+        name = lines.split('\n')[0]
+        d.start(); d.type('1 nciht')
+        d.bar()
+        state = d.window.state()
+        d.check(f'own bar: {name}', state is not None and state['palette'] == palette and state['colors'] == colors,
+                (palette, colors), state)
+        x, y, width, height = d.window.geometry()
+        if name == 'compact=1':
+            d.check('own bar: compact is smaller', width < normal[0] and height < normal[1], normal, (width, height))
+        normal = width, height
+        if shots:
+            subprocess.run(['import', '-window', 'root', '-crop', f'{width + 40}x{height + 40}+{x - 20}+{y - 20}',
+                            os.path.join(shots, f'x11-bar-{name.replace("=", "-")}.png')], check=True)
+        d.key('Escape')
+
 
 def excluded_app(d):
     """Nothing happens in an excluded app, and it does again once the app is
     off the list: the engine asks the X server for the window's class."""
     d.language('en', 'us')  # on again: the tests before end with it off
     d.start(); d.type('1 becuase '); d.expect('not excluded yet: corrected', '1 because ')
+    d.check('the word list sent to the panel does not grow', not d.panel.labels_grow, False, d.panel.labels_grow)
     folder = os.path.join(os.environ['XDG_CONFIG_HOME'], 'tapcorrect')
     path = os.path.join(folder, 'excluded_apps.txt')
     names = subprocess.run(['xprop', '-name', 'tapcorrect-e2e', 'WM_CLASS'], capture_output=True, text=True).stdout
@@ -525,8 +553,9 @@ def excluded_app(d):
 
 
 def star_line(d):
-    """The menu's line about a star on GitHub: after a week, until it's
-    clicked. The page opens in a stand-in for the browser."""
+    """The menu's first lines, about a coffee and a star on GitHub: after a
+    week, the star's until it's clicked. The pages open in a stand-in for
+    the browser."""
     data = os.environ['XDG_DATA_HOME']
     path = os.path.join(data, 'tapcorrect', 'star_hint.txt')
     opened = os.path.join(data, 'opened')
@@ -547,19 +576,32 @@ def star_line(d):
         return d.panel.menu
 
     shown = menu()
-    d.check("star: not in a new user's menu", 'enabled' in shown and 'star' not in shown, 'no star', shown)
+    d.check("coffee and star: not in a new user's menu", 'enabled' in shown and 'star' not in shown
+            and 'coffee' not in shown, 'neither', shown)
     noted = open(path).read() if os.path.exists(path) else ''
     d.check('star: the week starts with the engine', noted.startswith('since='), 'since=', noted)
     with open(path, 'w') as file:
         file.write(f'since={int(time.time()) - 8 * 86400}\n')
     shown = menu()
-    d.check('star: in the menu after a week', shown.get('star', '').startswith('\U0001F7E1 '), 'a yellow dot', shown)
-    d.panel.service.property_activate('star', IBus.PropState.UNCHECKED)
-    time.sleep(1)
-    page = open(opened).read().strip() if os.path.exists(opened) else ''
+    d.check('coffee and star: first in the menu after a week', list(shown)[:2] == ['coffee', 'star'], 'coffee, star', shown)
+    d.check('coffee and star: with a cup and a star', shown.get('coffee', '').startswith('\u2615 ')
+            and shown.get('star', '').startswith('\u2B50 '), 'the symbols', shown)
+
+    def click(name):
+        if os.path.exists(opened):
+            os.remove(opened)
+        d.panel.service.property_activate(name, IBus.PropState.UNCHECKED)
+        time.sleep(1)
+        return open(opened).read().strip() if os.path.exists(opened) else ''
+
+    page = click('coffee')
+    d.check('coffee: a click opens the page', page in ('https://tapcorrect.com/en/#coffee', 'https://tapcorrect.com/#kaffee'),
+            'the page', page)
+    page = click('star')
     d.check('star: a click opens the page', page == 'https://github.com/tapcorrect/TapCorrect', 'the page', page)
     shown = menu()
-    d.check('star: gone after the click', 'enabled' in shown and 'star' not in shown, 'no star', shown)
+    d.check('star: gone after the click, the coffee stays', 'enabled' in shown and 'star' not in shown and 'coffee' in shown,
+            'the coffee only', shown)
 
 
 def slow_app(d):

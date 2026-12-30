@@ -1,7 +1,10 @@
 #pragma once
 
+#include "bar_look.h"
+
 #include <windows.h>
 #include <array>
+#include <cstdint>
 #include <string>
 #include <functional>
 
@@ -31,9 +34,9 @@ public:
     void SetCandidates(std::wstring left, std::wstring middle, std::wstring right, bool middleActive,
         bool mirrored = false);
 
-    // Fill and text color of the active middle slot - chosen in
-    // the tray's "Highlight color" menu (default: white, dark text).
-    void SetActiveColors(COLORREF fill, COLORREF text);
+    // The colors, the compact size, and the background's opacity in percent
+    // (words and highlight stay solid). Takes effect on the next ShowAt.
+    void SetAppearance(const BarLook::Look &look, bool compact, int opacity);
 
     // Shows (creating the window on first use) the candidate bar anchored
     // to caretRect, which must be in screen coordinates.
@@ -55,13 +58,19 @@ public:
 
 private:
     void EnsureWindow();
-    void UpdateFontForDpi(UINT dpi);
+    void UpdateFont(UINT dpi);
     void Layout(UINT dpi);
     int HitTest(POINT clientPt) const;
     // A read-only query for the typing tests: wParam = segment index, the
     // result its left and right client x packed (LOWORD/HIWORD), 0 if none.
     static constexpr UINT kSegmentQuery = WM_APP + 0x51;
-    void Paint(HDC hdc);
+    enum class Part { Whole, Solid };
+    // Solid: only what stays when the background fades, on what is there.
+    // pixels: hdc's bitmap, _barSize large.
+    void Paint(HDC hdc, uint32_t *pixels, Part part);
+    bool IsSeeThrough() const { return _opacity < 100; }
+    void PresentSeeThrough();
+    void Redraw();
     void SetHoveredIndex(int index);
 
     LRESULT HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam);
@@ -69,13 +78,16 @@ private:
     HWND _hwnd;
     HFONT _font;
     UINT _fontDpi;
+    bool _fontCompact = false;
+    bool _fontSmooth = false;
 
     std::array<std::wstring, 3> _candidates;
     bool _middleActive;
     bool _mirrored = false;
     std::array<int, 2> _dividers{};
-    COLORREF _activeFill = RGB(255, 255, 255);
-    COLORREF _activeText = RGB(28, 28, 30);
+    BarLook::Look _look{ BarLook::kLight, BarLook::ActiveFrom(Bar::kActive) };
+    bool _compact = false;
+    int _opacity = 100;
     std::array<RECT, 3> _segmentRects; // client-relative, valid after Layout()
     SIZE _barSize;
 

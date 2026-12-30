@@ -159,6 +159,35 @@ MemoryUse ProcessMemory()
 
 #endif
 
+std::optional<CaseLanguage> ParseCaseLanguage(const std::wstring &field)
+{
+    CaseLanguage result;
+    size_t slash = field.find(L'/');
+    if (slash != std::wstring::npos)
+        result.keyboard = field.substr(slash + 1);
+    std::wstring codes = field.substr(0, slash);
+    // "en<de": detected as English, German picked in the tray.
+    if (size_t from = codes.find(L'<'); from != std::wstring::npos)
+    {
+        result.main = Languages::FromShortCode(codes.substr(from + 1));
+        if (!result.main)
+            return std::nullopt;
+        codes[from] = L'+';
+    }
+    bool first = true;
+    for (const std::wstring &code : Split(codes, L"+"))
+    {
+        std::optional<Languages::Language> language = Languages::FromShortCode(code);
+        if (!language)
+            return std::nullopt;
+        if (first)
+            result.language = *language;
+        first = false;
+        result.written |= Languages::Bit(*language);
+    }
+    return result;
+}
+
 std::vector<std::wstring> Split(const std::wstring &line, const std::wstring &separator)
 {
     std::vector<std::wstring> fields;

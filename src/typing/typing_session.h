@@ -261,6 +261,12 @@ private:
     void EnsureLoaded(Language language);
     void LoadEngine(Language language);
     SuggestionEngine &EngineFor(Language language);
+    // The lists of the languages written (Bit each), for each other's
+    // engines (SuggestionEngine::SetWrittenLanguages), and the chosen one's
+    // engine for the detected ones (SetMainLanguage).
+    void ShareWrittenLanguages(unsigned languages, Language chosen);
+    unsigned _writtenLanguages = 0;
+    Language _mainLanguage = Language::English;
     void LoadLearnedWords();
     template <typename F> void ForEachEngine(F f)
     {

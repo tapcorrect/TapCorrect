@@ -53,6 +53,10 @@ struct Suggestions
     const wchar_t *why = L"";
     int whyFrequency = 0;
     int whyNeeded = 0;
+
+    // How far the typed word is from the middle when that corrects a single
+    // slip (Autocorrector's distance); 0 for everything else.
+    float slip = 0.0f;
 };
 
 // Every decision the text service makes about a typed word - contractions,
@@ -122,6 +126,22 @@ public:
     // 10,686 -> 10,682, false corrections in German text 147 -> 128.
     void SetOtherLanguage(const Dictionary *other, int minFrequency = kOtherLanguageMinFrequency);
     static constexpr int kOtherLanguageMinFrequency = 1000;
+
+    // The word lists of the other languages the user writes, but not the
+    // one borrowed from (SetOtherLanguage goes further there): a word common
+    // in one of them isn't changed to a word far rarer here. The language is
+    // only detected, and the first words after a switch are judged by the
+    // language before it: "zeigen" is no English "teigen". The lists must
+    // outlive this engine; they are the ones those languages' own engines use.
+    void SetWrittenLanguages(std::vector<const Dictionary *> others) { _writtenLanguages = std::move(others); }
+
+    // The engine of the language picked in the tray, while this one's was
+    // detected: a word neither knows that is one slip from a common word
+    // there and not as near to one here is corrected to that word
+    // ("eigentlcih" in English text: the typist is back to German). nullptr:
+    // none, as for the engine of the tray's language itself. Must outlive
+    // this engine.
+    void SetMainLanguage(const SuggestionEngine *main) { _mainLanguage = main; }
 
     // Words of a language written in between that has no engine of its own
     // (Hindi in Latin letters, hi_Latn.txt), lowercase: left as typed, whatever they
@@ -394,9 +414,48 @@ private:
     // ElidedLength), the elided one is put back in front. nullopt if the
     // word is none such.
     std::optional<Suggestions> SuggestElided(std::wstring_view textBeforeCaret, size_t wordStart, bool atDocumentStart) const;
+    // Suggest by this language alone, and what the main language makes of
+    // the word instead (SetMainLanguage), nullopt if this one's stands.
+    Suggestions SuggestHere(std::wstring_view textBeforeCaret, bool atDocumentStart) const;
+    std::optional<Suggestions> MainLanguageCorrection(const Suggestions &here, std::wstring_view textBeforeCaret,
+        bool atDocumentStart) const;
+    double ShareOf(const std::wstring &lowerWord) const;
+    // For MainLanguageCorrection. Shorter words are near to something in
+    // any language.
+    static constexpr size_t kMainLanguageMinLength = 4;
+    // One slip of any kind; an easy one (neighbouring key, swapped or
+    // doubled letter); and by how much one has to be nearer than another.
+    static constexpr float kMainLanguageMaxSlip = 1.001f;
+    static constexpr float kMainLanguageEasySlip = 0.81f;
+    static constexpr float kMainLanguageNearer = 0.31f;
+    // Shares of all words: what the main language's word needs, and from
+    // where a word of this language is common enough to be meant.
+    static constexpr double kMainLanguageMinShare = 5e-6;
+    static constexpr double kMainLanguageCommonShare = 1e-5;
+    // How much more common there the word has to be when both are as near.
+    static constexpr double kMainLanguageRatio = 30.0;
+    // The typed word itself, counted here at this part of the correction's
+    // count there, is a word its list lacks.
+    static constexpr float kMainLanguageCountRatio = 0.01f;
     // Suggest for the word exactly as passed (Suggest first undoes Shift
     // held a letter too long).
+    // A change to a word of another written language is taken back here
+    // (IsWrittenLanguageWord): decided again, with the word left as typed.
     Suggestions SuggestAsTyped(std::wstring_view textBeforeCaret, bool atDocumentStart) const;
+    Suggestions Decide(std::wstring_view textBeforeCaret, bool atDocumentStart, bool leaveAsTyped) const;
+    // Whether the typed word is rather a word of another written language
+    // than what Space would make of it here: common there, and at least
+    // kWrittenLanguageRatio as common as the other is here. Shares of the
+    // lists' totals: the lists differ in size. An accent settles it: no slip
+    // of a word without one puts it there ("m\u00fcde" is no "made").
+    // Measured: a ratio of 3 still changes common words of the other language
+    // ("unser" to "under"); 0.1 leaves real slips uncorrected ("habe" for
+    // "have", "ihm" for "him").
+    bool IsWrittenLanguageWord(const Suggestions &suggestions) const;
+    static constexpr double kWrittenLanguageMinShare = 2e-6;
+    static constexpr double kWrittenLanguageRatio = 1.0;
+    // ... and when no easy slip leads from one to the other.
+    static constexpr double kWrittenLanguageRatioForChange = 0.1;
     // "COndition" -> "Condition": two capitals in front of small letters,
     // the second one Shift held too long. Empty when the capitals are
     // meant (a casing a list knows, an abbreviation's plural or ending) or
@@ -458,6 +517,8 @@ private:
     // The borrowed language's counts, see IsOtherLanguageWord.
     std::shared_ptr<const WordCounts> _otherCounts;
     const Dictionary *_otherLanguage = nullptr;
+    std::vector<const Dictionary *> _writtenLanguages; // SetWrittenLanguages
+    const SuggestionEngine *_mainLanguage = nullptr;   // SetMainLanguage
     int _otherLanguageMinFrequency = kOtherLanguageMinFrequency;
     KeptWords _keptWords;
     // See SetSpelling. _taughtWords: every learned word, lowercase, also

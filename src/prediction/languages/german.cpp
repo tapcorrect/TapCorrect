@@ -286,6 +286,19 @@ namespace
             return false;
         if (IsKnownPrefixedInfinitive(lowerWord))
             return true;
+        // A verb on -ieren, its participle having no "ge" to tell it by
+        // ("ausspionieren", "ausspioniere": "ausspioniert"). Before the
+        // plurals: the list may have the e-form with a capital, too. Not where
+        // the rest is a noun ("Kurier-e", "Rentier-e").
+        for (const wchar_t *ending : { L"en", L"e" })
+        {
+            size_t cut = wcslen(ending);
+            if (!lowerWord.ends_with(std::wstring(L"ier") + ending))
+                continue;
+            std::wstring stem = lowerWord.substr(0, lowerWord.size() - cut);
+            if (IsKnownSmall(stem + L"t") && !_words.IsValidCasing(Capitalize(stem)))
+                return true;
+        }
         for (const wchar_t *plural : { L"en", L"n" })
         {
             if (lowerWord.ends_with(plural) && _words.Contains(lowerWord.substr(0, lowerWord.size() - wcslen(plural))))

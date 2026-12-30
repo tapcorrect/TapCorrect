@@ -1,7 +1,10 @@
 #include "settings_window.h"
+#include "color_picker.h"
 #include "last_check.h"
 #include "open_apps.h"
+#include "support_icons.h"
 #include "tray_commands.h"
+#include "window_colors.h"
 #include "tray_text.h"
 #include "updater.h"
 #include "../common/diagnostics.h"
@@ -58,7 +61,7 @@ namespace
         kIdAutoDetect,
         kIdHinglish,
         kIdLanguage,
-        kIdStrong,
+        kIdLookFix,
         kIdApps,
         kIdWords,
         kIdForget,
@@ -82,11 +85,18 @@ namespace
         kIdWordsSearch,
         kIdShortcutSearch,
         kIdStar,
-        kIdNoStar,
-        kIdStarLink,
-        kIdSpelling,
+        kIdCoffee,
+        kIdSpelling = 134,
         kIdLanguageSearch,
-        kIdSwatchBase = 200,
+        kIdLookPreview,
+        kIdCompactSwitch,
+        kIdOpacitySlider,
+        kIdSetupBack,
+        kIdSetupNext,
+        kIdSetupGuide,
+        kIdSetupAgain,
+        kIdDesignBase = 200,
+        kIdColorBase = 220,
         kIdKeyFieldBase = 300,
         kIdWrittenBase = 400,
     };
@@ -100,11 +110,19 @@ namespace
     constexpr int kRowHeight = 66;
     constexpr int kToggleWidth = 44;
     constexpr int kToggleHeight = 22;
-    constexpr int kSwatch = 40;
 
-    const COLORREF kNavBackground = RGB(243, 243, 243);
-    const COLORREF kSecondaryText = RGB(96, 96, 104);
-    const COLORREF kAccent = RGB(0, 103, 192);
+    COLORREF NavBackground() { return WindowColors::Back(RGB(243, 243, 243)); }
+    COLORREF SecondaryText() { return WindowColors::Text(RGB(96, 96, 104)); }
+    COLORREF ErrorText() { return WindowColors::Text(RGB(196, 43, 28)); }
+    COLORREF Accent() { return WindowColors::Accent(); }
+
+    // The setup window (ShowSetup): the Language and the Appearance page of
+    // this window one after the other, without the sidebar and without what
+    // a new user needn't decide.
+    constexpr int kSetupMargin = 40;
+    constexpr int kSetupWidth = kContentWidth + 2 * kSetupMargin;
+    constexpr int kSetupTop = 26; // how much lower the pages start, for the second line
+    constexpr int kSetupButtonsTop = kClientHeight - 24 - 32;
 
     struct Placed
     {
@@ -117,6 +135,10 @@ namespace
     HWND g_title = nullptr;
     SettingsWindow::Hooks g_hooks;
     int g_page = kGeneral;
+    bool g_setup = false; // the window is the setup window
+    bool g_setupAgain = false; // ... asked for in the settings
+    HWND g_setupText, g_setupBack, g_setupNext, g_setupGuide;
+    std::vector<HWND> g_notInSetup;
     UINT g_dpi = 96;
     HFONT g_font = nullptr;
     HFONT g_smallFont = nullptr;
@@ -128,7 +150,7 @@ namespace
     std::vector<HWND> g_secondary; // statics drawn in the gray of secondary text
 
     // The controls with a state to keep current.
-    HWND g_enabled, g_enabledSub, g_autoStart, g_showPopup, g_guide;
+    HWND g_enabled, g_enabledSub, g_autoStart, g_showPopup, g_guide, g_setupLink;
     HWND g_autoDetect, g_language, g_languageSub, g_languageNote;
     // "I write in": a check box per language, in g_writtenOrder
     // (TrayLanguages::WrittenFirst when the page opens; ticking moves nothing).
@@ -136,7 +158,13 @@ namespace
     std::array<LanguageState::Language, LanguageState::kLanguageCount> g_writtenOrder;
     // The drop-down's languages, in its order: the ones written.
     std::vector<LanguageState::Language> g_languageChoices;
-    HWND g_colorLabel, g_colorName, g_strong, g_swatches[HighlightColors::kCount];
+    // The Appearance page: how the bar looks, the designs in kDesigns'
+    // order, the three colors, and what is wrong with them.
+    constexpr int kColorCount = 3;
+    HWND g_lookPreview, g_designs[BarLook::kDesignCount], g_colorsLabel, g_colors[kColorCount], g_lookNote, g_lookFix;
+    BarLook::Choice g_choice;
+    BarLook::Look g_look;
+    bool g_lookNoteIsError = false;
     HWND g_appsNote, g_apps, g_appsSortLabel, g_appsSort;
     HWND g_wordsSearch, g_shortcutSearch, g_shortcutsEmpty;
     HWND g_wordsNote, g_words, g_wordsEmpty, g_forget, g_forgetAll, g_wordsSortLabel, g_wordsSort;
@@ -187,12 +215,11 @@ namespace
         return CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE, a.c_str(), static_cast<int>(a.size()),
             b.c_str(), static_cast<int>(b.size()), nullptr, nullptr, 0) == CSTR_LESS_THAN;
     }
-    // The card about a star on GitHub, on the General page while it's due,
-    // and the quiet line at the bottom of the Updates page, always there.
-    HWND g_starTitle, g_starText, g_star, g_noStar, g_starLink;
-    bool g_starCard = false;
-    constexpr RECT kStarCard{ kContentLeft, 368, kContentLeft + kContentWidth, 488 };
-    constexpr int kStarLineTop = kClientHeight - 44;
+    // The two ways to help (common/star_hint.h), under the pages: always there.
+    HWND g_coffee, g_star;
+    constexpr int kSupportHeight = 36;
+    constexpr int kStarTop = kClientHeight - 16 - kSupportHeight;
+    constexpr int kCoffeeTop = kStarTop - 8 - kSupportHeight;
     HWND g_checkUpdates, g_updateNow, g_updateStatus, g_version, g_lastCheck;
     HWND g_diagnostics, g_diagnosticsOpen, g_diagnosticsFolder, g_diagnosticsClear;
     // Each row's title and subtitle, for the layout: {title, subtitle, control}.
@@ -202,8 +229,7 @@ namespace
         HWND sub;
         HWND control;
     };
-    Row g_rowEnabled, g_rowAutoStart, g_rowShowPopup, g_rowAutoDetect, g_rowLanguage, g_rowStrong, g_rowCheckUpdates,
-        g_rowDiagnostics, g_rowShortcuts;
+    Row g_rowEnabled, g_rowAutoStart, g_rowShowPopup, g_rowAutoDetect, g_rowLanguage, g_rowOpacity, g_rowCompact, g_rowCheckUpdates, g_rowDiagnostics, g_rowShortcuts;
 
     // The Keys page: a field per key (KeyFieldProc), the first one Space's,
     // which can't be changed (action Count). Clicked, a field records the
@@ -228,6 +254,9 @@ namespace
 
     // Opened for SaveScreenshots: off screen, never activated.
     bool g_offScreen = false;
+    HWND g_opacityValue = nullptr;
+    int g_opacity = 100; // the bar's background, in percent
+    UINT g_shotDpi = 0; // the pictures' DPI; 0: the monitor's
     std::vector<AppExclusions::App> g_listedApps;
     std::vector<std::wstring> g_listedWords; // the rows shown: those the search finds
     bool g_anyWords = false;                 // whether there are learned words at all
@@ -242,10 +271,21 @@ namespace
         return MulDiv(value, static_cast<int>(g_dpi), 96);
     }
 
+    const wchar_t *DesignName(const BarLook::DesignInfo &info)
+    {
+        if (info.design == BarLook::kAuto)
+            return Pick(L"Like Windows", L"Wie Windows");
+        return TrayText::German() ? info.germanName : info.name;
+    }
+
     const wchar_t *ColorName(int index)
     {
-        const HighlightColors::Preset &preset = HighlightColors::kPresets[index];
-        return TrayText::German() ? preset.germanName : preset.name;
+        switch (static_cast<BarLook::Part>(index))
+        {
+        case BarLook::Part::Background: return Pick(L"Background", L"Hintergrund");
+        case BarLook::Part::Text: return Pick(L"Text", L"Schrift");
+        default: return Pick(L"Highlighted", L"Hervorgehoben");
+        }
     }
 
     const wchar_t *PageName(int page)
@@ -358,7 +398,7 @@ namespace
             area.right = Scale(28);
             HGDIOBJ old = SelectObject(dc, g_iconFont);
             SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, kSecondaryText);
+            SetTextColor(dc, SecondaryText());
             DrawTextW(dc, L"\xE721", 1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             SelectObject(dc, old);
             ReleaseDC(hwnd, dc);
@@ -471,12 +511,8 @@ namespace
             Pick(L"The three words above the cursor. Without it, Space still corrects.",
                 L"Die drei W\x00F6rter \x00FC" L"ber dem Cursor. Ohne Leiste korrigiert die Leertaste trotzdem."));
         g_guide = Button(kGeneral, kIdGuide, Pick(L"Open the quick guide", L"Kurzanleitung \x00F6" L"ffnen"));
-
-        g_starTitle = Label(kGeneral, Pick(L"Do you like TapCorrect?", L"Gef\x00E4llt dir TapCorrect?"));
-        g_starText = Label(kGeneral, Pick(L"A star on GitHub helps others find it.",
-            L"Ein Stern auf GitHub hilft anderen, es zu finden."), true);
-        g_noStar = Button(kGeneral, kIdNoStar, Pick(L"No thanks", L"Nein danke"));
-        g_star = Add(kGeneral, L"BUTTON", Pick(L"Give a star", L"Stern geben"), BS_OWNERDRAW | WS_TABSTOP, kIdStar);
+        g_setupLink = Add(kGeneral, L"BUTTON", Pick(L"Open the setup again", L"Einrichtung noch einmal \x00F6" L"ffnen"),
+            BS_OWNERDRAW | WS_TABSTOP, kIdSetupAgain);
 
         // Language: the languages written, then detection and the one to start with.
         g_writtenLabel = Label(kLanguage, Pick(L"I write in", L"Ich schreibe auf"));
@@ -509,13 +545,25 @@ namespace
         g_languageNote = Label(kLanguage, L"", true);
 
         // Appearance
-        g_colorLabel = Label(kAppearance, Pick(L"Color of the word Space takes", L"Farbe des Worts, das die Leertaste nimmt"));
-        for (int i = 0; i < HighlightColors::kCount; ++i)
-            g_swatches[i] = Add(kAppearance, L"BUTTON", ColorName(i), BS_OWNERDRAW | WS_TABSTOP, kIdSwatchBase + i);
-        g_colorName = Label(kAppearance, L"", true);
-        g_rowStrong = MakeRow(kAppearance, kIdStrong, Pick(L"Strong colors", L"Kr\x00E4" L"ftige Farben"),
-            Pick(L"The full color with white letters instead of a light tint.",
-                L"Die volle Farbe mit wei\x00DF" L"er Schrift statt eines hellen Tons."));
+        g_lookPreview = Add(kAppearance, L"STATIC", L"", SS_OWNERDRAW, kIdLookPreview);
+        for (int i = 0; i < BarLook::kDesignCount; ++i)
+            g_designs[i] = Add(kAppearance, L"BUTTON", DesignName(BarLook::kDesigns[i]), BS_OWNERDRAW | WS_TABSTOP, kIdDesignBase + i);
+        g_colorsLabel = Label(kAppearance, Pick(L"Your own colors", L"Eigene Farben"));
+        for (int i = 0; i < kColorCount; ++i)
+            g_colors[i] = Add(kAppearance, L"BUTTON", ColorName(i), BS_OWNERDRAW | WS_TABSTOP, kIdColorBase + i);
+        g_lookNote = Label(kAppearance, L"", true);
+        g_lookFix = Button(kAppearance, kIdLookFix, Pick(L"Make it readable", L"Lesbar machen"));
+        g_rowOpacity = {
+            Label(kAppearance, Pick(L"Opacity", L"Deckkraft")),
+            Label(kAppearance, Pick(L"Of the background. The words stay solid.",
+                L"Des Hintergrunds. Die W\x00F6rter bleiben voll sichtbar."), true),
+            Add(kAppearance, TRACKBAR_CLASSW, Pick(L"Opacity", L"Deckkraft"), TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, kIdOpacitySlider)
+        };
+        SendMessageW(g_rowOpacity.control, TBM_SETRANGE, FALSE, MAKELPARAM(0, 100));
+        SendMessageW(g_rowOpacity.control, TBM_SETPAGESIZE, 0, 10);
+        g_opacityValue = Label(kAppearance, L"");
+        g_rowCompact = MakeRow(kAppearance, kIdCompactSwitch, Pick(L"Compact bar", L"Kompakte Leiste"),
+            Pick(L"Smaller letters, less space around the words.", L"Kleinere Schrift, weniger Platz um die W\x00F6rter."));
 
         // Keys
         g_keysNote = Label(kKeys, Pick(L"Click a field, then press the new key. Esc cancels.",
@@ -604,9 +652,6 @@ namespace
         g_updateStatus = Label(kUpdates, L"", true);
         g_version = Label(kUpdates, L"", true);
         g_lastCheck = Label(kUpdates, L"", true);
-        g_starLink = Add(kUpdates, WC_LINK, Pick(L"Free and open source. <a>Give a star on GitHub</a>",
-            L"Kostenlos und quelloffen. <a>Stern auf GitHub geben</a>"), WS_TABSTOP, kIdStarLink);
-        g_secondary.push_back(g_starLink);
 
         // Diagnostics (its own build only)
         g_rowDiagnostics = MakeRow(kDiagnostics, kIdDiagnostics,
@@ -615,6 +660,26 @@ namespace
         g_diagnosticsOpen = Button(kDiagnostics, kIdDiagnosticsOpen, Pick(L"Open the file", L"Datei \x00F6" L"ffnen"));
         g_diagnosticsFolder = Button(kDiagnostics, kIdDiagnosticsFolder, Pick(L"Show in Explorer", L"Im Explorer zeigen"));
         g_diagnosticsClear = Button(kDiagnostics, kIdDiagnosticsClear, Pick(L"Clear the file...", L"Datei leeren..."));
+
+        if (g_setup)
+        {
+            g_setupText = Add(-1, L"STATIC", L"", SS_LEFT | SS_NOPREFIX | WS_VISIBLE);
+            g_secondary.push_back(g_setupText);
+            g_setupGuide = Add(kAppearance, L"BUTTON", Pick(L"Then open the quick guide (one page)",
+                L"Danach die Kurzanleitung \x00F6" L"ffnen (eine Seite)"), BS_AUTOCHECKBOX | WS_TABSTOP, kIdSetupGuide);
+            SendMessageW(g_setupGuide, BM_SETCHECK, BST_CHECKED, 0);
+            g_setupBack = Add(-1, L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP | WS_VISIBLE, kIdSetupBack);
+            g_setupNext = Add(-1, L"BUTTON", L"", BS_DEFPUSHBUTTON | WS_TABSTOP | WS_VISIBLE, kIdSetupNext);
+            ShowWindow(g_nav, SW_HIDE);
+            g_notInSetup = { g_rowAutoDetect.title, g_rowAutoDetect.sub, g_rowAutoDetect.control, g_rowLanguage.title,
+                g_rowLanguage.sub, g_rowLanguage.control, g_languageNote, g_rowOpacity.title, g_rowOpacity.sub,
+                g_rowOpacity.control, g_opacityValue, g_rowCompact.title, g_rowCompact.sub, g_rowCompact.control };
+        }
+        else
+        {
+            g_coffee = Add(-1, L"BUTTON", Pick(L"Buy me a coffee", L"Kaffee spendieren"), BS_OWNERDRAW | WS_TABSTOP | WS_VISIBLE, kIdCoffee);
+            g_star = Add(-1, L"BUTTON", Pick(L"Star on GitHub", L"Stern auf GitHub"), BS_OWNERDRAW | WS_TABSTOP | WS_VISIBLE, kIdStar);
+        }
 
         for (int page = 0; page < kPageCount; ++page)
         {
@@ -639,6 +704,11 @@ namespace
 
     void Place(HWND hwnd, int x, int y, int width, int height)
     {
+        if (g_setup)
+        {
+            x += kSetupMargin - kContentLeft;
+            y += kSetupTop;
+        }
         SetWindowPos(hwnd, nullptr, Scale(x), Scale(y), Scale(width), Scale(height), SWP_NOZORDER | SWP_NOACTIVATE);
     }
 
@@ -659,11 +729,12 @@ namespace
             controlWidth, controlHeight);
     }
 
-    // The languages to tick: two columns, filled downwards, one more place
-    // for Hinglish.
-    constexpr int kLanguageRows = (LanguageState::kLanguageCount + 2) / 2;
+    // The languages to tick: three columns, filled downwards, two more
+    // places for the spelling of English and for Hinglish.
+    constexpr int kLanguageRows = (LanguageState::kLanguageCount + 2 + 2) / 3;
     constexpr int kLanguagesTop = 68 + 42;
-    constexpr int kLanguageColumn = 258;
+    constexpr int kLanguageColumn = 162;
+    constexpr int kLanguageSearchLeft = 258;
 
     // Those the search finds, one after the other; the others hidden.
     void PlaceLanguages()
@@ -687,51 +758,70 @@ namespace
         {
             const Languages::Info &info = Languages::InfoOf(g_writtenOrder[i]);
             bool found = ListSearch::MatchesLanguage(search, info);
-            POINT at = put(g_written[i], found, info.hasSpellings ? 86 : kLanguageColumn - 14);
+            put(g_written[i], found, kLanguageColumn - 8);
             if (!info.hasSpellings)
                 continue;
-            ShowWindow(g_spelling, shown && found ? SW_SHOW : SW_HIDE);
+            // Below its language. Its height includes the open list.
+            POINT at = put(g_spelling, found, 0);
             if (found)
-                Place(g_spelling, at.x + 88, at.y - 1, 154, 200);
+                Place(g_spelling, at.x, at.y - 1, kLanguageColumn - 8, 200);
         }
-        put(g_hinglish, ListSearch::MatchesHinglish(search), kLanguageColumn - 14);
+        put(g_hinglish, ListSearch::MatchesHinglish(search), kContentWidth - 2 - 2 * kLanguageColumn);
         ShowWindow(g_languagesEmpty, shown && place == 0 ? SW_SHOW : SW_HIDE);
     }
 
     void Layout()
     {
-        Place(g_nav, 12, 16, kNavWidth - 24, kClientHeight - 32);
+        Place(g_nav, 12, 16, kNavWidth - 24, kCoffeeTop - 8 - 16);
+        Place(g_coffee, 12, kCoffeeTop, kNavWidth - 24, kSupportHeight);
+        Place(g_star, 12, kStarTop, kNavWidth - 24, kSupportHeight);
         Place(g_title, kContentLeft, 18, kContentWidth, 34);
+        if (g_setup)
+        {
+            Place(g_title, kContentLeft, 24 - kSetupTop, kContentWidth, 34);
+            Place(g_setupText, kContentLeft, 60 - kSetupTop, kContentWidth, 20);
+            const int buttonsTop = kSetupButtonsTop - kSetupTop;
+            Place(g_setupBack, kContentLeft, buttonsTop, 120, 32);
+            Place(g_setupNext, kContentLeft + kContentWidth - 120, buttonsTop, 120, 32);
+            Place(g_setupGuide, kContentLeft, buttonsTop - 48, kContentWidth, 24);
+        }
         const int top = 68;
 
         PlaceRow(g_rowEnabled, top);
         PlaceRow(g_rowAutoStart, top + kRowHeight);
         PlaceRow(g_rowShowPopup, top + 2 * kRowHeight);
         Place(g_guide, kContentLeft, top + 3 * kRowHeight + 20, 200, 32);
-
-        const int cardLeft = kStarCard.left + 16;
-        const int cardWidth = kStarCard.right - kStarCard.left - 32;
-        Place(g_starTitle, cardLeft + 26, kStarCard.top + 14, cardWidth - 26, 20);
-        Place(g_starText, cardLeft, kStarCard.top + 40, cardWidth, 20);
-        Place(g_noStar, cardLeft + cardWidth - 268, kStarCard.bottom - 14 - 32, 130, 32);
-        Place(g_star, cardLeft + cardWidth - 130, kStarCard.bottom - 14 - 32, 130, 32);
+        Place(g_setupLink, kContentLeft, kClientHeight - 24 - 24, 260, 24);
 
         Place(g_writtenLabel, kContentLeft, top + 8, 200, 20);
-        PlaceSearch(g_languageSearch, kContentLeft + kLanguageColumn, top + 4, kContentWidth - kLanguageColumn);
+        PlaceSearch(g_languageSearch, kContentLeft + kLanguageSearchLeft, top + 4, kContentWidth - kLanguageSearchLeft);
         Place(g_languagesEmpty, kContentLeft, kLanguagesTop + 4, kContentWidth, 20);
         PlaceLanguages();
-        const int languageTop = kLanguagesTop + kLanguageRows * 28 + 12;
+        constexpr int languageTop = kLanguagesTop + kLanguageRows * 28 + 12;
+        static_assert(languageTop + 2 * kRowHeight + 12 + 20 <= kClientHeight, "The language page needs another column");
         PlaceRow(g_rowAutoDetect, languageTop);
         // A drop-down list's height includes the open list: placed by hand.
         PlaceRow(g_rowLanguage, languageTop + kRowHeight, 160, 28);
         Place(g_rowLanguage.control, kContentLeft + kContentWidth - 160, languageTop + kRowHeight + 17, 160, 200);
         Place(g_languageNote, kContentLeft, languageTop + 2 * kRowHeight + 12, kContentWidth, 20);
 
-        Place(g_colorLabel, kContentLeft, top + 8, kContentWidth, 20);
-        for (int i = 0; i < HighlightColors::kCount; ++i)
-            Place(g_swatches[i], kContentLeft + i * (kSwatch + 12), top + 38, kSwatch, kSwatch);
-        Place(g_colorName, kContentLeft, top + 38 + kSwatch + 8, kContentWidth, 20);
-        PlaceRow(g_rowStrong, top + 120);
+        Place(g_lookPreview, kContentLeft, top, kContentWidth, 56);
+        constexpr int kDesignColumns = 5;
+        constexpr int kDesignGap = 8;
+        constexpr int kDesignWidth = (kContentWidth - (kDesignColumns - 1) * kDesignGap) / kDesignColumns;
+        for (int i = 0; i < BarLook::kDesignCount; ++i)
+            Place(g_designs[i], kContentLeft + i % kDesignColumns * (kDesignWidth + kDesignGap),
+                top + 66 + i / kDesignColumns * 64, kDesignWidth, 56);
+        Place(g_colorsLabel, kContentLeft, top + 200, kContentWidth, 20);
+        constexpr int kColorWidth = (kContentWidth - 2 * 10) / kColorCount;
+        for (int i = 0; i < kColorCount; ++i)
+            Place(g_colors[i], kContentLeft + i * (kColorWidth + 10), top + 224, kColorWidth, 44);
+        Place(g_lookNote, kContentLeft, top + 280, kContentWidth - 150, 20);
+        Place(g_lookFix, kContentLeft + kContentWidth - 140, top + 274, 140, 28);
+        PlaceRow(g_rowOpacity, top + 306, 210, 28);
+        Place(g_rowOpacity.control, kContentLeft + kContentWidth - 210, top + 306 + 26, 160, 28);
+        Place(g_opacityValue, kContentLeft + kContentWidth - 44, top + 306 + 21, 44, 20);
+        PlaceRow(g_rowCompact, top + 306 + kRowHeight);
 
         constexpr int kKeyRow = 44;
         constexpr int kFieldWidth = 210;
@@ -797,7 +887,6 @@ namespace
         Place(g_updateStatus, kContentLeft + 202, top + kRowHeight + 22, kContentWidth - 202, 20);
         Place(g_version, kContentLeft, top + kRowHeight + 64, kContentWidth, 20);
         Place(g_lastCheck, kContentLeft, top + kRowHeight + 86, kContentWidth, 20);
-        Place(g_starLink, kContentLeft + 22, kStarLineTop, kContentWidth - 22, 20);
 
         PlaceRow(g_rowDiagnostics, top);
         Place(g_diagnosticsOpen, kContentLeft, top + kRowHeight + 16, 150, 32);
@@ -1082,11 +1171,41 @@ namespace
         FillShortcuts();
     }
 
-    void UpdateStarCard();
+
+    // The Appearance page for this choice, saved or not yet.
+    void ShowOpacity(int percent)
+    {
+        g_opacity = percent;
+        if (SendMessageW(g_rowOpacity.control, TBM_GETPOS, 0, 0) != percent)
+            SendMessageW(g_rowOpacity.control, TBM_SETPOS, TRUE, percent);
+        SetWindowTextW(g_opacityValue, (std::to_wstring(percent) + L" %").c_str());
+        InvalidateRect(g_lookPreview, nullptr, FALSE);
+    }
+
+    void ShowLook(const BarLook::Choice &choice)
+    {
+        g_choice = choice;
+        g_look = HighlightColors::Resolve(choice);
+        const BarLook::Problem problem = BarLook::ProblemOf(g_look);
+        const bool ownText = choice.design == BarLook::kOwn && problem == BarLook::Problem::Text;
+        const wchar_t *note = L"";
+        g_lookNoteIsError = false;
+        if (problem == BarLook::Problem::Text)
+            note = Pick(L"The text is hard to read on this background.", L"Die Schrift ist auf diesem Hintergrund schwer zu lesen.");
+        else if (problem == BarLook::Problem::Highlight && choice.design == BarLook::kOwn)
+            note = Pick(L"The highlighted word hardly stands out.", L"Das hervorgehobene Wort f\x00E4llt kaum auf.");
+        g_lookNoteIsError = *note != 0;
+        SetWindowTextW(g_lookNote, note);
+        ShowWindow(g_lookFix, g_page == kAppearance && ownText ? SW_SHOW : SW_HIDE);
+        InvalidateRect(g_lookPreview, nullptr, FALSE);
+        for (HWND design : g_designs)
+            InvalidateRect(design, nullptr, FALSE);
+        for (HWND color : g_colors)
+            InvalidateRect(color, nullptr, FALSE);
+    }
 
     void UpdateStates()
     {
-        UpdateStarCard();
         SetWindowTextW(g_rowEnabled.sub, (std::wstring(Pick(L"Corrects as you type in every app. Shortcut: ",
             L"Korrigiert beim Tippen in jeder App. Umschalten: ")) + ShortcutNote(Shortcuts::Action::ToggleEnabled)).c_str());
         SetWindowTextW(g_languageNote, (std::wstring(Pick(L"Switch at any time: ", L"Umschalten jederzeit: ")) +
@@ -1124,16 +1243,10 @@ namespace
                 L"Damit f\x00E4ngt es an, bis drei getippte W\x00F6rter etwas anderes zeigen.")
             : Pick(L"Always this one.", L"Gilt immer."));
 
-        LanguageState::Highlight highlight = LanguageState::HighlightSetting();
-        int color = highlight.color >= 0 && highlight.color < HighlightColors::kCount ? highlight.color : 0;
-        for (int i = 0; i < HighlightColors::kCount; ++i)
-        {
-            SetWindowLongPtrW(g_swatches[i], GWLP_USERDATA, i == color ? 1 : 0);
-            InvalidateRect(g_swatches[i], nullptr, FALSE);
-        }
-        SetWindowTextW(g_colorName, ColorName(color));
-        // White has no strong version.
-        SetToggle(g_rowStrong.control, highlight.strong, color != 0);
+        const LanguageState::BarStyle style = LanguageState::BarStyleSetting();
+        ShowLook(style.colors);
+        ShowOpacity(style.opacity);
+        SetToggle(g_rowCompact.control, style.compact);
 
         if (Updater::IsAvailableInThisBuild())
         {
@@ -1185,24 +1298,6 @@ namespace
         }
     }
 
-    // The card's controls, shown and hidden together (the card itself is
-    // drawn with the background).
-    void UpdateStarCard()
-    {
-        bool due = g_page == kGeneral && g_hooks.starHintDue != nullptr && g_hooks.starHintDue();
-        // A button that goes takes the focus along: back to the pages.
-        HWND focus = GetFocus();
-        if (!due && (focus == g_star || focus == g_noStar))
-            SetFocus(g_nav);
-        for (HWND control : { g_starTitle, g_starText, g_star, g_noStar })
-            ShowWindow(control, due ? SW_SHOW : SW_HIDE);
-        if (due != g_starCard)
-        {
-            g_starCard = due;
-            InvalidateRect(g_window, nullptr, TRUE);
-        }
-    }
-
     void ShowPage(int page)
     {
         g_page = page;
@@ -1210,7 +1305,23 @@ namespace
         for (const Placed &control : g_controls)
         {
             if (control.page >= 0)
-                ShowWindow(control.hwnd, control.page == page ? SW_SHOW : SW_HIDE);
+            {
+                bool left = g_setup && std::find(g_notInSetup.begin(), g_notInSetup.end(), control.hwnd) != g_notInSetup.end();
+                ShowWindow(control.hwnd, control.page == page && !left ? SW_SHOW : SW_HIDE);
+            }
+        }
+        if (g_setup)
+        {
+            const bool first = page == kLanguage;
+            SetWindowTextW(g_title, first ? Pick(L"Which languages do you write in?", L"In welchen Sprachen schreibst du?")
+                : Pick(L"How should the bar look?", L"Wie soll die Leiste aussehen?"));
+            SetWindowTextW(g_setupText, first
+                ? g_setupAgain ? Pick(L"You can choose several.", L"Mehrere sind m\x00F6glich.")
+                : Pick(L"Recognized from your Windows. You can choose several.",
+                    L"Erkannt aus deinem Windows. Mehrere sind m\x00F6glich.")
+                : Pick(L"You can change this at any time in the settings.", L"Du kannst das jederzeit in den Einstellungen \x00E4ndern."));
+            SetWindowTextW(g_setupBack, first ? Pick(L"Skip", L"\x00DC" L"berspringen") : Pick(L"Back", L"Zur\x00FC" L"ck"));
+            SetWindowTextW(g_setupNext, first ? Pick(L"Next", L"Weiter") : Pick(L"Done", L"Fertig"));
         }
         if (page == kLanguage)
         {
@@ -1277,53 +1388,41 @@ namespace
         return Gdiplus::Color(alpha, GetRValue(color), GetGValue(color), GetBValue(color));
     }
 
-    // The card's border and star, and the star of the quiet line, behind
-    // the controls.
-    void DrawStars(HDC dc)
+    // Coffee in the yellow of the app's icon, the star in white.
+    void DrawSupportButton(const DRAWITEMSTRUCT *item)
     {
-        Gdiplus::Graphics graphics(dc);
-        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-        auto star = [&](int x, int y, COLORREF color)
-        {
-            RECT area{ Scale(x), Scale(y), Scale(x + 18), Scale(y + 20) };
-            HGDIOBJ old = SelectObject(dc, g_iconFont);
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, color);
-            DrawTextW(dc, L"\xE735", 1, &area, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            SelectObject(dc, old);
-        };
-        if (g_starCard)
-        {
-            Gdiplus::Pen border(Gdiplus::Color(255, 205, 205, 210), static_cast<float>((std::max)(1, Scale(1))));
-            FillRoundRect(graphics, nullptr, &border,
-                Gdiplus::RectF(static_cast<float>(Scale(kStarCard.left)), static_cast<float>(Scale(kStarCard.top)),
-                    static_cast<float>(Scale(kStarCard.right - kStarCard.left) - 1),
-                    static_cast<float>(Scale(kStarCard.bottom - kStarCard.top) - 1)),
-                static_cast<float>(Scale(8)));
-            graphics.Flush(Gdiplus::FlushIntentionSync);
-            star(kStarCard.left + 16, kStarCard.top + 14, RGB(240, 173, 0));
-        }
-        if (g_page == kUpdates)
-            star(kContentLeft, kStarLineTop - 2, kSecondaryText);
-    }
-
-    // The card's main button, in the window's blue.
-    void DrawStarButton(const DRAWITEMSTRUCT *item)
-    {
+        const bool coffee = item->CtlID == kIdCoffee;
+        const bool pressed = (item->itemState & ODS_SELECTED) != 0;
         RECT r = item->rcItem;
-        FillRect(item->hDC, &r, g_whiteBrush);
+        FillRect(item->hDC, &r, g_navBrush);
         Gdiplus::Graphics graphics(item->hDC);
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-        Gdiplus::SolidBrush fill(Argb((item->itemState & ODS_SELECTED) ? RGB(0, 84, 158) : kAccent));
-        FillRoundRect(graphics, &fill, nullptr, Gdiplus::RectF(0, 0, static_cast<float>(r.right - r.left - 1),
-            static_cast<float>(r.bottom - r.top - 1)), static_cast<float>(Scale(4)));
-        graphics.Flush(Gdiplus::FlushIntentionSync);
+        Gdiplus::SolidBrush fill(Argb(WindowColors::Back(coffee ? (pressed ? RGB(240, 208, 48) : RGB(255, 225, 77))
+            : pressed ? RGB(236, 236, 238) : RGB(255, 255, 255))));
+        Gdiplus::Pen border(Argb(WindowColors::Text(coffee ? RGB(217, 187, 34) : RGB(205, 205, 210))), static_cast<float>((std::max)(1, Scale(1))));
+        FillRoundRect(graphics, &fill, &border, Gdiplus::RectF(0, 0, static_cast<float>(r.right - r.left - 1),
+            static_cast<float>(r.bottom - r.top - 1)), static_cast<float>(Scale(6)));
+
+        // Symbol and text, centered together.
         wchar_t text[64] = {};
         GetWindowTextW(item->hwndItem, text, ARRAYSIZE(text));
-        SetBkMode(item->hDC, TRANSPARENT);
-        SetTextColor(item->hDC, RGB(255, 255, 255));
         HGDIOBJ old = SelectObject(item->hDC, g_font);
-        DrawTextW(item->hDC, text, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SIZE size{};
+        GetTextExtentPoint32W(item->hDC, text, static_cast<int>(wcslen(text)), &size);
+        const int symbol = Scale(18), gap = Scale(9);
+        const int left = r.left + (r.right - r.left - symbol - gap - size.cx) / 2;
+        const float top = static_cast<float>(r.top + (r.bottom - r.top - symbol) / 2);
+        const COLORREF ink = WindowColors::Text(coffee ? RGB(15, 35, 64) : RGB(26, 26, 26));
+        if (coffee)
+            SupportIcons::DrawCup(graphics, static_cast<float>(left), top, static_cast<float>(symbol), Argb(ink));
+        else
+            SupportIcons::DrawStar(graphics, static_cast<float>(left), top, static_cast<float>(symbol), SupportIcons::kStarColor);
+        graphics.Flush(Gdiplus::FlushIntentionSync);
+        RECT area = r;
+        area.left = left + symbol + gap;
+        SetBkMode(item->hDC, TRANSPARENT);
+        SetTextColor(item->hDC, ink);
+        DrawTextW(item->hDC, text, -1, &area, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         SelectObject(item->hDC, old);
         if (item->itemState & ODS_FOCUS)
         {
@@ -1331,6 +1430,22 @@ namespace
             InflateRect(&focus, -Scale(3), -Scale(3));
             DrawFocusRect(item->hDC, &focus);
         }
+    }
+
+    // Gray text that can be clicked: for what hardly anybody needs.
+    void DrawQuietLink(const DRAWITEMSTRUCT *item)
+    {
+        RECT r = item->rcItem;
+        FillRect(item->hDC, &r, g_whiteBrush);
+        wchar_t text[64] = {};
+        GetWindowTextW(item->hwndItem, text, ARRAYSIZE(text));
+        HGDIOBJ old = SelectObject(item->hDC, g_smallFont);
+        SetBkMode(item->hDC, TRANSPARENT);
+        SetTextColor(item->hDC, (item->itemState & ODS_SELECTED) != 0 ? WindowColors::Text() : SecondaryText());
+        DrawTextW(item->hDC, text, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        SelectObject(item->hDC, old);
+        if (item->itemState & ODS_FOCUS)
+            DrawFocusRect(item->hDC, &r);
     }
 
     void DrawToggle(const DRAWITEMSTRUCT *item)
@@ -1348,17 +1463,17 @@ namespace
         BYTE alpha = disabled ? 90 : 255;
         if (on)
         {
-            Gdiplus::SolidBrush fill(Argb(kAccent, alpha));
+            Gdiplus::SolidBrush fill(Argb(Accent(), alpha));
             FillRoundRect(graphics, &fill, nullptr, pill, height / 2);
-            Gdiplus::SolidBrush dot(Gdiplus::Color(alpha, 255, 255, 255));
+            Gdiplus::SolidBrush dot(Argb(WindowColors::OnAccent(), alpha));
             graphics.FillEllipse(&dot, 1 + width - Scale(4) - knob, 1 + (height - knob) / 2, knob, knob);
         }
         else
         {
-            Gdiplus::Pen border(Argb(RGB(96, 96, 104), alpha), static_cast<float>((std::max)(1, Scale(1))));
-            Gdiplus::SolidBrush fill(Gdiplus::Color(255, 255, 255, 255));
+            Gdiplus::Pen border(Argb(SecondaryText(), alpha), static_cast<float>((std::max)(1, Scale(1))));
+            Gdiplus::SolidBrush fill(Argb(WindowColors::Back()));
             FillRoundRect(graphics, &fill, &border, pill, height / 2);
-            Gdiplus::SolidBrush dot(Argb(RGB(96, 96, 104), alpha));
+            Gdiplus::SolidBrush dot(Argb(SecondaryText(), alpha));
             float offKnob = knob - Scale(2);
             graphics.FillEllipse(&dot, 1.0f + Scale(5), 1 + (height - offKnob) / 2, offKnob, offKnob);
         }
@@ -1369,28 +1484,199 @@ namespace
         }
     }
 
-    void DrawSwatch(const DRAWITEMSTRUCT *item, int index)
+    COLORREF Rgb(Bar::Color color) { return RGB(color.r, color.g, color.b); }
+
+    Gdiplus::RectF RectOf(const RECT &r)
     {
-        bool selected = GetWindowLongPtrW(item->hwndItem, GWLP_USERDATA) != 0;
+        return Gdiplus::RectF(static_cast<float>(r.left), static_cast<float>(r.top), static_cast<float>(r.right - r.left - 1),
+            static_cast<float>(r.bottom - r.top - 1));
+    }
+
+    // The bar with this look as candidate_window.cpp draws it, in area's middle.
+    void DrawBar(HDC dc, const RECT &area, const BarLook::Look &look, const std::array<const wchar_t *, 3> &words)
+    {
+        const bool compact = LanguageState::BarStyleSetting().compact;
+        HFONT font = CreateFontW(-Bar::FontPixels(static_cast<int>(g_dpi), compact), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+        HGDIOBJ old = SelectObject(dc, font);
+        std::array<Bar::Size, 3> sizes{};
+        for (int i = 0; i < 3; ++i)
+        {
+            SIZE size{};
+            GetTextExtentPoint32W(dc, words[i], static_cast<int>(wcslen(words[i])), &size);
+            sizes[i] = { size.cx, size.cy };
+        }
+        const Bar::Layout layout = Bar::LayOut(sizes, static_cast<int>(g_dpi), false, compact);
+        const int left = area.left + (area.right - area.left - layout.size.width) / 2;
+        const int top = area.top + (area.bottom - area.top - layout.size.height) / 2;
+        const RECT bar{ left, top, left + layout.size.width, top + layout.size.height };
+        {
+            Gdiplus::Graphics graphics(dc);
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            // The background fades, words and highlight don't (bar_alpha.h).
+            const BYTE alpha = static_cast<BYTE>(g_opacity * 255 / 100);
+            const float radius = static_cast<float>(Scale(Bar::kCornerRadius));
+            Gdiplus::SolidBrush background(Argb(Rgb(look.palette.background), alpha));
+            Gdiplus::Pen border(Argb(Rgb(look.palette.border), alpha), 1.0f);
+            FillRoundRect(graphics, &background, &border, RectOf(bar), radius);
+        }
+        const Bar::Rect middle = Bar::Highlight(layout.segments[1], static_cast<int>(g_dpi));
+        {
+            Gdiplus::Graphics graphics(dc);
+            Gdiplus::SolidBrush active(Argb(Rgb(look.active.fill)));
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            FillRoundRect(graphics, &active, nullptr, Gdiplus::RectF(static_cast<float>(left + middle.left) - 0.5f,
+                static_cast<float>(top + middle.top) - 0.5f, static_cast<float>(middle.right - middle.left),
+                static_cast<float>(middle.bottom - middle.top)), static_cast<float>(Scale(Bar::kHighlightRadius)));
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeNone);
+            const BYTE alpha = static_cast<BYTE>(g_opacity * 255 / 100);
+            Gdiplus::SolidBrush line(Argb(Rgb(look.palette.divider), alpha));
+            for (int divider : layout.dividers)
+                graphics.FillRectangle(&line, left + divider, top + 1, 1, layout.size.height - 2);
+        }
+        SetBkMode(dc, TRANSPARENT);
+        for (int i = 0; i < 3; ++i)
+        {
+            const Bar::Rect &segment = layout.segments[i];
+            RECT text{ left + segment.left, top + segment.top, left + segment.right, top + segment.bottom };
+            SetTextColor(dc, Rgb(i == 1 ? look.active.text : look.palette.text));
+            DrawTextW(dc, words[i], -1, &text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_NOCLIP);
+        }
+        SelectObject(dc, old);
+        DeleteObject(font);
+    }
+
+    // The bar as it is now, on a light and on a dark page.
+    void DrawLookPreview(const DRAWITEMSTRUCT *item)
+    {
         RECT r = item->rcItem;
         FillRect(item->hDC, &r, g_whiteBrush);
-        Gdiplus::Graphics graphics(item->hDC);
-        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-        bool strong = LanguageState::HighlightSetting().strong;
-        COLORREF fill = HighlightColors::Resolve(index, strong).fill;
-        float size = static_cast<float>(r.right - r.left);
-        float inset = static_cast<float>(Scale(5));
-        Gdiplus::SolidBrush brush(Argb(fill));
-        Gdiplus::Pen edge(Gdiplus::Color(255, 150, 150, 156), 1.0f);
-        FillRoundRect(graphics, &brush, &edge, Gdiplus::RectF(inset, inset, size - 2 * inset - 1, size - 2 * inset - 1),
-            static_cast<float>(Scale(6)));
-        if (selected || (item->itemState & ODS_FOCUS))
+        RECT light = r, dark = r;
+        light.right = dark.left = (r.left + r.right) / 2;
         {
-            Gdiplus::Pen ring(selected ? Argb(kAccent) : Gdiplus::Color(255, 150, 150, 156),
-                static_cast<float>(Scale(2)));
-            FillRoundRect(graphics, nullptr, &ring, Gdiplus::RectF(1.5f, 1.5f, size - 4, size - 4),
-                static_cast<float>(Scale(8)));
+            Gdiplus::Graphics graphics(item->hDC);
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            Gdiplus::SolidBrush darkPage(Gdiplus::Color(255, 32, 32, 36));
+            Gdiplus::Pen edge(Argb(WindowColors::Text(RGB(215, 215, 220))), 1.0f);
+            graphics.SetClip(Gdiplus::Rect(dark.left, dark.top, dark.right - dark.left, dark.bottom - dark.top));
+            FillRoundRect(graphics, &darkPage, nullptr, RectOf(r), static_cast<float>(Scale(8)));
+            graphics.ResetClip();
+            FillRoundRect(graphics, nullptr, &edge, RectOf(r), static_cast<float>(Scale(8)));
         }
+        const std::array<const wchar_t *, 3> words = TrayText::German()
+            ? std::array<const wchar_t *, 3>{ L"\"sch\x00F6m\"", L"sch\x00F6n", L"sch\x00F6ne" }
+            : std::array<const wchar_t *, 3>{ L"\"teh\"", L"the", L"tech" };
+        DrawBar(item->hDC, light, g_look, words);
+        DrawBar(item->hDC, dark, g_look, words);
+    }
+
+    // A tile's frame: the picked one's in blue, thicker with the focus.
+    void DrawTileFrame(Gdiplus::Graphics &graphics, const RECT &r, bool selected, bool focus)
+    {
+        const float width = static_cast<float>(Scale(selected || focus ? 2 : 1));
+        Gdiplus::Pen frame(selected ? Argb(Accent()) : focus ? Argb(SecondaryText()) : Argb(WindowColors::Text(RGB(215, 215, 220))), width);
+        Gdiplus::RectF area = RectOf(r);
+        area.Inflate(-width / 2, -width / 2);
+        FillRoundRect(graphics, nullptr, &frame, area, static_cast<float>(Scale(7)));
+    }
+
+    // A design: its colors as a small bar, its name below.
+    void DrawDesign(const DRAWITEMSTRUCT *item, int index)
+    {
+        const BarLook::DesignInfo &info = BarLook::kDesigns[index];
+        BarLook::Choice choice = g_choice;
+        choice.design = info.design;
+        const BarLook::Look look = HighlightColors::Resolve(choice);
+        RECT r = item->rcItem;
+        FillRect(item->hDC, &r, g_whiteBrush);
+        const int barLeft = (r.left + r.right) / 2 - Scale(35), barTop = r.top + Scale(8);
+        const RECT bar{ barLeft, barTop, barLeft + Scale(70), barTop + Scale(24) };
+        const RECT marked{ barLeft + Scale(38), barTop + Scale(3), bar.right - Scale(3), bar.bottom - Scale(3) };
+        {
+            Gdiplus::Graphics graphics(item->hDC);
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            DrawTileFrame(graphics, r, info.design == g_choice.design, (item->itemState & ODS_FOCUS) != 0);
+            Gdiplus::SolidBrush background(Argb(Rgb(look.palette.background)));
+            Gdiplus::Pen border(Argb(Rgb(look.palette.border)), 1.0f);
+            FillRoundRect(graphics, &background, &border, RectOf(bar), static_cast<float>(Scale(6)));
+            Gdiplus::SolidBrush active(Argb(Rgb(look.active.fill)));
+            FillRoundRect(graphics, &active, nullptr, RectOf(marked), static_cast<float>(Scale(4)));
+        }
+        HGDIOBJ old = SelectObject(item->hDC, g_smallFont);
+        SetBkMode(item->hDC, TRANSPARENT);
+        auto text = [&](RECT area, const wchar_t *what, COLORREF color)
+        {
+            SetTextColor(item->hDC, color);
+            DrawTextW(item->hDC, what, -1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        };
+        text({ bar.left, bar.top, marked.left, bar.bottom }, L"Aa", Rgb(look.palette.text));
+        text(marked, L"Aa", Rgb(look.active.text));
+        text({ r.left + Scale(4), bar.bottom, r.right - Scale(4), r.bottom - Scale(2) }, DesignName(info), WindowColors::Text());
+        SelectObject(item->hDC, old);
+    }
+
+    // One of the three colors: a dot and its name.
+    void DrawColorButton(const DRAWITEMSTRUCT *item, int index)
+    {
+        const BarLook::Colors colors = BarLook::ColorsOf(g_look);
+        const Bar::Color color = index == 0 ? colors.background : index == 1 ? colors.text : colors.highlight;
+        RECT r = item->rcItem;
+        FillRect(item->hDC, &r, g_whiteBrush);
+        {
+            Gdiplus::Graphics graphics(item->hDC);
+            graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            DrawTileFrame(graphics, r, false, (item->itemState & ODS_FOCUS) != 0);
+            Gdiplus::SolidBrush dot(Argb(Rgb(color)));
+            Gdiplus::Pen edge(Argb(WindowColors::Text(RGB(150, 150, 156))), 1.0f);
+            const float size = static_cast<float>(Scale(26));
+            const float y = r.top + (r.bottom - r.top - size) / 2;
+            graphics.FillEllipse(&dot, static_cast<float>(r.left + Scale(11)), y, size, size);
+            graphics.DrawEllipse(&edge, static_cast<float>(r.left + Scale(11)), y, size, size);
+        }
+        HGDIOBJ old = SelectObject(item->hDC, g_font);
+        SetBkMode(item->hDC, TRANSPARENT);
+        SetTextColor(item->hDC, WindowColors::Text());
+        RECT text{ r.left + Scale(47), r.top, r.right - Scale(6), r.bottom };
+        DrawTextW(item->hDC, ColorName(index), -1, &text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(item->hDC, old);
+    }
+
+    void PickLook(const BarLook::Choice &choice)
+    {
+        LanguageState::BarStyle style = LanguageState::BarStyleSetting();
+        style.colors = choice;
+        LanguageState::WriteBarStyle(style);
+        ShowLook(choice);
+    }
+
+    // The color picker below one of the three colors. Every change starts
+    // from what was there before, so trying colors leaves nothing behind.
+    void PickColor(int index, bool offScreen = false)
+    {
+        const BarLook::Choice before = g_choice;
+        const BarLook::Look lookBefore = g_look;
+        const BarLook::Part part = static_cast<BarLook::Part>(index);
+        const BarLook::Colors colors = BarLook::ColorsOf(g_look);
+        ColorPicker::Request request;
+        request.owner = g_window;
+        GetWindowRect(g_colors[index], &request.anchor);
+        request.dpi = g_dpi;
+        request.font = g_font;
+        request.smallFont = g_smallFont;
+        request.title = ColorName(index);
+        request.color = index == 0 ? colors.background : index == 1 ? colors.text : colors.highlight;
+        request.forHighlight = part == BarLook::Part::Highlight;
+        request.offScreen = offScreen;
+        if (!offScreen)
+        {
+            request.changed = [=](std::optional<Bar::Color> color) { PickLook(BarLook::WithColor(before, lookBefore, part, color)); };
+            request.closed = [=](bool cancelled)
+            {
+                if (cancelled)
+                    PickLook(before);
+            };
+        }
+        ColorPicker::Open(reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(g_window, GWLP_HINSTANCE)), request);
     }
 
     void DrawNavItem(const DRAWITEMSTRUCT *item)
@@ -1404,12 +1690,12 @@ namespace
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
         if (selected)
         {
-            Gdiplus::SolidBrush back(Gdiplus::Color(255, 230, 230, 232));
+            Gdiplus::SolidBrush back(Argb(WindowColors::Accent(RGB(230, 230, 232))));
             FillRoundRect(graphics, &back, nullptr,
                 Gdiplus::RectF(static_cast<float>(r.left), static_cast<float>(r.top + Scale(2)),
                     static_cast<float>(r.right - r.left - 1), static_cast<float>(r.bottom - r.top - Scale(4))),
                 static_cast<float>(Scale(5)));
-            Gdiplus::SolidBrush bar(Argb(kAccent));
+            Gdiplus::SolidBrush bar(Argb(Accent()));
             FillRoundRect(graphics, &bar, nullptr,
                 Gdiplus::RectF(static_cast<float>(r.left), static_cast<float>(r.top + Scale(10)),
                     static_cast<float>(Scale(3)), static_cast<float>(r.bottom - r.top - Scale(20))),
@@ -1418,7 +1704,7 @@ namespace
         wchar_t text[64] = {};
         SendMessageW(item->hwndItem, LB_GETTEXT, item->itemID, reinterpret_cast<LPARAM>(text));
         SetBkMode(item->hDC, TRANSPARENT);
-        SetTextColor(item->hDC, RGB(26, 26, 26));
+        SetTextColor(item->hDC, selected ? WindowColors::OnAccent(RGB(26, 26, 26)) : WindowColors::Text());
         HGDIOBJ old = SelectObject(item->hDC, g_font);
         RECT textRect = r;
         textRect.left += Scale(14);
@@ -1545,14 +1831,14 @@ namespace
         bool broken = !fixed && !ShortcutWorks(g_keyFields[index].action);
         Gdiplus::Graphics graphics(dc);
         graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-        Gdiplus::SolidBrush fill(fixed ? Gdiplus::Color(255, 245, 245, 246) : Gdiplus::Color(255, 251, 251, 252));
+        Gdiplus::SolidBrush fill(Argb(WindowColors::Back(fixed ? RGB(245, 245, 246) : RGB(251, 251, 252))));
         float width = recording || focused ? static_cast<float>(Scale(2)) : 1.0f;
-        Gdiplus::Pen edge(recording || focused ? Argb(kAccent) : Gdiplus::Color(255, 200, 200, 204), width);
+        Gdiplus::Pen edge(recording || focused ? Argb(Accent()) : Argb(WindowColors::Text(RGB(200, 200, 204))), width);
         FillRoundRect(graphics, &fill, &edge, Gdiplus::RectF(width / 2, width / 2,
             static_cast<float>(r.right) - width - 1, static_cast<float>(r.bottom) - width - 1), static_cast<float>(Scale(5)));
         std::wstring text = FieldText(index);
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, recording ? kAccent : fixed ? kSecondaryText : broken ? RGB(196, 43, 28) : RGB(26, 26, 26));
+        SetTextColor(dc, recording ? Accent() : fixed ? SecondaryText() : broken ? ErrorText() : WindowColors::Text());
         HGDIOBJ old = SelectObject(dc, g_font);
         DrawTextW(dc, text.c_str(), -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(dc, old);
@@ -1676,10 +1962,15 @@ namespace
             break;
         case kIdEnabled: Send(kMenuIdEnabled); break;
         case kIdStar: Send(kMenuIdStar); break;
-        case kIdNoStar: Send(kMenuIdNoStar); break;
+        case kIdCoffee: Send(kMenuIdCoffee); break;
         case kIdAutoStart: Send(kMenuIdAutoStart); break;
         case kIdShowPopup: Send(kMenuIdShowPopup); break;
         case kIdGuide: Send(kMenuIdGuide); break;
+        case kIdSetupAgain:
+            // One window at a time: this one closes, the tray opens the other.
+            PostMessageW(g_hooks.tray, WM_COMMAND, kMenuIdSetup, 0);
+            DestroyWindow(g_window);
+            break;
         case kIdAutoDetect: Send(kMenuIdAutoDetect); break;
         case kIdHinglish: Send(kMenuIdHinglish); break;
         case kIdSpelling:
@@ -1700,7 +1991,21 @@ namespace
                 }
             }
             break;
-        case kIdStrong: Send(kMenuIdHighlightStrong); break;
+        case kIdLookFix:
+        {
+            BarLook::Choice choice = g_choice;
+            choice.ownText = BarLook::ReadableOn(g_look.palette.background);
+            PickLook(choice);
+            break;
+        }
+        case kIdCompactSwitch:
+        {
+            LanguageState::BarStyle style = LanguageState::BarStyleSetting();
+            style.compact = !style.compact;
+            LanguageState::WriteBarStyle(style);
+            UpdateStates();
+            break;
+        }
         case kIdAppsSort:
             if (code == CBN_SELCHANGE)
             {
@@ -1775,6 +2080,25 @@ namespace
         case kIdDiagnosticsOpen: Send(kMenuIdDiagnosticsOpen); break;
         case kIdDiagnosticsFolder: Send(kMenuIdDiagnosticsFolder); break;
         case kIdDiagnosticsClear: Send(kMenuIdDiagnosticsClear); break;
+        case kIdSetupBack:
+            if (g_page == kLanguage)
+                DestroyWindow(g_window); // "Skip"
+            else
+                ShowPage(kLanguage);
+            break;
+        case IDOK: // Enter in a field
+        case kIdSetupNext:
+            if (!g_setup)
+                break;
+            if (g_page == kLanguage)
+            {
+                ShowPage(kAppearance);
+                break;
+            }
+            if (SendMessageW(g_setupGuide, BM_GETCHECK, 0, 0) == BST_CHECKED)
+                Send(kMenuIdGuide);
+            DestroyWindow(g_window);
+            break;
         case IDCANCEL:
             // Esc in a search field with text empties it, the next one closes.
             if (HWND focus = GetFocus(); (focus == g_wordsSearch || focus == g_shortcutSearch || focus == g_languageSearch) &&
@@ -1786,13 +2110,41 @@ namespace
             DestroyWindow(g_window);
             break;
         default:
-            if (id >= kIdSwatchBase && id < kIdSwatchBase + HighlightColors::kCount)
+            if (id >= kIdDesignBase && id < kIdDesignBase + BarLook::kDesignCount && code == BN_CLICKED)
             {
-                Send(kMenuIdHighlightBase + (id - kIdSwatchBase));
-                for (HWND swatch : g_swatches)
-                    InvalidateRect(swatch, nullptr, FALSE);
+                BarLook::Choice choice = g_choice;
+                choice.design = BarLook::kDesigns[id - kIdDesignBase].design;
+                PickLook(choice);
             }
+            if (id >= kIdColorBase && id < kIdColorBase + kColorCount && code == BN_CLICKED)
+                PickColor(id - kIdColorBase);
             break;
+        }
+    }
+
+    void MakeBrushes()
+    {
+        for (HBRUSH *brush : { &g_whiteBrush, &g_navBrush })
+        {
+            if (*brush != nullptr)
+                DeleteObject(*brush);
+        }
+        g_whiteBrush = CreateSolidBrush(WindowColors::Back());
+        g_navBrush = CreateSolidBrush(NavBackground());
+    }
+
+    // Which of the two steps this is, between the buttons.
+    void DrawSetupDots(HDC dc)
+    {
+        Gdiplus::Graphics graphics(dc);
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        for (int step = 0; step < 2; ++step)
+        {
+            const bool now = (g_page == kLanguage) == (step == 0);
+            Gdiplus::SolidBrush brush(now ? Argb(Accent()) : Argb(WindowColors::Text(RGB(205, 205, 210))));
+            const float size = static_cast<float>(Scale(8));
+            graphics.FillEllipse(&brush, static_cast<float>(Scale(kSetupWidth / 2 - 12 + step * 16)),
+                static_cast<float>(Scale(kSetupButtonsTop + 12)), size, size);
         }
     }
 
@@ -1855,8 +2207,6 @@ namespace
                 if (index >= 0 && !(hit.flags & LVHT_ONITEMSTATEICON))
                     ListView_SetCheckState(g_shortcutList, index, !ListView_GetCheckState(g_shortcutList, index));
             }
-            if (header->idFrom == kIdStarLink && (header->code == NM_CLICK || header->code == NM_RETURN))
-                Send(kMenuIdStar);
             // A click on the word itself checks it too, not only on the box.
             if (header->hwndFrom == g_words && header->code == NM_CLICK)
             {
@@ -1875,30 +2225,67 @@ namespace
             auto *item = reinterpret_cast<const DRAWITEMSTRUCT *>(lParam);
             if (item->CtlType == ODT_LISTBOX)
                 DrawNavItem(item);
-            else if (item->CtlID >= kIdSwatchBase && item->CtlID < kIdSwatchBase + HighlightColors::kCount)
-                DrawSwatch(item, static_cast<int>(item->CtlID - kIdSwatchBase));
-            else if (item->CtlID == kIdStar)
-                DrawStarButton(item);
+            else if (item->CtlID == kIdLookPreview)
+                DrawLookPreview(item);
+            else if (item->CtlID >= kIdDesignBase && item->CtlID < kIdDesignBase + BarLook::kDesignCount)
+                DrawDesign(item, static_cast<int>(item->CtlID - kIdDesignBase));
+            else if (item->CtlID >= kIdColorBase && item->CtlID < kIdColorBase + kColorCount)
+                DrawColorButton(item, static_cast<int>(item->CtlID - kIdColorBase));
+            else if (item->CtlID == kIdSetupAgain)
+                DrawQuietLink(item);
+            else if (item->CtlID == kIdCoffee || item->CtlID == kIdStar)
+                DrawSupportButton(item);
             else
                 DrawToggle(item);
             return TRUE;
         }
+
+        case WM_HSCROLL:
+            if (reinterpret_cast<HWND>(lParam) == g_rowOpacity.control)
+            {
+                const int percent = static_cast<int>(SendMessageW(g_rowOpacity.control, TBM_GETPOS, 0, 0));
+                if (percent != g_opacity)
+                {
+                    LanguageState::BarStyle style = LanguageState::BarStyleSetting();
+                    style.opacity = percent;
+                    LanguageState::WriteBarStyle(style);
+                    ShowOpacity(percent);
+                }
+                return 0;
+            }
+            break;
+
+        // A contrast theme switched on, off or for another one.
+        case WM_SYSCOLORCHANGE:
+        case WM_SETTINGCHANGE:
+            if (WindowColors::Refresh() || WindowColors::IsContrast() || msg == WM_SYSCOLORCHANGE)
+            {
+                MakeBrushes();
+                // Windows' own controls hear of new colors only through us.
+                if (msg == WM_SYSCOLORCHANGE)
+                {
+                    for (const Placed &control : g_controls)
+                        SendMessageW(control.hwnd, WM_SYSCOLORCHANGE, 0, 0);
+                }
+                RedrawWindow(hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+            }
+            break;
 
         case WM_CTLCOLORSTATIC:
         {
             HDC dc = reinterpret_cast<HDC>(wParam);
             HWND control = reinterpret_cast<HWND>(lParam);
             bool secondary = std::find(g_secondary.begin(), g_secondary.end(), control) != g_secondary.end();
-            bool error = control == g_keysMessage && g_keysMessageIsError;
-            SetTextColor(dc, error ? RGB(196, 43, 28) : secondary ? kSecondaryText : RGB(26, 26, 26));
-            SetBkColor(dc, RGB(255, 255, 255));
+            bool error = (control == g_keysMessage && g_keysMessageIsError) || (control == g_lookNote && g_lookNoteIsError);
+            SetTextColor(dc, error ? ErrorText() : secondary ? SecondaryText() : WindowColors::Text());
+            SetBkColor(dc, WindowColors::Back());
             return reinterpret_cast<LRESULT>(g_whiteBrush);
         }
 
         case WM_CTLCOLORLISTBOX:
             if (reinterpret_cast<HWND>(lParam) == g_nav)
             {
-                SetBkColor(reinterpret_cast<HDC>(wParam), kNavBackground);
+                SetBkColor(reinterpret_cast<HDC>(wParam), NavBackground());
                 return reinterpret_cast<LRESULT>(g_navBrush);
             }
             break;
@@ -1908,13 +2295,18 @@ namespace
             HDC dc = reinterpret_cast<HDC>(wParam);
             RECT client{};
             GetClientRect(hwnd, &client);
+            if (g_setup)
+            {
+                FillRect(dc, &client, g_whiteBrush);
+                DrawSetupDots(dc);
+                return 1;
+            }
             RECT nav = client;
             nav.right = Scale(kNavWidth);
             FillRect(dc, &nav, g_navBrush);
             RECT content = client;
             content.left = nav.right;
             FillRect(dc, &content, g_whiteBrush);
-            DrawStars(dc);
             return 1;
         }
 
@@ -1937,22 +2329,26 @@ namespace
 
         case WM_DESTROY:
             StopRecording();
+            ColorPicker::Close();
             g_window = nullptr;
             g_controls.clear();
             g_secondary.clear();
             g_listedApps.clear();
             g_listedWords.clear();
             g_checkedWords.clear();
-            g_starCard = false;
+            g_notInSetup.clear();
+            g_setup = false;
+            g_coffee = nullptr;
+            g_star = nullptr;
             return 0;
         }
         return DefWindowProcW(hwnd, msg, wParam, lParam);
     }
 }
 
-namespace SettingsWindow
+namespace
 {
-    void Show(HINSTANCE instance, const Hooks &hooks)
+    void Open(HINSTANCE instance, const SettingsWindow::Hooks &hooks, bool setup)
     {
         g_hooks = hooks;
         if (g_window != nullptr)
@@ -1963,10 +2359,11 @@ namespace SettingsWindow
             return;
         }
 
+        g_setup = setup;
         static bool registered = false;
         if (!registered)
         {
-            INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES | ICC_LINK_CLASS };
+            INITCOMMONCONTROLSEX controls{ sizeof(controls), ICC_LISTVIEW_CLASSES | ICC_BAR_CLASSES | ICC_STANDARD_CLASSES | ICC_LINK_CLASS };
             InitCommonControlsEx(&controls);
             WNDCLASSEXW windowClass{};
             windowClass.cbSize = sizeof(windowClass);
@@ -1985,10 +2382,8 @@ namespace SettingsWindow
             RegisterClassExW(&fieldClass);
             registered = true;
         }
-        if (g_whiteBrush == nullptr)
-            g_whiteBrush = CreateSolidBrush(RGB(255, 255, 255));
-        if (g_navBrush == nullptr)
-            g_navBrush = CreateSolidBrush(kNavBackground);
+        WindowColors::Refresh();
+        MakeBrushes();
 
         // On the monitor the mouse is on (the tray icon's), at its DPI.
         POINT cursor{};
@@ -1998,10 +2393,10 @@ namespace SettingsWindow
         GetMonitorInfoW(monitor, &info);
         UINT dpiX = 96, dpiY = 96;
         GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpiX, &dpiY);
-        g_dpi = dpiX;
+        g_dpi = g_shotDpi != 0 ? g_shotDpi : dpiX;
 
         DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
-        RECT frame{ 0, 0, Scale(kClientWidth), Scale(kClientHeight) };
+        RECT frame{ 0, 0, Scale(setup ? kSetupWidth : kClientWidth), Scale(kClientHeight) };
         AdjustWindowRectExForDpi(&frame, style, FALSE, WS_EX_CONTROLPARENT, g_dpi);
         int width = frame.right - frame.left;
         int height = frame.bottom - frame.top;
@@ -2012,18 +2407,22 @@ namespace SettingsWindow
             x = info.rcMonitor.left - width - 100;
             y = info.rcMonitor.top;
         }
-        std::wstring title = std::wstring(Product::kDisplayName) + L" " + Pick(L"settings", L"Einstellungen");
+        std::wstring title = std::wstring(Product::kDisplayName) + L" " +
+            (setup ? Pick(L"setup", L"einrichten") : Pick(L"settings", L"Einstellungen"));
         g_window = CreateWindowExW(WS_EX_CONTROLPARENT, L"TapCorrectSettings", title.c_str(), style, x, y, width, height,
             nullptr, nullptr, instance, nullptr);
         if (g_window == nullptr)
+        {
+            g_setup = false;
             return;
+        }
         // Created on the monitor's DPI already; a different one moves it there.
-        g_dpi = GetDpiForWindow(g_window);
+        g_dpi = g_shotDpi != 0 ? g_shotDpi : GetDpiForWindow(g_window);
         MakeFonts();
         CreateControls();
         SetFonts();
         Layout();
-        ShowPage(kGeneral);
+        ShowPage(setup ? kLanguage : kGeneral);
         if (g_offScreen)
         {
             ShowWindow(g_window, SW_SHOWNOACTIVATE);
@@ -2031,7 +2430,24 @@ namespace SettingsWindow
         }
         ShowWindow(g_window, SW_SHOW);
         SetForegroundWindow(g_window);
-        SetFocus(g_nav);
+        SetFocus(setup ? g_setupNext : g_nav);
+    }
+}
+
+namespace SettingsWindow
+{
+    void Show(HINSTANCE instance, const Hooks &hooks) { Open(instance, hooks, false); }
+    void ShowSetup(HINSTANCE instance, const Hooks &hooks, bool again)
+    {
+        if (g_window == nullptr)
+            g_setupAgain = again;
+        Open(instance, hooks, true);
+    }
+
+    void SystemLookChanged()
+    {
+        if (g_window != nullptr)
+            ShowLook(LanguageState::BarStyleSetting().colors);
     }
 
     void Refresh()
@@ -2049,11 +2465,14 @@ namespace SettingsWindow
             SendMessageW(g_keyFields[g_recording].field, msg->message, msg->wParam, msg->lParam);
             return true;
         }
+        if (ColorPicker::HandleDialogMessage(msg))
+            return true;
         return g_window != nullptr && IsDialogMessageW(g_window, msg) != FALSE;
     }
 
-    bool SaveScreenshots(HINSTANCE instance, const Hooks &hooks, const std::wstring &folder)
+    bool SaveScreenshots(HINSTANCE instance, const Hooks &hooks, const std::wstring &folder, unsigned dpi)
     {
+        g_shotDpi = dpi;
         static const wchar_t *const kFiles[kPageCount] = { L"general", L"language", L"appearance", L"keys", L"shortcuts",
             L"apps", L"words", L"updates", L"diagnostics" };
         CLSID png{};
@@ -2073,11 +2492,13 @@ namespace SettingsWindow
         if (g_window == nullptr || !found)
             return false;
         bool saved = true;
-        auto save = [&](const std::wstring &name)
+        auto save = [&](const std::wstring &name, HWND window = nullptr)
         {
-            RedrawWindow(g_window, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+            if (window == nullptr)
+                window = g_window;
+            RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
             RECT client{};
-            GetClientRect(g_window, &client);
+            GetClientRect(window, &client);
             HDC screen = GetDC(nullptr);
             HDC memory = CreateCompatibleDC(screen);
             HBITMAP bitmap = CreateCompatibleBitmap(screen, client.right, client.bottom);
@@ -2085,7 +2506,7 @@ namespace SettingsWindow
             // Drawn anew by the window itself. PW_RENDERFULLCONTENT would copy what
             // the compositor has, which for a window off the screen may be the
             // page drawn before.
-            PrintWindow(g_window, memory, PW_CLIENTONLY);
+            PrintWindow(window, memory, PW_CLIENTONLY);
             SelectObject(memory, old);
             Gdiplus::Bitmap image(bitmap, nullptr);
             std::wstring path = folder + L"\\" + name + L".png";
@@ -2106,15 +2527,6 @@ namespace SettingsWindow
                     ListView_SetCheckState(g_words, i, TRUE);
             }
             save(kFiles[page]);
-            // The page with the card about the star, whether it's due or not.
-            if (page == kGeneral)
-            {
-                auto due = g_hooks.starHintDue;
-                g_hooks.starHintDue = [] { return true; };
-                ShowPage(page);
-                save(L"general-star");
-                g_hooks.starHintDue = due;
-            }
             // And searching: umlauts found without typing them, the checked
             // words still counted on the button while they're hidden.
             if (page == kWords)
@@ -2125,6 +2537,39 @@ namespace SettingsWindow
                 save(L"words-search-none");
                 SetWindowTextW(g_wordsSearch, L"");
                 save(L"words-search-cleared");
+            }
+            // Every design, own colors that can't be read, and the color
+            // picker; nothing of it is saved.
+            if (page == kAppearance)
+            {
+                const BarLook::Choice before = g_choice;
+                for (const BarLook::DesignInfo &info : BarLook::kDesigns)
+                {
+                    BarLook::Choice choice = before;
+                    choice.design = info.design;
+                    ShowLook(choice);
+                    save(L"appearance-" + std::wstring(info.id, info.id + strlen(info.id)));
+                }
+                BarLook::Choice unreadable = before;
+                unreadable.design = BarLook::kOwn;
+                unreadable.ownBackground = { 70, 90, 120 };
+                unreadable.ownText = { 90, 100, 110 };
+                ShowLook(unreadable);
+                save(L"appearance-unreadable");
+                for (int percent : { 50, 0 })
+                {
+                    ShowOpacity(percent);
+                    save(L"appearance-opacity-" + std::to_wstring(percent));
+                }
+                ShowOpacity(LanguageState::BarStyleSetting().opacity);
+                ShowLook(before);
+                for (int i = 0; i < kColorCount; ++i)
+                {
+                    PickColor(i, true);
+                    if (ColorPicker::Window() != nullptr)
+                        save(L"color-picker-" + std::to_wstring(i), ColorPicker::Window());
+                    ColorPicker::Close();
+                }
             }
             if (page == kLanguage)
             {
@@ -2144,6 +2589,15 @@ namespace SettingsWindow
                 save(L"shortcuts-search-none");
             }
         }
+        DestroyWindow(g_window);
+        g_offScreen = true;
+        ShowSetup(instance, hooks);
+        g_offScreen = false;
+        if (g_window == nullptr)
+            return false;
+        save(L"setup-1-language");
+        ShowPage(kAppearance);
+        save(L"setup-2-appearance");
         DestroyWindow(g_window);
         return saved;
     }

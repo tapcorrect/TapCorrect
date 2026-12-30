@@ -8,7 +8,9 @@
 ; to "Start with Windows" (a task the user can untick) and starts it. The
 ; files and the text service are always there for the whole PC; the "Who is
 ; it for?" page (/STARTFOR=me or all in a silent install) chooses whose
-; sign-in starts the tray, without which nothing happens.
+; sign-in starts the tray, without which nothing happens. The languages and
+; the bar's look are asked by the tray at a user's first start
+; (SettingsWindow::ShowSetup).
 ; Updates and uninstalling never close the user's apps: the text service is
 ; loaded into every running app, so a file in use is renamed and deleted at
 ; the next restart instead (as build.ps1 does).
@@ -86,8 +88,6 @@ de.AutoStart=Mit Windows starten
 en.AutoStart=Start with Windows
 de.LaunchTray=TapCorrect jetzt starten
 en.LaunchTray=Start TapCorrect now
-de.OpenGuide=Kurzanleitung öffnen (eine Seite)
-en.OpenGuide=Open the quick guide (one page)
 de.Shortcuts=Kürzel ausschreiben (mfg wird zu „Mit freundlichen Grüßen“, später in den Einstellungen änderbar)
 en.Shortcuts=Write out shortcuts (brgds becomes "Best regards", can be changed later in the settings)
 de.ForWhomCaption=Für wen?
@@ -100,31 +100,6 @@ de.ForMe=Nur für mich
 en.ForMe=Only for me
 de.ForAll=Für alle Benutzer dieses PCs
 en.ForAll=For all users of this PC
-de.WrittenCaption=Ich schreibe auf
-en.WrittenCaption=I write in
-de.WrittenDescription=In welchen Sprachen schreibst du?
-en.WrittenDescription=Which languages do you write in?
-de.WrittenExplanation=Nur diese Sprachen werden beim Tippen erkannt, und Strg+Umschalt+W wechselt zwischen ihnen. Später in den Einstellungen änderbar.
-en.WrittenExplanation=Only these languages are recognized while you type, and Ctrl+Shift+W switches between them. Can be changed later in the settings.
-de.WrittenNone=Wähle mindestens eine Sprache aus.
-en.WrittenNone=Choose at least one language.
-de.ColorCaption=Farbe
-en.ColorCaption=Color
-de.ColorDescription=Welche Farbe soll das Wort haben, das die Leertaste nimmt?
-en.ColorDescription=Which color should the word have that Space takes?
-de.ColorStrong=Kräftige Farben
-en.ColorStrong=Strong colors
-de.ColorNote=Später in den Einstellungen änderbar.
-en.ColorNote=Can be changed later in the settings.
-; The preview: what the bar really shows for this text.
-de.PreviewText=Das ist schö
-en.PreviewText=You hav
-de.PreviewTyped="schö"
-en.PreviewTyped="hav"
-de.PreviewMiddle=schön
-en.PreviewMiddle=have
-de.PreviewRight=schöne
-en.PreviewRight=haven't
 
 [Tasks]
 Name: "autostart"; Description: "{cm:AutoStart}"
@@ -164,9 +139,6 @@ Root: HKLM; Subkey: "Software\PredictiveInput"; Flags: uninsdeletekey dontcreate
 Filename: "{app}\PredictiveInputTray.exe"; Parameters: "--register-update-task"; Flags: runhidden waituntilterminated
 ; As the user, not elevated like the installer itself.
 Filename: "{app}\PredictiveInputTray.exe"; Description: "{cm:LaunchTray}"; Flags: nowait postinstall runasoriginaluser skipifsilent
-; The one-page guide on the website (not on a silent update).
-Filename: "https://tapcorrect.com/anleitung"; Description: "{cm:OpenGuide}"; Languages: de; Flags: shellexec nowait postinstall runasoriginaluser skipifsilent
-Filename: "https://tapcorrect.com/en/guide"; Description: "{cm:OpenGuide}"; Languages: en; Flags: shellexec nowait postinstall runasoriginaluser skipifsilent
 ; A silent install by a user (not the update task, whose tray restarts
 ; itself): the tray it closed comes back.
 Filename: "{app}\PredictiveInputTray.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent and not IsSystemUpdate
@@ -266,155 +238,11 @@ begin
     RegDeleteValue(HKCU, 'Software\PredictiveInput', 'AutoStartOff');
 end;
 
-// The "I write in" page: one check box per language of the app's table
-// (installer.ps1 has AddTapCorrectLanguages written from it). Its bits are the
-// tray's "Languages" setting.
-// The Windows display language comes first (AddingDisplayLanguage), then
-// the others in the table's order, as in the settings window.
-var
-  WrittenPage: TInputOptionWizardPage;
-  LanguageBits: array of Integer;
-  LanguageWindowsIds: array of Integer;
-  AddingDisplayLanguage: Boolean;
-
-procedure AddLanguage(Index, WindowsLanguage: Integer; const Code, EnglishName, GermanName: String);
-var
-  Count: Integer;
-begin
-  if AddingDisplayLanguage <> ((GetUILanguage() and $3FF) = WindowsLanguage) then
-    Exit;
-  Count := GetArrayLength(LanguageBits);
-  SetArrayLength(LanguageBits, Count + 1);
-  SetArrayLength(LanguageWindowsIds, Count + 1);
-  LanguageBits[Count] := 1 shl Index;
-  LanguageWindowsIds[Count] := WindowsLanguage;
-  if ActiveLanguage = 'de' then
-    WrittenPage.Add(GermanName)
-  else
-    WrittenPage.Add(EnglishName);
-end;
-
-// The "Color" page's choices, from the app's table too (color_page.iss).
-var
-  ColorNames: array of String;
-  ColorSoft, ColorStrong: array of Integer;
-
-procedure AddColor(const EnglishName, GermanName: String; Soft, Strong: Integer);
-var
-  Count: Integer;
-begin
-  Count := GetArrayLength(ColorNames);
-  SetArrayLength(ColorNames, Count + 1);
-  SetArrayLength(ColorSoft, Count + 1);
-  SetArrayLength(ColorStrong, Count + 1);
-  ColorNames[Count] := EnglishName;
-  if ActiveLanguage = 'de' then
-    ColorNames[Count] := GermanName;
-  ColorSoft[Count] := Soft;
-  ColorStrong[Count] := Strong;
-end;
-
-#include TablesFile
-#include "color_page.iss"
-
-// Whether a keyboard layout of this user is in this language (its primary
-// language id). The preload list holds them as hex strings, "00000407".
-function HasKeyboardIn(WindowsLanguage: Integer): Boolean;
-var
-  Names: TArrayOfString;
-  I: Integer;
-  Layout: String;
-begin
-  Result := False;
-  if not RegGetValueNames(HKCU, 'Keyboard Layout\Preload', Names) then
-    Exit;
-  for I := 0 to GetArrayLength(Names) - 1 do
-  begin
-    if RegQueryStringValue(HKCU, 'Keyboard Layout\Preload', Names[I], Layout) and
-       ((StrToIntDef('$' + Layout, 0) and $3FF) = WindowsLanguage) then
-    begin
-      Result := True;
-      Exit;
-    end;
-  end;
-end;
-
-// Ticked at first: the Windows display language and the keyboard layouts'
-// languages; English if none of them is one the app has.
-procedure TickLikeThisPC();
-var
-  I: Integer;
-  Any: Boolean;
-begin
-  Any := False;
-  for I := 0 to GetArrayLength(LanguageBits) - 1 do
-  begin
-    WrittenPage.Values[I] := ((GetUILanguage() and $3FF) = LanguageWindowsIds[I]) or
-      HasKeyboardIn(LanguageWindowsIds[I]);
-    Any := Any or WrittenPage.Values[I];
-  end;
-  if not Any then
-    for I := 0 to GetArrayLength(LanguageBits) - 1 do
-      if LanguageWindowsIds[I] = $09 then
-        WrittenPage.Values[I] := True;
-end;
-
-// Shown only when this user has no language setting yet: an update keeps it.
-function HasLanguageSetting(): Boolean;
-begin
-  Result := RegValueExists(HKCU, 'Software\PredictiveInput', 'Languages');
-end;
-
-function ShouldSkipPage(PageID: Integer): Boolean;
-begin
-  Result := (WrittenPage <> nil) and (PageID = WrittenPage.ID) and
-    (IsSystemUpdate() or HasLanguageSetting());
-  if (ColorPage <> nil) and (PageID = ColorPage.ID) then
-    Result := IsSystemUpdate() or HasColorSetting();
-end;
-
-function WrittenBits(): Integer;
-var
-  I: Integer;
-begin
-  Result := 0;
-  for I := 0 to GetArrayLength(LanguageBits) - 1 do
-    if WrittenPage.Values[I] then
-      Result := Result or LanguageBits[I];
-end;
-
-function NextButtonClick(CurPageID: Integer): Boolean;
-begin
-  Result := True;
-  if (WrittenPage <> nil) and (CurPageID = WrittenPage.ID) and (WrittenBits() = 0) then
-  begin
-    MsgBox(CustomMessage('WrittenNone'), mbError, MB_OK);
-    Result := False;
-  end;
-end;
-
-// The page's first color would get the keyboard focus, and its frame looks
-// like a choice next to the chosen one: Next has it instead.
-procedure CurPageChanged(CurPageID: Integer);
-begin
-  if (ColorPage <> nil) and (CurPageID = ColorPage.ID) then
-    WizardForm.ActiveControl := WizardForm.NextButton;
-end;
-
 // Also over a /DIR= on the command line: the folder is never chosen.
 procedure InitializeWizard();
 begin
   WizardForm.DirEdit.Text := InstallDir('');
   CreateForWhomPage();
-  WrittenPage := CreateInputOptionPage(ForWhomPage.ID, CustomMessage('WrittenCaption'),
-    CustomMessage('WrittenDescription'), CustomMessage('WrittenExplanation'), False, False);
-  AddingDisplayLanguage := True;
-  AddTapCorrectLanguages();
-  AddingDisplayLanguage := False;
-  AddTapCorrectLanguages();
-  TickLikeThisPC();
-  AddTapCorrectColors();
-  CreateColorPage(WrittenPage.ID);
 end;
 
 // The tray app of the user running this, closed the way Windows closes it
@@ -465,14 +293,6 @@ begin
   end;
   if (CurStep = ssPostInstall) and not IsSystemUpdate() then
     RemoveOtherAutoStart();
-  // What the "I write in" page shows was chosen there (a silent install
-  // never shows it: the tray's defaults stay).
-  if (CurStep = ssPostInstall) and not WizardSilent() and not IsSystemUpdate() and
-     not HasLanguageSetting() then
-    RegWriteDWordValue(HKCU, 'Software\PredictiveInput', 'Languages', WrittenBits());
-  if (CurStep = ssPostInstall) and not WizardSilent() and not IsSystemUpdate() and
-     not HasColorSetting() then
-    SaveChosenColor();
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

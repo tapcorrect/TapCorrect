@@ -1,7 +1,7 @@
-/* The same bar as on Windows (src/ui/candidate_window.cpp): light gray,
-   rounded, a thin border and dividers, no shadow, light blue under the
-   mouse. The middle while Space takes it: white here, the user's color
-   from the engine on top of it (extension.js). Light in a dark theme too.
+/* The same bar as on Windows (src/ui/candidate_window.cpp): rounded, a thin
+   border and lines, no shadow, a color with a margin around it behind the
+   word Space takes. The colors here are the classic ones; those the user
+   picked come from the engine on top of them (extension.js).
    The shell draws the popup's background on its content box; the box
    pointer around it draws nothing here. */
 .tapcorrect-bar.candidate-popup-boxpointer {
@@ -23,43 +23,42 @@
   color: rgb(28, 28, 30);
 }
 
-/* The dividers: the segments 1px apart on their color. */
 .tapcorrect-bar .tapcorrect-segments {
-  spacing: 1px;
-  background-color: rgb(205, 205, 209);
-  border-radius: 9px;
+  spacing: 0;
 }
 
-.tapcorrect-bar .candidate-box {
-  padding: 10px 14px;
-  min-width: 24px;
+.tapcorrect-bar .candidate-box,
+.tapcorrect-bar .candidate-box:hover,
+.tapcorrect-bar .candidate-box:selected,
+.tapcorrect-bar .candidate-box:selected:hover {
+  padding: 4px;
   border-radius: 0;
-  background-color: rgb(224, 224, 227);
+  background-color: transparent;
   color: rgb(28, 28, 30);
   font-size: 11pt;
   font-weight: normal;
 }
 
+.tapcorrect-bar .tapcorrect-line {
+  width: 1px;
+  background-color: rgb(209, 209, 214);
+}
+
 .tapcorrect-bar .candidate-box .candidate-label {
+  padding: 6px 10px;
+  min-width: 24px;
+  border-radius: 6px;
   text-align: center;
 }
 
-.tapcorrect-bar .candidate-box:hover {
-  background-color: rgb(222, 233, 255);
-  color: rgb(28, 28, 30);
+.tapcorrect-bar .tapcorrect-compact .candidate-box,
+.tapcorrect-bar .tapcorrect-compact .candidate-box:hover,
+.tapcorrect-bar .tapcorrect-compact .candidate-box:selected,
+.tapcorrect-bar .tapcorrect-compact .candidate-box:selected:hover {
+  font-size: 10pt;
 }
 
-.tapcorrect-bar .candidate-box:selected,
-.tapcorrect-bar .candidate-box:selected:hover {
-  background-color: rgb(255, 255, 255);
-  color: rgb(28, 28, 30);
-}
-
-/* Inside the 1px border the corners are 9px round. */
-.tapcorrect-bar .candidate-box.tapcorrect-first {
-  border-radius: 9px 0 0 9px;
-}
-
-.tapcorrect-bar .candidate-box.tapcorrect-last {
-  border-radius: 0 9px 9px 0;
+.tapcorrect-bar .tapcorrect-compact .candidate-box .candidate-label {
+  padding: 2px 6px;
+  min-width: 20px;
 }

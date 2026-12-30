@@ -12,17 +12,18 @@ namespace Bar
         return static_cast<int>(rounded);
     }
 
-    int FontPixels(int dpi)
+    int FontPixels(int dpi, bool compact)
     {
-        long long product = static_cast<long long>(kPointSize) * dpi;
+        long long product = static_cast<long long>(MetricsFor(compact).pointSize) * dpi;
         return static_cast<int>((product + 36) / 72);
     }
 
-    Layout LayOut(const std::array<Size, 3> &textSizes, int dpi, bool mirrored)
+    Layout LayOut(const std::array<Size, 3> &textSizes, int dpi, bool mirrored, bool compact)
     {
-        int paddingX = Scale(kPaddingX, dpi);
-        int paddingY = Scale(kPaddingY, dpi);
-        int minSegmentWidth = Scale(kMinSegmentWidth, dpi);
+        const Metrics metrics = MetricsFor(compact);
+        int paddingX = Scale(metrics.paddingX, dpi);
+        int paddingY = Scale(metrics.paddingY, dpi);
+        int minSegmentWidth = Scale(metrics.minSegmentWidth, dpi);
 
         Layout layout;
         int x = 0;
@@ -43,9 +44,15 @@ namespace Bar
         return layout;
     }
 
-    Point Place(const Rect &caret, Size bar, const Rect &workArea, int dpi)
+    Rect Highlight(const Rect &segment, int dpi)
     {
-        int margin = Scale(kMargin, dpi);
+        const int inset = Scale(kHighlightInset, dpi);
+        return { segment.left + inset, segment.top + inset, segment.right - inset, segment.bottom - inset };
+    }
+
+    Point Place(const Rect &caret, Size bar, const Rect &workArea, int dpi, bool compact)
+    {
+        int margin = Scale(MetricsFor(compact).margin, dpi);
         int caretCenterX = (caret.left + caret.right) / 2;
         int x = caretCenterX - bar.width / 2;
         int y = caret.top - bar.height - margin;

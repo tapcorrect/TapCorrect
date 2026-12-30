@@ -4,8 +4,10 @@
 #include "process_security.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -61,10 +63,63 @@ namespace
         LONG hinglish;
         // Languages::Spelling (ReadSpelling).
         LONG spelling;
+        // The bar's design (BarLook::Design).
+        LONG barDesign;
+        // 1: the small bar.
+        LONG barIsCompact;
+        // How much of its background is missing, in percent: 0, what a new
+        // section starts with, is the solid bar.
+        LONG barClear;
+        // The colors of the user's own (0xRRGGBB): the highlight while
+        // highlightColor says so, and the three of the own design
+        // (barOwnHighlight -1: the accent color).
+        LONG highlightOwnColor;
+        LONG barOwnBackground;
+        LONG barOwnText;
+        LONG barOwnHighlight;
     };
 
     HANDLE g_mappingHandle = nullptr;
     volatile SharedState *g_mappedState = nullptr;
+
+    // The own highlight's number while it follows the accent color.
+    constexpr long kFollowsAccent = -1;
+
+    BarLook::Choice MakeChoice(long design, long highlight, long strong, long highlightColor, long background, long text,
+        long ownHighlight)
+    {
+        BarLook::Choice choice;
+        choice.design = BarLook::ToDesign(design);
+        choice.highlight = static_cast<int>(highlight);
+        choice.strong = strong != 0;
+        choice.highlightColor = BarLook::FromNumber(highlightColor);
+        choice.ownBackground = BarLook::FromNumber(background);
+        choice.ownText = BarLook::FromNumber(text);
+        if (ownHighlight != kFollowsAccent)
+            choice.ownHighlight = BarLook::FromNumber(ownHighlight);
+        return choice;
+    }
+
+    long OwnHighlightNumber(const BarLook::Choice &choice)
+    {
+        return choice.ownHighlight ? BarLook::ToNumber(*choice.ownHighlight) : kFollowsAccent;
+    }
+
+    void PublishBarStyle(volatile SharedState *state, const LanguageState::BarStyle &style)
+    {
+        const BarLook::Choice &choice = style.colors;
+        state->barIsCompact = style.compact ? 1 : 0;
+        state->barClear = 100 - style.opacity;
+        state->highlightColor = choice.highlight;
+        state->highlightStrong = choice.strong ? 1 : 0;
+        state->highlightOwnColor = BarLook::ToNumber(choice.highlightColor);
+        state->barOwnBackground = BarLook::ToNumber(choice.ownBackground);
+        state->barOwnText = BarLook::ToNumber(choice.ownText);
+        state->barOwnHighlight = OwnHighlightNumber(choice);
+        // Last: an app reading meanwhile has the own colors before the
+        // design that needs them.
+        state->barDesign = static_cast<LONG>(choice.design);
+    }
 
     unsigned short WindowsLanguage()
     {
@@ -203,8 +258,6 @@ namespace
             g_mappedState->showPopup = ReadShowPopupFromRegistry() ? 1 : 0;
             // Not the number the tray before this one had.
             g_mappedState->exclusionsVersion = static_cast<LONG>(GetTickCount64() & 0x3FFFFFFF) + 1;
-            g_mappedState->highlightColor = static_cast<LONG>(ReadDwordFromRegistry(L"HighlightColor", HighlightColors::kDefault));
-            g_mappedState->highlightStrong = static_cast<LONG>(ReadDwordFromRegistry(L"HighlightStrong", HighlightColors::kDefaultStrong));
             g_mappedState->learnedWordsVersion = 1;
             g_mappedState->diagnostics = static_cast<LONG>(ReadDwordFromRegistry(L"Diagnostics", 0));
             g_mappedState->autoDetectOff = ReadDwordFromRegistry(L"AutoDetectLanguage", 1) == 0 ? 1 : 0;
@@ -212,6 +265,7 @@ namespace
             g_mappedState->languages = static_cast<LONG>(LanguageState::LanguagesSetting());
             g_mappedState->hinglish = LanguageState::IsHinglishSetting() ? 1 : 0;
             g_mappedState->spelling = static_cast<LONG>(LanguageState::SpellingSetting());
+            PublishBarStyle(g_mappedState, LanguageState::BarStyleSetting());
         }
     }
 
@@ -441,6 +495,26 @@ namespace LanguageState
         return ValidLanguages(ReadDwordFromRegistry(L"Languages", fallback));
     }
 
+    bool IsNewUser()
+    {
+        for (const wchar_t *name : { kRegistryValueName, L"Languages" })
+        {
+            if (RegGetValueW(HKEY_CURRENT_USER, kRegistryKeyPath, name, RRF_RT_ANY, nullptr, nullptr, nullptr) == ERROR_SUCCESS)
+                return false;
+        }
+        return true;
+    }
+
+    unsigned DetectedLanguages()
+    {
+        std::vector<HKL> layouts(static_cast<size_t>((std::max)(GetKeyboardLayoutList(0, nullptr), 0)));
+        layouts.resize(static_cast<size_t>(GetKeyboardLayoutList(static_cast<int>(layouts.size()), layouts.data())));
+        std::vector<unsigned short> keyboards;
+        for (HKL layout : layouts)
+            keyboards.push_back(static_cast<unsigned short>(PRIMARYLANGID(LOWORD(reinterpret_cast<UINT_PTR>(layout)))));
+        return Languages::DetectedOn(WindowsLanguage(), keyboards);
+    }
+
     void WriteLanguages(unsigned languages)
     {
         languages = ValidLanguages(languages);
@@ -573,41 +647,57 @@ namespace LanguageState
 
 namespace LanguageState
 {
-    Highlight ReadHighlight()
+    BarStyle BarStyleSetting()
     {
-        HANDLE mapping = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
-        if (mapping == nullptr)
-            return HighlightSetting(); // tray app not running yet
-
-        Highlight result = HighlightSetting();
-        LPVOID view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedState));
-        if (view != nullptr)
-        {
-            const SharedState *state = static_cast<const SharedState *>(view);
-            result.color = state->highlightColor;
-            result.strong = state->highlightStrong != 0;
-            UnmapViewOfFile(view);
-        }
-        CloseHandle(mapping);
-        return result;
+        const BarLook::Choice none;
+        auto read = [](const wchar_t *name, long fallback)
+        { return static_cast<long>(ReadDwordFromRegistry(name, static_cast<DWORD>(fallback))); };
+        BarStyle style;
+        style.colors = MakeChoice(read(L"BarDesign", none.design), read(L"HighlightColor", none.highlight),
+            read(L"HighlightStrong", none.strong), read(L"HighlightOwnColor", BarLook::ToNumber(none.highlightColor)),
+            read(L"BarOwnBackground", BarLook::ToNumber(none.ownBackground)), read(L"BarOwnText", BarLook::ToNumber(none.ownText)),
+            read(L"BarOwnHighlight", kFollowsAccent));
+        style.compact = read(L"BarCompact", 0) != 0;
+        style.opacity = static_cast<int>(std::clamp(read(L"BarOpacityPercent", 100), 0L, 100L));
+        return style;
     }
 
-    Highlight HighlightSetting()
+    void WriteBarStyle(const BarStyle &style)
     {
-        return { static_cast<int>(ReadDwordFromRegistry(L"HighlightColor", HighlightColors::kDefault)),
-                 ReadDwordFromRegistry(L"HighlightStrong", HighlightColors::kDefaultStrong) != 0 };
-    }
-
-    void WriteHighlight(const Highlight &highlight)
-    {
-        WriteDwordToRegistry(L"HighlightColor", static_cast<DWORD>(highlight.color));
-        WriteDwordToRegistry(L"HighlightStrong", highlight.strong ? 1 : 0);
+        const BarLook::Choice &choice = style.colors;
+        auto write = [](const wchar_t *name, long value) { WriteDwordToRegistry(name, static_cast<DWORD>(value)); };
+        write(L"HighlightColor", choice.highlight);
+        write(L"HighlightStrong", choice.strong ? 1 : 0);
+        write(L"HighlightOwnColor", BarLook::ToNumber(choice.highlightColor));
+        write(L"BarOwnBackground", BarLook::ToNumber(choice.ownBackground));
+        write(L"BarOwnText", BarLook::ToNumber(choice.ownText));
+        write(L"BarOwnHighlight", OwnHighlightNumber(choice));
+        write(L"BarDesign", choice.design);
+        write(L"BarCompact", style.compact ? 1 : 0);
+        write(L"BarOpacityPercent", style.opacity);
         EnsureMappingOpenForWrite();
         if (g_mappedState != nullptr)
-        {
-            g_mappedState->highlightColor = highlight.color;
-            g_mappedState->highlightStrong = highlight.strong ? 1 : 0;
-        }
+            PublishBarStyle(g_mappedState, style);
+    }
+
+    BarStyle ReadBarStyle()
+    {
+        // The registry only while there is no tray to ask: this runs on
+        // every key that shows the bar.
+        HANDLE section = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
+        const void *view = section != nullptr ? MapViewOfFile(section, FILE_MAP_READ, 0, 0, sizeof(SharedState)) : nullptr;
+        if (section != nullptr)
+            CloseHandle(section);
+        if (view == nullptr)
+            return BarStyleSetting();
+        const SharedState now = *static_cast<const SharedState *>(view);
+        UnmapViewOfFile(view);
+        BarStyle style;
+        style.colors = MakeChoice(now.barDesign, now.highlightColor, now.highlightStrong, now.highlightOwnColor,
+            now.barOwnBackground, now.barOwnText, now.barOwnHighlight);
+        style.compact = now.barIsCompact != 0;
+        style.opacity = 100 - static_cast<int>(std::clamp<LONG>(now.barClear, 0, 100));
+        return style;
     }
 }
 

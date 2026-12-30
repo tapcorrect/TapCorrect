@@ -5,10 +5,10 @@
 #include <array>
 #include <optional>
 
-#include "../ui/highlight_palette.h"
+#include "../ui/bar_look.h"
 
-// The colors of "Highlight color" (src/ui/highlight_palette.h) as Windows
-// uses them: COLORREF values, and the accent color from Windows' settings.
+// The bar's look (src/ui/bar_look.h) as Windows uses it: COLORREF values,
+// and the accent color and dark mode from Windows' settings.
 // Shared by the tray (menu, settings) and the text service (drawing); the
 // choice itself travels via LanguageState.
 namespace HighlightColors
@@ -44,28 +44,38 @@ namespace HighlightColors
         return presets;
     }();
 
-    struct Colors
+    // Windows' accent color (DWM's AccentColor, 0xAABBGGRR), if it has one.
+    inline std::optional<Bar::Color> SystemAccent()
     {
-        COLORREF fill;
-        COLORREF text;
-    };
-
-    // Fill and text color for a preset (HighlightPalette::Resolve) with the
-    // current Windows accent (DWM's AccentColor, 0xAABBGGRR). The
-    // installer's preview does the same (packaging/color_page.iss,
-    // ResolveColor).
-    inline Colors Resolve(int preset, bool strong)
-    {
-        std::optional<Bar::Color> accent;
         DWORD value = 0;
         DWORD size = sizeof(value);
-        if (preset == kAccent && RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor",
-                RRF_RT_REG_DWORD, nullptr, &value, &size) == ERROR_SUCCESS)
+        if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor", RRF_RT_REG_DWORD, nullptr,
+                &value, &size) != ERROR_SUCCESS)
         {
-            accent = Bar::Color{ static_cast<unsigned char>(value & 0xFF), static_cast<unsigned char>((value >> 8) & 0xFF),
-                static_cast<unsigned char>((value >> 16) & 0xFF) };
+            return std::nullopt;
         }
-        HighlightPalette::Colors colors = HighlightPalette::Resolve(preset, strong, accent);
-        return { ToColorRef(colors.fill), ToColorRef(colors.text) };
+        return Bar::Color{ GetRValue(value), GetGValue(value), GetBValue(value) };
+    }
+
+    // Whether Windows' apps are dark. Asked at most every two seconds: this
+    // runs with every key that shows the bar.
+    inline bool AppsAreDark()
+    {
+        thread_local ULONGLONG askedAt = 0;
+        thread_local bool dark = false;
+        if (askedAt != 0 && GetTickCount64() - askedAt < 2000)
+            return dark;
+        DWORD light = 1, size = sizeof(light);
+        RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
+        dark = light == 0;
+        askedAt = GetTickCount64();
+        return dark;
+    }
+
+    // How the bar looks now with this choice.
+    inline BarLook::Look Resolve(const BarLook::Choice &choice)
+    {
+        return BarLook::Resolve(choice, choice.design == BarLook::kAuto && AppsAreDark(), SystemAccent());
     }
 }

@@ -1,10 +1,13 @@
 #include "candidate_window.h"
 
+#include "bar_alpha.h"
 #include "bar_geometry.h"
 
 #include <windowsx.h>
 #include <shellscalingapi.h>
 #include <algorithm>
+#include <cstdint>
+#include <vector>
 
 namespace
 {
@@ -15,11 +18,6 @@ namespace
     {
         return RGB(color.r, color.g, color.b);
     }
-    constexpr COLORREF kBackgroundColor = ToColorRef(Bar::kBackground);
-    constexpr COLORREF kBorderColor = ToColorRef(Bar::kBorder);
-    constexpr COLORREF kTextColor = ToColorRef(Bar::kText);
-    constexpr COLORREF kHoverColor = ToColorRef(Bar::kHover);
-    constexpr COLORREF kDividerColor = ToColorRef(Bar::kDivider);
 
     int Scale(int valueAt96Dpi, UINT dpi)
     {
@@ -29,6 +27,58 @@ namespace
     RECT ToRect(const Bar::Rect &rect)
     {
         return RECT{ rect.left, rect.top, rect.right, rect.bottom };
+    }
+
+    // A picture in memory to paint on.
+    class Canvas
+    {
+    public:
+        Canvas(int width, int height) : _dc(CreateCompatibleDC(nullptr))
+        {
+            BITMAPINFO info{};
+            info.bmiHeader = { sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB };
+            void *bits = nullptr;
+            _bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+            if (_bitmap != nullptr)
+                _old = SelectObject(_dc, _bitmap);
+            pixels = static_cast<uint32_t *>(bits);
+        }
+        ~Canvas()
+        {
+            if (_bitmap != nullptr)
+            {
+                SelectObject(_dc, _old);
+                DeleteObject(_bitmap);
+            }
+            DeleteDC(_dc);
+        }
+        Canvas(const Canvas &) = delete;
+        Canvas &operator=(const Canvas &) = delete;
+
+        HDC Dc() const { return _dc; }
+        uint32_t *pixels = nullptr; // null when there was no memory
+
+    private:
+        HDC _dc;
+        HBITMAP _bitmap = nullptr;
+        HGDIOBJ _old = nullptr;
+    };
+
+    // A filled rectangle with smooth round corners; GDI's have steps.
+    void FillRounded(uint32_t *pixels, int stride, const Bar::Rect &rect, int radius, Bar::Color color)
+    {
+        const int width = rect.right - rect.left, height = rect.bottom - rect.top;
+        for (int y = 0; y < height; ++y)
+        {
+            uint32_t *row = pixels + static_cast<ptrdiff_t>(rect.top + y) * stride + rect.left;
+            for (int x = 0; x < width; ++x)
+            {
+                const double part = BarAlpha::Coverage(x, y, width, height, radius);
+                auto mix = [part](int below, int above) { return static_cast<uint32_t>(below + (above - below) * part + 0.5); };
+                const uint32_t pixel = row[x];
+                row[x] = mix(pixel >> 16 & 0xFF, color.r) << 16 | mix(pixel >> 8 & 0xFF, color.g) << 8 | mix(pixel & 0xFF, color.b);
+            }
+        }
     }
 
     // The bar is per-monitor DPI aware whatever the app it runs in is
@@ -135,28 +185,32 @@ void CandidateWindow::EnsureWindow()
         SetWindowLongPtrW(_hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
 }
 
-void CandidateWindow::UpdateFontForDpi(UINT dpi)
+void CandidateWindow::UpdateFont(UINT dpi)
 {
-    if (_font != nullptr && _fontDpi == dpi)
+    // ClearType's colored edges need a solid background.
+    const bool smooth = IsSeeThrough();
+    if (_font != nullptr && _fontDpi == dpi && _fontCompact == _compact && _fontSmooth == smooth)
         return;
 
     if (_font != nullptr)
         DeleteObject(_font);
 
     LOGFONTW lf{};
-    lf.lfHeight = -Bar::FontPixels(static_cast<int>(dpi));
+    lf.lfHeight = -Bar::FontPixels(static_cast<int>(dpi), _compact);
     lf.lfWeight = FW_NORMAL;
     lf.lfCharSet = DEFAULT_CHARSET;
-    lf.lfQuality = CLEARTYPE_QUALITY;
+    lf.lfQuality = smooth ? ANTIALIASED_QUALITY : CLEARTYPE_QUALITY;
     wcscpy_s(lf.lfFaceName, L"Segoe UI");
 
     _font = CreateFontIndirectW(&lf);
     _fontDpi = dpi;
+    _fontCompact = _compact;
+    _fontSmooth = smooth;
 }
 
 void CandidateWindow::Layout(UINT dpi)
 {
-    UpdateFontForDpi(dpi);
+    UpdateFont(dpi);
 
     HDC dc = GetDC(nullptr);
     HFONT oldFont = static_cast<HFONT>(SelectObject(dc, _font));
@@ -171,7 +225,7 @@ void CandidateWindow::Layout(UINT dpi)
     SelectObject(dc, oldFont);
     ReleaseDC(nullptr, dc);
 
-    Bar::Layout layout = Bar::LayOut(textSizes, static_cast<int>(dpi), _mirrored);
+    Bar::Layout layout = Bar::LayOut(textSizes, static_cast<int>(dpi), _mirrored, _compact);
     _dividers = layout.dividers;
     for (int i = 0; i < 3; ++i)
         _segmentRects[i] = ToRect(layout.segments[i]);
@@ -198,9 +252,26 @@ void CandidateWindow::ShowAt(const RECT &caretRect)
         Bar::Rect{ caretRect.left, caretRect.top, caretRect.right, caretRect.bottom },
         Bar::Size{ _barSize.cx, _barSize.cy },
         Bar::Rect{ workArea.left, workArea.top, workArea.right, workArea.bottom },
-        static_cast<int>(dpi));
+        static_cast<int>(dpi), _compact);
     int x = place.x;
     int y = place.y;
+
+    // Off again clears what a see-through bar left (its next drawing sets
+    // the whole picture anew).
+    const LONG_PTR style = GetWindowLongPtrW(_hwnd, GWL_EXSTYLE);
+    const LONG_PTR wanted = IsSeeThrough() ? style | WS_EX_LAYERED : style & ~static_cast<LONG_PTR>(WS_EX_LAYERED);
+    if (style != wanted)
+        SetWindowLongPtrW(_hwnd, GWL_EXSTYLE, wanted);
+
+    if (IsSeeThrough())
+    {
+        // Its corners come with the picture, drawn before it is shown.
+        SetWindowRgn(_hwnd, nullptr, FALSE);
+        SetWindowPos(_hwnd, HWND_TOPMOST, x, y, _barSize.cx, _barSize.cy, SWP_NOACTIVATE | SWP_NOREDRAW);
+        PresentSeeThrough();
+        ShowWindow(_hwnd, SW_SHOWNOACTIVATE);
+        return;
+    }
 
     SetWindowPos(_hwnd, HWND_TOPMOST, x, y, _barSize.cx, _barSize.cy,
         SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -240,49 +311,87 @@ void CandidateWindow::SetHoveredIndex(int index)
     if (_hoveredIndex == index)
         return;
     _hoveredIndex = index;
-    if (_hwnd != nullptr)
+    Redraw();
+}
+
+void CandidateWindow::Redraw()
+{
+    if (_hwnd == nullptr || !IsWindowVisible(_hwnd))
+        return;
+    if (IsSeeThrough())
+        PresentSeeThrough();
+    else
         InvalidateRect(_hwnd, nullptr, FALSE);
 }
 
-void CandidateWindow::Paint(HDC hdc)
+void CandidateWindow::PresentSeeThrough()
 {
-    RECT client;
-    GetClientRect(_hwnd, &client);
+    const int width = _barSize.cx, height = _barSize.cy;
+    if (width <= 0 || height <= 0)
+        return;
+    Canvas canvas(width, height);
+    uint32_t *pixels = canvas.pixels;
+    if (pixels == nullptr)
+        return;
+    const size_t count = static_cast<size_t>(width) * static_cast<size_t>(height);
 
-    HBRUSH bg = CreateSolidBrush(kBackgroundColor);
-    FillRect(hdc, &client, bg);
-    DeleteObject(bg);
+    auto picture = [&](uint32_t start, Part part)
+    {
+        std::fill(pixels, pixels + count, start);
+        Paint(canvas.Dc(), pixels, part);
+        GdiFlush();
+        return std::vector<uint32_t>(pixels, pixels + count);
+    };
+    const std::vector<uint32_t> whole = picture(0, Part::Whole);
+    const std::vector<uint32_t> onBlack = picture(0, Part::Solid);
+    const std::vector<uint32_t> onWhite = picture(0xFFFFFF, Part::Solid);
+    BarAlpha::Compose(whole.data(), onBlack.data(), onWhite.data(), pixels, width, height, _opacity,
+        Scale(Bar::kCornerRadius, _fontDpi));
+
+    POINT source{};
+    SIZE size{ width, height };
+    BLENDFUNCTION blend{ AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+    UpdateLayeredWindow(_hwnd, nullptr, nullptr, &size, canvas.Dc(), &source, 0, &blend, ULW_ALPHA);
+}
+
+void CandidateWindow::Paint(HDC hdc, uint32_t *pixels, Part part)
+{
+    const RECT client{ 0, 0, _barSize.cx, _barSize.cy };
+    const BarLook::Palette &palette = _look.palette;
+    const COLORREF textColor = ToColorRef(palette.text);
+
+    if (part == Part::Whole)
+    {
+        HBRUSH bg = CreateSolidBrush(ToColorRef(palette.background));
+        FillRect(hdc, &client, bg);
+        DeleteObject(bg);
+    }
 
     HFONT oldFont = static_cast<HFONT>(SelectObject(hdc, _font));
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, kTextColor);
+    SetTextColor(hdc, textColor);
 
     for (int i = 0; i < 3; ++i)
     {
         const RECT &seg = _segmentRects[i];
-        if (i == 1 && _middleActive)
+        // Persistent (not just under the mouse) for a live correction Space
+        // will apply, in the color picked in the settings.
+        const bool active = i == 1 && _middleActive;
+        if (active || i == _hoveredIndex)
         {
-            // Persistent (not just on-hover) highlight for a live correction
-            // Space will apply, in the color picked in the tray.
-            HBRUSH activeBrush = CreateSolidBrush(_activeFill);
-            FillRect(hdc, &seg, activeBrush);
-            DeleteObject(activeBrush);
-        }
-        else if (i == _hoveredIndex)
-        {
-            HBRUSH hoverBrush = CreateSolidBrush(kHoverColor);
-            FillRect(hdc, &seg, hoverBrush);
-            DeleteObject(hoverBrush);
+            GdiFlush();
+            FillRounded(pixels, _barSize.cx, Bar::Highlight({ seg.left, seg.top, seg.right, seg.bottom }, static_cast<int>(_fontDpi)),
+                Scale(Bar::kHighlightRadius, _fontDpi), active ? _look.active.fill : palette.hover);
         }
 
-        SetTextColor(hdc, (i == 1 && _middleActive) ? _activeText : kTextColor);
+        SetTextColor(hdc, active ? ToColorRef(_look.active.text) : textColor);
         RECT textRect = seg;
         DrawTextW(hdc, _candidates[i].c_str(), static_cast<int>(_candidates[i].size()),
             &textRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
 
-        if (i < 2)
+        if (i < 2 && part == Part::Whole)
         {
-            HPEN dividerPen = CreatePen(PS_SOLID, 1, kDividerColor);
+            HPEN dividerPen = CreatePen(PS_SOLID, 1, ToColorRef(palette.divider));
             HPEN oldPen = static_cast<HPEN>(SelectObject(hdc, dividerPen));
             MoveToEx(hdc, _dividers[i], 0, nullptr);
             LineTo(hdc, _dividers[i], client.bottom);
@@ -292,12 +401,14 @@ void CandidateWindow::Paint(HDC hdc)
     }
 
     SelectObject(hdc, oldFont);
+    if (part == Part::Solid)
+        return;
 
     // A subtle rounded border rather than a bold rectangle - the window's
     // own region (set in ShowAt) already clips it to the same rounded
     // shape, so this just needs to trace that same outline.
     int cornerDiameter = 2 * Scale(Bar::kCornerRadius, _fontDpi);
-    HPEN borderPen = CreatePen(PS_SOLID, 1, kBorderColor);
+    HPEN borderPen = CreatePen(PS_SOLID, 1, ToColorRef(palette.border));
     HPEN oldPen = static_cast<HPEN>(SelectObject(hdc, borderPen));
     HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(hdc, GetStockObject(NULL_BRUSH)));
     RoundRect(hdc, 0, 0, client.right, client.bottom, cornerDiameter, cornerDiameter);
@@ -314,20 +425,19 @@ LRESULT CandidateWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(_hwnd, &ps);
+        if (IsSeeThrough())
+        {
+            EndPaint(_hwnd, &ps); // drawn by PresentSeeThrough
+            return 0;
+        }
 
         // Double-buffer to avoid flicker on repaint.
-        RECT client;
-        GetClientRect(_hwnd, &client);
-        HDC memDc = CreateCompatibleDC(hdc);
-        HBITMAP memBitmap = CreateCompatibleBitmap(hdc, client.right, client.bottom);
-        HBITMAP oldBitmap = static_cast<HBITMAP>(SelectObject(memDc, memBitmap));
-
-        Paint(memDc);
-        BitBlt(hdc, 0, 0, client.right, client.bottom, memDc, 0, 0, SRCCOPY);
-
-        SelectObject(memDc, oldBitmap);
-        DeleteObject(memBitmap);
-        DeleteDC(memDc);
+        Canvas canvas(_barSize.cx, _barSize.cy);
+        if (canvas.pixels != nullptr)
+        {
+            Paint(canvas.Dc(), canvas.pixels, Part::Whole);
+            BitBlt(hdc, 0, 0, _barSize.cx, _barSize.cy, canvas.Dc(), 0, 0, SRCCOPY);
+        }
 
         EndPaint(_hwnd, &ps);
         return 0;
@@ -392,12 +502,9 @@ catch (...)
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-void CandidateWindow::SetActiveColors(COLORREF fill, COLORREF text)
+void CandidateWindow::SetAppearance(const BarLook::Look &look, bool compact, int opacity)
 {
-    if (fill == _activeFill && text == _activeText)
-        return;
-    _activeFill = fill;
-    _activeText = text;
-    if (_hwnd != nullptr)
-        InvalidateRect(_hwnd, nullptr, FALSE);
+    _look = look;
+    _compact = compact;
+    _opacity = std::clamp(opacity, 0, 100);
 }

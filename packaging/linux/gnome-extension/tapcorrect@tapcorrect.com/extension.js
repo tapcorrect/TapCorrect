@@ -1,7 +1,7 @@
 // GNOME Shell draws the candidate list of every IBus input method itself
 // (ui/ibusCandidatePopup.js): a list under the cursor, aligned to its left.
 // While TapCorrect is the input source, this turns it into TapCorrect's
-// bar: three segments in one rounded light bar, centered above the cursor
+// bar: three segments in one rounded bar, centered above the cursor
 // (below only when there is no room above), the middle highlighted when
 // Space takes it. Nothing changes for other input methods.
 //
@@ -10,7 +10,6 @@
 // engine is told.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import IBus from 'gi://IBus';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -22,6 +21,7 @@ import * as Keyboard from 'resource:///org/gnome/shell/ui/status/keyboard.js';
 const ENGINE = 'tapcorrect';
 const STYLE = 'tapcorrect-bar';
 const AREA_STYLE = 'tapcorrect-segments';
+const COMPACT_STYLE = 'tapcorrect-compact';
 const SLOTS = 3;
 const MIDDLE = 1;
 // How long after being switched on the shell's current source may still
@@ -57,8 +57,8 @@ export default class TapCorrectBar extends Extension {
             });
         });
 
-        // The shell shows the candidates' text only; the middle's colors come
-        // with it as text attributes. A restarted IBus brings a new service.
+        // The shell shows the candidates' text only; the colors come with it
+        // as text attributes. A restarted IBus brings a new service.
         this._setPanelService = this._popup.setPanelService;
         this._popup.setPanelService = service => {
             this._watch(null);
@@ -66,6 +66,19 @@ export default class TapCorrectBar extends Extension {
             this._watch(service);
         };
         this._watch(this._popup._panelService);
+
+        // The lines between the words. (The shell draws no border on one side
+        // of a box only.)
+        const area = this._popup._candidateArea;
+        this._lines = area._candidateBoxes.slice(1, SLOTS).map(box => {
+            const line = new St.Widget({style_class: 'tapcorrect-line', visible: false, y_expand: true});
+            area.insert_child_below(line, box);
+            return line;
+        });
+
+        // The word under the mouse gets a color too.
+        this._hovers = this._popup._candidateArea._candidateBoxes.slice(0, SLOTS)
+            .map(box => [box, box.connect('notify::hover', () => this._style())]);
 
         this._sourceChanged = this._sources.connect('current-source-changed', () => this._follow());
         this._follow();
@@ -162,12 +175,18 @@ export default class TapCorrectBar extends Extension {
         this._later = 0;
         if (this._popup) {
             this._watch(null);
+            for (const [box, id] of this._hovers)
+                box.disconnect(id);
+            for (const line of this._lines)
+                line.destroy();
             delete this._popup.setPanelService;
             this._popup._dummyCursor.disconnect(this._cursorMoved);
             const boxPointer = this._boxPointer();
             delete boxPointer.setPosition;
             boxPointer._userArrowSide = this._arrowSide;
         }
+        this._hovers = null;
+        this._lines = null;
         this._popup = null;
         this._sources = null;
     }
@@ -180,23 +199,63 @@ export default class TapCorrectBar extends Extension {
             this._tableUpdated = service.connect('update-lookup-table', (_service, table) => this._paint(table));
     }
 
-    // The middle in the color the engine names, while Space takes it.
+    // How the bar looks, as the engine names it (src/linux/ibus_engine.cpp):
+    // the highlight's colors on the middle word, the rest on the first label.
+    _read(table) {
+        if (!this._ours || table?.get_number_of_candidates() !== SLOTS)
+            return null;
+        const numbers = text => {
+            const attributes = text?.get_attributes();
+            const found = [];
+            for (let i = 0, attribute; (attribute = attributes?.get(i)); ++i)
+                found.push(attribute.get_value());
+            return found;
+        };
+        const bar = numbers(table.get_label(0));
+        if (bar.length !== 7)
+            return null;
+        const [background, border, divider, hover, text, compact, opacity] = bar;
+        const active = table.is_cursor_visible() ? numbers(table.get_candidate(MIDDLE)) : [];
+        return {background, border, divider, hover, text, compact: compact === 1, opacity, active: active.length === 2 ? active : null};
+    }
+
     _paint(table) {
-        const middle = this._popup._candidateArea._candidateBoxes[MIDDLE];
-        let style = null;
-        if (this._ours && table?.is_cursor_visible() && table.get_number_of_candidates() === SLOTS) {
-            const attributes = table.get_candidate(MIDDLE).get_attributes();
-            const names = new Map([[IBus.AttrType.BACKGROUND, 'background-color'], [IBus.AttrType.FOREGROUND, 'color']]);
-            const parts = [];
-            for (let i = 0, attribute; (attribute = attributes?.get(i)); ++i) {
-                const name = names.get(attribute.get_attr_type());
-                if (name)
-                    parts.push(`${name}: #${(attribute.get_value() & 0xffffff).toString(16).padStart(6, '0')};`);
-            }
-            style = parts.length > 0 ? parts.join(' ') : null;
+        this._look = this._read(table);
+        this._style();
+    }
+
+    _style() {
+        const look = this._look;
+        const area = this._popup._candidateArea;
+        const set = (actor, style) => {
+            if (actor.get_style() !== style)
+                actor.set_style(style);
+        };
+        // Only the background, the border and the lines fade.
+        const color = (value, percent = 100) =>
+            `rgba(${value >> 16 & 255}, ${value >> 8 & 255}, ${value & 255}, ${percent / 100})`;
+        const boxes = area._candidateBoxes.slice(0, SLOTS);
+        if (look?.compact)
+            area.add_style_class_name(COMPACT_STYLE);
+        else
+            area.remove_style_class_name(COMPACT_STYLE);
+        if (!look) {
+            set(area.get_parent(), null);
+            for (const box of boxes)
+                set(box._candidateLabel, null);
+            return;
         }
-        if (middle.get_style() !== style)
-            middle.set_style(style);
+        set(area.get_parent(), `background-color: ${color(look.background, look.opacity)}; border-color: ${color(look.border, look.opacity)};`);
+        for (const line of this._lines)
+            set(line, `background-color: ${color(look.divider, look.opacity)};`);
+        boxes.forEach((box, i) => {
+            let style = `color: ${color(look.text)};`;
+            if (i === MIDDLE && look.active)
+                style = `background-color: ${color(look.active[0])}; color: ${color(look.active[1])};`;
+            else if (box.hover)
+                style += ` background-color: ${color(look.hover)};`;
+            set(box._candidateLabel, style);
+        });
     }
 
     // The popup is a BoxPointer itself; older shells wrapped one.
@@ -220,24 +279,16 @@ export default class TapCorrectBar extends Extension {
         if (!ours)
             this._paint(null);
 
-        // The segments sit 1px apart on the divider color.
         const area = this._popup._candidateArea;
         if (ours)
             area.add_style_class_name(AREA_STYLE);
         else
             area.remove_style_class_name(AREA_STYLE);
 
-        // The number labels ("1", "2", "3") are not part of the bar, and
-        // the ends of the bar are rounded.
-        const boxes = area._candidateBoxes;
-        boxes.forEach((box, i) => {
+        // The number labels ("1", "2", "3") are not part of the bar.
+        for (const box of area._candidateBoxes)
             box._indexLabel.visible = !ours;
-            for (const [name, on] of [['tapcorrect-first', i === 0], ['tapcorrect-last', i === SLOTS - 1]]) {
-                if (ours && on)
-                    box.add_style_class_name(name);
-                else
-                    box.remove_style_class_name(name);
-            }
-        });
+        for (const line of this._lines)
+            line.visible = ours;
     }
 }

@@ -1,5 +1,6 @@
 #include "linux_settings.h"
 
+#include <charconv>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -107,6 +108,40 @@ LinuxSettings LinuxSettings::Defaults()
     return settings;
 }
 
+unsigned LinuxSettings::Detected(const char *lang, const std::vector<std::string> &layouts)
+{
+    auto idOf = [](std::optional<Languages::Language> language) -> unsigned short
+    { return language ? Languages::InfoOf(*language).windowsLanguage : 0; };
+    std::vector<unsigned short> keyboards;
+    for (const std::string &full : layouts)
+    {
+        const std::string layout = full.substr(0, full.find('+'));
+        // Named after a country, "se" for sv_SE; those shared by several
+        // or without one of the table's countries by hand.
+        if (layout == "us" || layout == "gb")
+            keyboards.push_back(idOf(Languages::Language::English));
+        else if (layout == "latam")
+            keyboards.push_back(idOf(Languages::Language::Spanish));
+        else if (layout == "pt" || layout == "br")
+            keyboards.push_back(idOf(Languages::Language::Portuguese));
+        else if (layout == "ara")
+            keyboards.push_back(idOf(Languages::Language::Arabic));
+        else if (layout == "at")
+            keyboards.push_back(idOf(Languages::Language::German));
+        for (const Languages::Info &info : Languages::kTable)
+        {
+            std::string country = WideToUtf8(info.code);
+            country = country.substr(country.find('_') + 1);
+            for (char &c : country)
+                c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+            if (country == layout)
+                keyboards.push_back(info.windowsLanguage);
+        }
+    }
+    const std::string_view session = lang != nullptr ? lang : "";
+    return Languages::DetectedOn(idOf(session.size() >= 2 ? LanguageOf(session.substr(0, 2)) : std::nullopt), keyboards);
+}
+
 LinuxSettings LinuxSettings::Load(const std::filesystem::path &file)
 {
     LinuxSettings settings = Defaults();
@@ -135,14 +170,40 @@ LinuxSettings LinuxSettings::Load(const std::filesystem::path &file)
             settings.shortcuts = on;
         else if (key == "bar")
             settings.bar = on;
+        else if (key == "compact")
+            settings.compact = on;
+        else if (key == "opacity")
+        {
+            int percent = 0;
+            const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), percent);
+            if (error == std::errc() && end == value.data() + value.size() && percent >= 0 && percent <= 100)
+                settings.opacity = percent;
+        }
+        else if (key == "design")
+        {
+            for (const BarLook::DesignInfo &info : BarLook::kDesigns)
+                if (value == info.id)
+                    settings.look.design = info.design;
+        }
         else if (key == "color")
         {
             for (int i = 0; i < HighlightPalette::kCount; ++i)
                 if (value == HighlightPalette::kPresets[i].id)
-                    settings.color = i;
+                    settings.look.highlight = i;
+            if (auto color = BarLook::FromHex(value))
+            {
+                settings.look.highlight = HighlightPalette::kOwnColor;
+                settings.look.highlightColor = *color;
+            }
         }
         else if (key == "strongcolor")
-            settings.strongColor = on;
+            settings.look.strong = on;
+        else if (key == "ownbackground")
+            settings.look.ownBackground = BarLook::FromHex(value).value_or(settings.look.ownBackground);
+        else if (key == "owntext")
+            settings.look.ownText = BarLook::FromHex(value).value_or(settings.look.ownText);
+        else if (key == "ownhighlight")
+            settings.look.ownHighlight = BarLook::FromHex(value); // anything else: the accent
         else if (key == "language")
         {
             if (auto language = LanguageOf(value))
@@ -184,8 +245,15 @@ bool LinuxSettings::Save(const std::filesystem::path &file) const
         : spelling == Languages::Spelling::British ? "british" : "both") + "\n";
     text += "shortcuts=" + std::string(shortcuts ? "1" : "0") + "\n";
     text += "bar=" + std::string(bar ? "1" : "0") + "\n";
-    text += "color=" + std::string(HighlightPalette::kPresets[color].id) + "\n";
-    text += "strongcolor=" + std::string(strongColor ? "1" : "0") + "\n";
+    text += "compact=" + std::string(compact ? "1" : "0") + "\n";
+    text += "opacity=" + std::to_string(opacity) + "\n";
+    text += "design=" + std::string(BarLook::InfoOf(look.design).id) + "\n";
+    text += "color=" + (look.highlight >= 0 && look.highlight < HighlightPalette::kCount
+        ? std::string(HighlightPalette::kPresets[look.highlight].id) : BarLook::ToHex(look.highlightColor)) + "\n";
+    text += "strongcolor=" + std::string(look.strong ? "1" : "0") + "\n";
+    text += "ownbackground=" + BarLook::ToHex(look.ownBackground) + "\n";
+    text += "owntext=" + BarLook::ToHex(look.ownText) + "\n";
+    text += "ownhighlight=" + (look.ownHighlight ? BarLook::ToHex(*look.ownHighlight) : std::string("accent")) + "\n";
     return WriteWholeFile(file, text);
 }
 

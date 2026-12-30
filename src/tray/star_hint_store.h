@@ -10,8 +10,11 @@ namespace StarHintStore
     // saved: either of them marks a user from an earlier version. Does
     // nothing once the start is noted, so updates never start the week again.
     void NoteStart(long long now, const wchar_t *key = kKey);
+    // The coffee's line in the menu.
+    bool IsWeekOver(long long now, const wchar_t *key = kKey);
+    // The star's line in the menu.
     bool IsDue(long long now, const wchar_t *key = kKey);
-    // Either answer: the hint never comes again.
+    // Clicked: the star's line never comes again.
     void SetAnswered(const wchar_t *key = kKey);
 
     // Unix seconds.

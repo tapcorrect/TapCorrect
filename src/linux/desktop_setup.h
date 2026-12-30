@@ -8,6 +8,9 @@
 // with the "default" layout keeps the layout used before it) and made the
 // current one; its GNOME extension switched on. A running IBus daemon that
 // doesn't know the engine yet (installed during the session) is restarted.
+// Then the languages a new user starts with are written, as the session and
+// the keyboard layouts tell them, and the setup window opens
+// (tapcorrect-settings --welcome).
 // A marker file keeps it from running again: what the user changes
 // afterwards stays changed.
 #pragma once

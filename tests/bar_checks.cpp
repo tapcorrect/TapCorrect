@@ -2,9 +2,13 @@
 // draws the bar itself relies on, checked with plain numbers.
 #include "bar_checks.h"
 
+#include "bar_alpha.h"
 #include "bar_geometry.h"
 #include "highlight_palette.h"
+#include "bar_look.h"
 #include "test_support.h"
+
+#include <vector>
 
 static void CheckHighlightPalette()
 {
@@ -24,9 +28,127 @@ static void CheckHighlightPalette()
     Check(L"highlight: an unknown one is white", same(Resolve(kCount, true, orange).fill, kWhite) && same(Resolve(-1, true, orange).fill, kWhite));
 }
 
+static void CheckBarLook()
+{
+    using namespace BarLook;
+    const Bar::Color accent{ 0, 120, 212 };
+    auto resolve = [&](Design design, bool systemDark = false)
+    {
+        Choice choice;
+        choice.design = design;
+        return Resolve(choice, systemDark, accent);
+    };
+    auto named = [](const DesignInfo &info, const wchar_t *what) { return std::wstring(L"look: ") + info.name + what; };
+
+    Check(L"look: like the system, light", resolve(kAuto).palette == kLight);
+    Check(L"look: like the system, dark", resolve(kAuto, true).palette == kDark);
+    Check(L"look: light on a dark system", resolve(kLightDesign, true).palette == kLight);
+    Check(L"look: dark on a light system", resolve(kDarkDesign).palette == kDark);
+    Check(L"look: a design ignores the system", resolve(kSand, true).palette == resolve(kSand).palette);
+    Check(L"look: a newer version's design is the classic one", ToDesign(kDesignCount) == kLightDesign && ToDesign(-1) == kLightDesign);
+    Check(L"look: nobody who picked nothing sees another bar", resolve(Choice{}.design, true).palette ==
+        Palette{ false, Bar::kBackground, Bar::kBorder, Bar::kText, Bar::kHover, Bar::kDivider });
+
+    bool numbers[kDesignCount] = {};
+    for (const DesignInfo &info : kDesigns)
+    {
+        numbers[info.design] = true;
+        Check(named(info, L" keeps its number"), ToDesign(info.design) == info.design && InfoOf(info.design).id == info.id);
+        for (bool dark : { false, true })
+        {
+            const Look look = resolve(info.design, dark);
+            const Palette &p = look.palette;
+            Check(named(info, L": the text is readable"), Contrast(p.background, p.text) >= kReadable);
+            Check(named(info, L": readable while the mouse is on it"), Contrast(p.hover, p.text) >= kReadable);
+            Check(named(info, L": the highlighted word is readable"), Contrast(look.active.fill, look.active.text) >= 4);
+            Check(named(info, L": the highlight stands out"), Contrast(p.background, look.active.fill) >= 2);
+            Check(named(info, L": nothing to complain about"), ProblemOf(look) == Problem::None);
+            Check(named(info, L": it knows whether it is dark"), p.dark == (Luminance(p.background) < 0.18));
+        }
+    }
+    for (bool found : numbers)
+        Check(L"look: every number has its design", found);
+
+    // Every highlight can be told from both bars.
+    for (int preset = 0; preset < HighlightPalette::kCount; ++preset)
+        for (bool strong : { false, true })
+            for (const Palette &palette : { kLight, kDark })
+                Check(std::wstring(L"look: not the bar's own color ") + HighlightPalette::kPresets[preset].name,
+                    HighlightPalette::Resolve(preset, strong, accent).fill != palette.background);
+
+    // Changing one color.
+    Choice choice;
+    choice.design = kAuto;
+    const Bar::Color green{ 1, 160, 60 };
+    Choice picked = WithColor(choice, Resolve(choice, true, accent), Part::Highlight, green);
+    Check(L"look: a new highlight still follows the system", picked.design == kAuto &&
+        Resolve(picked, true, accent).palette == kDark && Resolve(picked, true, accent).active.fill == green);
+    picked = WithColor(picked, Resolve(picked, true, accent), Part::Highlight, std::nullopt);
+    Check(L"look: back to the accent", picked.design == kAuto && picked.highlight == HighlightPalette::kAccent && picked.strong);
+    picked = WithColor(choice, Resolve(choice, true, accent), Part::Background, green);
+    Check(L"look: a new background makes it the own design", picked.design == kOwn && picked.ownBackground == green &&
+        picked.ownText == kDark.text && !picked.ownHighlight);
+    Check(L"look: the own design follows the accent too", Resolve(picked, false, Bar::Color{ 200, 0, 0 }).active.fill == Bar::Color{ 200, 0, 0 });
+    Choice berry;
+    berry.design = kBerry;
+    picked = WithColor(berry, Resolve(berry, false, accent), Part::Highlight, green);
+    Check(L"look: a ready-made one changed is the own one", picked.design == kOwn && picked.ownHighlight == green &&
+        picked.ownBackground == InfoOf(kBerry).colors.background && picked.ownText == InfoOf(kBerry).colors.text);
+    Choice other = picked;
+    other.design = kSand;
+    other.design = kOwn;
+    Check(L"look: the own colors survive another design", other == picked);
+
+    picked.ownText = picked.ownBackground;
+    Check(L"look: unreadable text is noticed", ProblemOf(Resolve(picked, false, accent)) == Problem::Text);
+    for (int gray = 0; gray < 256; ++gray)
+    {
+        const unsigned char g = static_cast<unsigned char>(gray);
+        if (Contrast({ g, g, g }, ReadableOn({ g, g, g })) < 4.1)
+            Check(L"look: readable on every gray", false);
+    }
+    picked.ownText = ReadableOn(picked.ownBackground);
+    picked.ownHighlight = picked.ownBackground;
+    Check(L"look: an invisible highlight is noticed", ProblemOf(Resolve(picked, false, accent)) == Problem::Highlight);
+
+    Check(L"look: a color as a number", ToHex({ 0, 120, 212 }) == "#0078d4" && FromHex(" 0078D4 ") == Bar::Color{ 0, 120, 212 });
+    Check(L"look: no color", !FromHex("#0078d") && !FromHex("#0078dg") && !FromHex("") && !FromHex("##0078d4"));
+    bool same = true;
+    for (int r = 0; r < 256; r += 15)
+        for (int g = 0; g < 256; g += 15)
+            for (int b = 0; b < 256; b += 15)
+            {
+                const Bar::Color color{ static_cast<unsigned char>(r), static_cast<unsigned char>(g), static_cast<unsigned char>(b) };
+                same = same && FromHsv(ToHsv(color)) == color && FromNumber(ToNumber(color)) == color && FromHex(ToHex(color)) == color;
+            }
+    Check(L"look: colors come back from the picker unchanged", same);
+}
+
+// 20 x 12, one white pixel drawn on it.
+static void CheckSeeThrough()
+{
+    constexpr int kWidth = 20, kHeight = 12, kWord = 6 * kWidth + 10, kFree = 6 * kWidth + 5;
+    auto compose = [&](int percent)
+    {
+        std::vector<uint32_t> whole(kWidth * kHeight, 0x64C828), black(whole.size(), 0), white(whole.size(), 0xFFFFFF);
+        whole[kWord] = black[kWord] = 0xFFFFFF;
+        std::vector<uint32_t> result(whole.size());
+        BarAlpha::Compose(whole.data(), black.data(), white.data(), result.data(), kWidth, kHeight, percent, 4);
+        return result;
+    };
+    Check(L"bar opacity: words stay solid", compose(0)[kWord] == 0xFFFFFFFF && compose(50)[kWord] == 0xFFFFFFFF);
+    Check(L"bar opacity: at 0 the background is gone but still takes clicks", compose(0)[kFree] == 0x01000000);
+    Check(L"bar opacity: half", compose(50)[kFree] == 0x80326414);
+    Check(L"bar opacity: at 100 the plain color", compose(100)[kFree] == 0xFF64C828);
+    Check(L"bar opacity: nothing outside the round corner", compose(100)[0] == 0 && compose(0)[0] == 0);
+    Check(L"bar opacity: the straight edges are whole", compose(100)[6 * kWidth] == 0xFF64C828 && compose(100)[10] == 0xFF64C828);
+}
+
 void RunBarChecks()
 {
     CheckHighlightPalette();
+    CheckBarLook();
+    CheckSeeThrough();
 
     // Scaling rounds as Windows' MulDiv: 14 at 144 DPI is 21, 10 at 120 is
     // 12.5 -> 13, the font 11pt at 96 DPI is 15 pixels.
@@ -66,4 +188,18 @@ void RunBarChecks()
     Check(L"bar: a segment's right edge belongs to the next", Bar::HitTest(layout, 88, 10) == 1);
     Check(L"bar: hit in the last segment", Bar::HitTest(layout, 247, 34) == 2);
     Check(L"bar: outside is no segment", Bar::HitTest(layout, 248, 10) == -1 && Bar::HitTest(layout, 10, 35) == -1);
+
+    // A slot without a word keeps its place.
+    Bar::Layout noThird = Bar::LayOut({ Bar::Size{ 60, 15 }, Bar::Size{ 10, 15 }, Bar::Size{} }, 96);
+    Check(L"bar: an empty third segment stays, as wide as the shortest", noThird.segments[2].right - noThird.segments[2].left == 52);
+    Check(L"bar: the others stay where they are", noThird.segments[0].right == 88 && noThird.segments[1].right == 140);
+
+    const Bar::Rect marked = Bar::Highlight(layout.segments[1], 96);
+    Check(L"bar: the highlight keeps off its segment's edges", marked.left == 88 + 4 && marked.right == 140 - 4 && marked.top == 4 && marked.bottom == 35 - 4);
+
+    // Compact: the same three, smaller.
+    Bar::Layout compact = Bar::LayOut({ Bar::Size{ 60, 13 }, Bar::Size{ 10, 13 }, Bar::Size{ 80, 13 } }, 96, false, true);
+    Check(L"bar: compact is less padding", compact.segments[0].right == 80 && compact.size.height == 25 && compact.size.width == 80 + 40 + 100);
+    Check(L"bar: compact has smaller letters", Bar::FontPixels(96, true) == 13 && Bar::FontPixels(192, true) == 27);
+    Check(L"bar: compact is nearer to the caret", Bar::Place(Bar::Rect{ 500, 400, 502, 420 }, size, work, 96, true).y == 400 - 35 - 8);
 }

@@ -93,7 +93,9 @@ login (`src/linux/desktop_setup.cpp`).
 - **The bar.** On GNOME a Shell extension draws it, centered above the
   cursor, because on Wayland only the Shell knows where the cursor is. On
   other X11 desktops the engine draws its own window (`x11_bar.cpp`) with
-  the sizes of the Windows bar (`src/ui/bar_geometry`).
+  the sizes of the Windows bar (`src/ui/bar_geometry`). The designs, own
+  colors, opacity and compact size are one table for both systems
+  (`src/ui/bar_look.h`).
 - **Text that arrives late.** Apps report the text around the cursor after
   the key, on Wayland sometimes a key late. `PendingText` knows which keys
   are still missing from the last report. A key that decides something
@@ -193,4 +195,6 @@ The normal build has none of this code.
 - `scripts\e2e_sandbox.ps1`: starts Windows Sandbox, registers the build
   there and types real keystrokes into Edge (textarea, ProseMirror, Slate, Lexical,
   Quill, password field), checking the text after each case.
-  `-Installer -Upgrade` tests installing over an older version.
+  `-Installer -Upgrade` tests installing over an older version; the suite
+  `look` works the color picker and checks every settings page under a
+  Windows contrast theme.

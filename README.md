@@ -71,9 +71,26 @@ blocks unsigned programs entirely.
 After installing, TapCorrect runs in the notification area. Its menu has
 on/off, the language and a one-click switch for the app you were just in;
 "Settings..." opens a window with the rest: start with Windows, the bar,
-language detection, the highlight colour, excluded apps, learned words and
-updates. Menu and window are in German on a German Windows, otherwise in
+language detection, the look of the bar (ten designs or your own colours, opacity,
+compact), excluded apps, learned words and updates. A new user first sees a short
+setup: languages, then the look. Menu and window are in German on a German Windows, otherwise in
 English.
+
+### From the command line
+
+Downloads the newest installer, compares its checksum and installs it without
+questions (Windows asks for administrator rights once), in PowerShell:
+
+```powershell
+$m = (Invoke-RestMethod https://tapcorrect.com/update.txt) -split "\r?\n"
+$f = "$env:TEMP\TapCorrect-Setup.exe"
+Invoke-WebRequest $m[1] -OutFile $f -UseBasicParsing
+if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $m[2]) { throw "Checksum differs, not installing." }
+Start-Process $f -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Verb RunAs -Wait
+```
+
+More for scripts and assistants (checking, removing, Linux):
+[tapcorrect.com/llms.txt](https://tapcorrect.com/llms.txt).
 
 ## Install on Linux (Ubuntu)
 

@@ -47,6 +47,11 @@ void StarHintFile::NoteStart(long long now)
     AppendToFile(File(), "since=" + std::to_string(since) + "\n");
 }
 
+bool StarHintFile::IsWeekOver(long long now)
+{
+    return StarHint::IsWeekOver(Read().since, now);
+}
+
 bool StarHintFile::IsDue(long long now)
 {
     State state = Read();

@@ -23,6 +23,14 @@
     The prediction_tests.exe to measure (default build-release\bin).
 .PARAMETER Label
     A word for the saved file's name (default: the time).
+.PARAMETER Written
+    The languages the typist writes, e.g. "en,de" (default: only the one
+    measured): how much a word of another written language, left as typed,
+    costs in typos, and how many of the other list's 2,000 most frequent
+    words would still be changed.
+.PARAMETER Main
+    The language picked in the tray, e.g. "de": the others are only detected,
+    and a word near to one of its words is corrected to that.
 .PARAMETER Quick
     The 2,000 most frequent words instead of 20,000: a first look in seconds,
     not numbers to keep (saved as <label>-quick).
@@ -32,6 +40,8 @@
 param(
     [string]$Exe = "",
     [string]$Label = "",
+    [string]$Written = "",
+    [string]$Main = "",
     [switch]$Quick,
     [switch]$Serial
 )
@@ -58,6 +68,15 @@ foreach ($language in "de", "en") {
     $file = Join-Path $measureDir "${language}_top$($count / 1000)k.txt"
     Get-Content -LiteralPath $list -Encoding UTF8 -TotalCount $count | Set-Content -LiteralPath $file -Encoding UTF8
     $top[$language] = $file
+}
+# The other list's most frequent words, without their counts.
+$otherWords = @{}
+if ($Written -ne "") {
+    foreach ($pair in @("de", "en"), @("en", "de")) {
+        $otherWords[$pair[0]] = Join-Path $measureDir "$($pair[1])_words_2k.txt"
+        $words = [IO.File]::ReadLines($top[$pair[1]]) | Select-Object -First 2000 | ForEach-Object { ($_ -split ' ')[0] }
+        [IO.File]::WriteAllLines($otherWords[$pair[0]], [string[]]$words, (New-Object Text.UTF8Encoding $false))
+    }
 }
 $samples = @{ de = (Join-Path $repoRoot "tests\audit\de_sample.txt"); en = (Join-Path $repoRoot "tests\audit\en_sample.txt") }
 $added = Join-Path $repoRoot "build\dict\added.txt"
@@ -107,6 +126,8 @@ function Start-Measure([string]$key, [string[]]$arguments, [hashtable]$environme
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
     $info.WorkingDirectory = $repoRoot
+    if ($Written -ne "") { $info.EnvironmentVariables["PI_WRITTEN_LANGUAGES"] = $Written }
+    if ($Main -ne "") { $info.EnvironmentVariables["PI_MAIN_LANGUAGE"] = $Main }
     foreach ($name in $environment.Keys) { $info.EnvironmentVariables[$name] = $environment[$name] }
     $process = [System.Diagnostics.Process]::Start($info)
     # Read both streams asynchronously, or a full pipe stalls the process.
@@ -133,6 +154,7 @@ Start-Measure "unit" @()
 foreach ($language in "de", "en") {
     Start-Measure "$language-audit" @("--audit", $language, $samples[$language])
     if ($language -eq "de" -and (Test-Path $added)) { Start-Measure "de-added" @("--audit", "de", $added) }
+    if ($Written -ne "") { Start-Measure "$language-other" @("--audit", $language, $otherWords[$language]) }
     if ($short[$language]) { Start-Measure "$language-short" @("--audit", $language, $short[$language]) }
     foreach ($at in "middle", "last", "first") {
         foreach ($kind in "adjacent", "swap", "drop", "double") {
@@ -145,11 +167,16 @@ foreach ($language in "de", "en") {
 }
 
 Say "measure_rules: $Exe$(if ($Quick) { ' (quick: top 2k)' })$(if ($Serial) { ' (serial)' })"
+if ($Written -ne "") { Say "languages written: $Written" }
+if ($Main -ne "") { Say "picked in the tray: $Main" }
 Say "unit tests: $((Result 'unit') | Select-Object -Last 1)"
 foreach ($language in "de", "en") {
     Say ""
     Say "--- $language ---"
     Say ("false corrections, own sample:  " + ((Result "$language-audit") | Where-Object { $_ -match "would be changed" }))
+    if ($Written -ne "") {
+        Say ("false corrections, common words of the other language: " + ((Result "$language-other") | Where-Object { $_ -match "would be changed" }))
+    }
     if ($language -eq "de" -and (Test-Path $added)) {
         $audit = Result "de-added"
         Say ("false corrections, unknown words: " + ($audit | Where-Object { $_ -match "would be changed" }))

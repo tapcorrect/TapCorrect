@@ -1167,9 +1167,8 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
         // over their cursor on every keystroke.
         if (LanguageState::IsPopupVisible() && !_clickedSinceKey)
         {
-            LanguageState::Highlight highlight = LanguageState::ReadHighlight();
-            HighlightColors::Colors colors = HighlightColors::Resolve(highlight.color, highlight.strong);
-            _caretOverlay.SetActiveColors(colors.fill, colors.text);
+            const LanguageState::BarStyle style = LanguageState::ReadBarStyle();
+            _caretOverlay.SetAppearance(HighlightColors::Resolve(style.colors), style.compact, style.opacity);
             _caretOverlay.SetCandidates(L"\"" + bar.word + L"\"", bar.middle, bar.right, bar.middleActive, bar.RightToLeft());
             _caretOverlay.ShowAt(rect);
         }

@@ -2,6 +2,7 @@
 // look at the bar without typing: bar_shot.exe <out.png>
 // The bar shows for a moment in the bottom right corner of the main
 // monitor (it never takes the focus), is captured, and hidden again.
+#include "../common/highlight_colors.h"
 #include "../ui/candidate_window.h"
 
 #include <windows.h>
@@ -21,8 +22,11 @@ namespace
         const wchar_t *middle;
         const wchar_t *right;
         bool active;
-        COLORREF fill;
-        COLORREF text;
+        BarLook::Design design;
+        bool compact;
+        int opacity;
+        int preset;
+        bool strong;
         bool mirrored = false;
     };
 
@@ -66,7 +70,8 @@ namespace
         HDC memory = CreateCompatibleDC(screen);
         HBITMAP bitmap = CreateCompatibleBitmap(screen, width, height);
         HGDIOBJ old = SelectObject(memory, bitmap);
-        BitBlt(memory, 0, 0, width, height, screen, rect.left, rect.top, SRCCOPY);
+        // (CAPTUREBLT: a see-through bar is a layered window)
+        BitBlt(memory, 0, 0, width, height, screen, rect.left, rect.top, CAPTUREBLT | SRCCOPY);
         SelectObject(memory, old);
         auto result = std::unique_ptr<Gdiplus::Bitmap>(Gdiplus::Bitmap::FromHBITMAP(bitmap, nullptr));
         DeleteObject(bitmap);
@@ -106,29 +111,50 @@ int wmain(int argc, wchar_t **argv)
     ULONG_PTR token = 0;
     Gdiplus::GdiplusStartup(&token, &input, nullptr);
 
-    const COLORREF white = RGB(255, 255, 255), dark = RGB(28, 28, 30);
-    const COLORREF blue = RGB(0, 103, 192);
     const State states[] = {
-        { L"\"hallo\"", L"Hallo", L"", true, white, dark },
-        { L"\"hall\"", L"Hall", L"Hallo", true, white, dark },
-        { L"\"hal\"", L"halt", L"Hallo", false, white, dark },
-        { L"\"teh\"", L"The", L"Tehran", true, blue, white },
+        // Classic: no third word, all three, nothing marked, a strong color.
+        { L"\"hallo\"", L"Hallo", L"", true, BarLook::kLightDesign, false, 100, 0, false },
+        { L"\"hall\"", L"Hall", L"Hallo", true, BarLook::kLightDesign, false, 100, 0, false },
+        { L"\"hal\"", L"halt", L"Hallo", false, BarLook::kLightDesign, false, 100, 0, false },
+        { L"\"teh\"", L"The", L"Tehran", true, BarLook::kLightDesign, false, 100, 1, true },
+        { L"\"teh\"", L"The", L"Tehran", true, BarLook::kLightDesign, true, 100, 1, true },
+        // Dark, normal and compact.
+        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, false, 100, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, true, 100, 1, true },
+        // See-through: half, and only the words.
+        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, false, 50, 1, true },
+        { L"\"teh\"", L"the", L"", true, BarLook::kLightDesign, false, 50, 1, true },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, false, 0, 1, true },
         // Hebrew and Arabic, from right to left.
-        { L"\"\x05E9\x05DC\x05DF\x05DD\"", L"\x05E9\x05DC\x05D5\x05DD", L"\x05E9\x05DC\x05D5\x05DE\x05DA", true, white, dark, true },
-        { L"\"\x0634\x0643\x0624\x0627\"", L"\x0634\x0643\x0631\x0627", L"\x0634\x0643\x0631", true, blue, white, true },
+        { L"\"\x05E9\x05DC\x05DF\x05DD\"", L"\x05E9\x05DC\x05D5\x05DD", L"\x05E9\x05DC\x05D5\x05DE\x05DA", true, BarLook::kLightDesign, false, 100, 1, true, true },
+        { L"\"\x0634\x0643\x0624\x0627\"", L"\x0634\x0643\x0631\x0627", L"", true, BarLook::kDarkDesign, false, 100, 1, true, true },
+        // The other designs.
+        { L"\"teh\"", L"the", L"they", true, BarLook::kMidnight, false, 100, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kForest, false, 100, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kBerry, false, 100, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kSand, false, 100, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kLavender, false, 100, 0, false },
+        { L"\"teh\"", L"the", L"they", true, BarLook::kContrast, false, 100, 0, false },
     };
 
-    RECT work{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    RECT caret{ work.right - 200, work.bottom - 20, work.right - 199, work.bottom - 2 };
+    // Room for the widest bar right of the caret.
+    RECT caret{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &caret, 0);
+    OffsetRect(&caret, -240, -10);
+    caret.left = caret.right - 1;
+    caret.top = caret.bottom - 18;
 
     std::vector<std::unique_ptr<Gdiplus::Bitmap>> shots;
     {
         CandidateWindow bar;
         for (const State &state : states)
         {
+            BarLook::Choice choice;
+            choice.design = state.design;
+            choice.highlight = state.preset;
+            choice.strong = state.strong;
+            bar.SetAppearance(HighlightColors::Resolve(choice), state.compact, state.opacity);
             bar.SetCandidates(state.left, state.middle, state.right, state.active, state.mirrored);
-            bar.SetActiveColors(state.fill, state.text);
             bar.ShowAt(caret);
             Pump();
             HWND hwnd = FindBar();
@@ -139,24 +165,25 @@ int wmain(int argc, wchar_t **argv)
         Pump();
     }
 
-    int width = 0, height = 0;
-    const int gap = 8;
-    for (auto &shot : shots)
+    // One below the other, on a gray both light and dark bars stand out from.
+    constexpr int kSpace = 14;
+    SIZE sheetSize{ 0, kSpace };
+    for (const auto &shot : shots)
     {
-        width = (std::max)(width, static_cast<int>(shot->GetWidth()));
-        height += static_cast<int>(shot->GetHeight()) + gap;
+        sheetSize.cx = (std::max)(sheetSize.cx, static_cast<LONG>(shot->GetWidth()) + 2 * kSpace);
+        sheetSize.cy += static_cast<LONG>(shot->GetHeight()) + kSpace;
     }
     bool saved = false;
     if (!shots.empty())
     {
-        Gdiplus::Bitmap sheet(width, height, PixelFormat32bppARGB);
+        Gdiplus::Bitmap sheet(sheetSize.cx, sheetSize.cy, PixelFormat24bppRGB);
         Gdiplus::Graphics graphics(&sheet);
-        graphics.Clear(Gdiplus::Color(255, 255, 255, 255));
-        int y = 0;
-        for (auto &shot : shots)
+        graphics.Clear(Gdiplus::Color(128, 128, 136));
+        int top = kSpace;
+        for (const auto &shot : shots)
         {
-            graphics.DrawImage(shot.get(), 0, y, shot->GetWidth(), shot->GetHeight());
-            y += static_cast<int>(shot->GetHeight()) + gap;
+            graphics.DrawImage(shot.get(), kSpace, top, shot->GetWidth(), shot->GetHeight());
+            top += static_cast<int>(shot->GetHeight()) + kSpace;
         }
         CLSID png{};
         saved = PngEncoder(&png) && sheet.Save(argv[1], &png, nullptr) == Gdiplus::Ok;

@@ -26,18 +26,17 @@ namespace TrayCommands
     // The spelling offered: kMenuIdSpellingBase + Languages::Spelling
     // (settings window only).
     constexpr UINT kMenuIdSpellingBase = 1061;
+    // The setup window of a new user, once more (settings window only).
+    constexpr UINT kMenuIdSetup = 1070;
     // The app last in the foreground: excluded, or included again.
     constexpr UINT kMenuIdLastApp = 1018;
-    // The hint to star the project (common/star_hint.h): its page on
-    // GitHub, or not interested. Either way it doesn't come again.
+    // The two ways to help (common/star_hint.h): the page about the coffee,
+    // and the project's page on GitHub.
+    constexpr UINT kMenuIdCoffee = 1008;
     constexpr UINT kMenuIdStar = 1019;
-    constexpr UINT kMenuIdNoStar = 1008;
     // A language the user writes in, ticked or not: kMenuIdWrittenBase +
     // Languages::Language; selecting one: kMenuIdSelectBase + the same.
     // Room for twenty languages each.
     constexpr UINT kMenuIdWrittenBase = 1020;
     constexpr UINT kMenuIdSelectBase = 1040;
-    // Highlight color: kMenuIdHighlightBase + preset index, and soft/strong.
-    constexpr UINT kMenuIdHighlightStrong = 1099;
-    constexpr UINT kMenuIdHighlightBase = 1100;
 }

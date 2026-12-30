@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "gnome_settings.h"
 #include "keyboard_rows.h"
@@ -96,6 +98,41 @@ namespace
         g_object_unref(settings);
     }
 
+    void WriteDetectedLanguages()
+    {
+        if (!ReadWholeFile(LinuxPaths::SettingsFile()).empty())
+            return;
+        std::vector<std::string> layouts{ XkbId(CurrentXkbName()) };
+        if (GSettings *settings = SettingsIfInstalled("org.gnome.desktop.input-sources"))
+        {
+            for (const auto &[kind, id] : ReadInputSources(settings, "sources"))
+                if (kind == "xkb")
+                    layouts.push_back(id);
+            g_object_unref(settings);
+        }
+        LinuxSettings settings = LinuxSettings::Defaults();
+        settings.languages = LinuxSettings::Detected(std::getenv("LANG"), layouts);
+        // The one it starts with is always one of them.
+        for (const Languages::Info &info : Languages::kTable)
+        {
+            if ((settings.languages & Languages::Bit(settings.language)) == 0 && (settings.languages & Languages::Bit(info.language)) != 0)
+                settings.language = info.language;
+        }
+        settings.Save(LinuxPaths::SettingsFile());
+    }
+
+    void OpenSetupWindow()
+    {
+        std::error_code error;
+        const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", error);
+        std::string program = (self.parent_path() / "tapcorrect-settings").string();
+        std::string welcome = "--welcome";
+        if (error || !std::filesystem::exists(program, error))
+            return;
+        gchar *command[] = { program.data(), welcome.data(), nullptr };
+        g_spawn_async(nullptr, command, nullptr, G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, nullptr);
+    }
+
     // A daemon started before the install reads its engines only at its
     // start.
     void RestartIBusIfEngineUnknown()
@@ -131,9 +168,13 @@ void SetUpDesktop(bool force)
     std::error_code error;
     if (!force && std::filesystem::exists(marker, error))
         return;
+    if (!force)
+        WriteDetectedLanguages();
     AddInputSource();
     EnableExtension();
     g_settings_sync();
     RestartIBusIfEngineUnknown();
     AppendToFile(marker, "1\n");
+    if (!force)
+        OpenSetupWindow();
 }

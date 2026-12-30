@@ -110,10 +110,15 @@ export default class TestHelper extends Extension {
             selected: area._candidateBoxes.findIndex(slot => slot.visible && slot.has_style_pseudo_class('selected')),
             slots,
             // Each segment's colors as they are painted: fill, text.
-            colors: area._candidateBoxes.filter(slot => slot.visible).map(slot => [
-                slot.get_theme_node().get_background_color(),
-                slot._candidateLabel.get_theme_node().get_foreground_color(),
-            ].map(color => [color.red, color.green, color.blue])),
+            colors: area._candidateBoxes.filter(slot => slot.visible).map(slot => {
+                const label = slot._candidateLabel.get_theme_node();
+                const bar = area.get_parent().get_theme_node().get_background_color();
+                const fill = label.get_background_color();
+                return [fill.alpha > 0 ? fill : bar, label.get_foreground_color()].map(color => [color.red, color.green, color.blue]);
+            }),
+            alpha: area.get_parent().get_theme_node().get_background_color().alpha,
+            lines: area.get_children().filter(child => child.visible && child.has_style_class_name?.('tapcorrect-line'))
+                .map(line => ({...box(line), color: (c => [c.red, c.green, c.blue])(line.get_theme_node().get_background_color())})),
             scale: monitorScale(),
             source: Keyboard.getInputSourceManager().currentSource?.id ?? null,
             focus: global.display.focus_window?.title ?? null,

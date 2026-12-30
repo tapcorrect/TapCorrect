@@ -22,8 +22,6 @@ namespace SettingsWindow
         // The learned words, newest first, and forgetting some of them.
         std::vector<std::wstring> (*learnedWords)() = nullptr;
         void (*forgetWords)(const std::vector<std::wstring> &words) = nullptr;
-        // Whether the card about a star on GitHub shows (common/star_hint.h).
-        bool (*starHintDue)() = nullptr;
         // Excluding an app, or including it again.
         void (*setExcluded)(const AppExclusions::App &app, bool excluded) = nullptr;
         // Whether a global shortcut could be registered (another app may own
@@ -37,9 +35,17 @@ namespace SettingsWindow
     // Opens the window, or brings it to the front if it's open.
     void Show(HINSTANCE instance, const Hooks &hooks);
 
+    // The setup window of a new user: the languages, then the bar's look,
+    // every choice saved at once, so "Skip" and closing it keep what is
+    // there. An open settings window stays as it is. again: asked for in the
+    // settings, so the languages ticked are the user's own.
+    void ShowSetup(HINSTANCE instance, const Hooks &hooks, bool again = false);
+
     // A setting changed elsewhere (the menu, a shortcut, the learned-words
     // file): the open window follows. Nothing if it isn't open.
     void Refresh();
+    // Windows went light or dark, or its accent color changed.
+    void SystemLookChanged();
 
     // For the message loop: Tab, Space, Esc and the like in the window.
     // True if the message was handled.
@@ -49,5 +55,5 @@ namespace SettingsWindow
     // a window placed off screen, then closed - to look at the window
     // without clicking through it (sandbox_inside.ps1, --settings-shots).
     // GDI+ must be started. False if a picture couldn't be saved.
-    bool SaveScreenshots(HINSTANCE instance, const Hooks &hooks, const std::wstring &folder);
+    bool SaveScreenshots(HINSTANCE instance, const Hooks &hooks, const std::wstring &folder, unsigned dpi = 0);
 }

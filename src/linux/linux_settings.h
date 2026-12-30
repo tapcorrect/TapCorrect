@@ -2,8 +2,9 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
-#include "highlight_palette.h"
+#include "bar_look.h"
 #include "languages.h"
 
 // The settings on Linux: one small text file, read again whenever it
@@ -28,14 +29,18 @@ struct LinuxSettings
     Languages::Spelling spelling = Languages::Spelling::Both;
     bool shortcuts = false;
     bool bar = true;
-    // The color of the word Space takes (HighlightPalette::kPresets), and
-    // whether in its strong version.
-    int color = HighlightPalette::kDefault;
-    bool strongColor = HighlightPalette::kDefaultStrong;
+    // The bar's design and colors.
+    BarLook::Choice look;
+    bool compact = false;
+    // How much of the bar's background is seen, in percent.
+    int opacity = 100;
 
     // The defaults for this user: the language of the session (LANG),
     // English and German written, as on Windows.
     static LinuxSettings Defaults();
+    // The languages a new user starts with: those of the session (LANG) and
+    // of the keyboard layouts, by their XKB names ("de+nodeadkeys").
+    static unsigned Detected(const char *lang, const std::vector<std::string> &layouts);
     // From the file, or the defaults for what it doesn't say.
     static LinuxSettings Load(const std::filesystem::path &file);
     bool Save(const std::filesystem::path &file) const;

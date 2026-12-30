@@ -105,7 +105,9 @@ def main():
     check('the bar shows', bar['visible'])
     check('it is styled as the TapCorrect bar', bar['styled'])
     words = [slot['text'] for slot in bar['slots']]
-    check('three words: typed, correction, right', len(words) == 3 and words[1] == 'gewechselt', words)
+    check('two lines between them, from top to bottom', len(bar['lines']) == 2
+          and all(line['width'] > 0 and line['height'] >= bar['popup']['height'] - 8 for line in bar['lines']), bar['lines'])
+    check('three slots, the last one empty', words == ['"gewchselt"', 'gewechselt', ''], words)
     check('the middle is active', bar['selected'] == 1, bar['selected'])
     popup, cursor = bar['popup'], bar['cursor']
     middle = popup['x'] + popup['width'] / 2
@@ -150,6 +152,40 @@ def main():
         check(f'picked in the settings: {name}', bar['visible'] and bar['selected'] == 1 and bar['colors'][1] == expected,
               bar['colors'])
         helper.shot(around(bar), os.path.join(out, f'bar-{name}.png'))
+
+    # The designs: a fixed one, the user's own, like the system after it went
+    # dark, and see-through and compact.
+    night, light = [36, 36, 40], [240, 240, 243]
+    green = [[31, 138, 60], white]
+    sizes = {}
+    for name, lines, expected, alpha in [
+            ('dark', ['design=dark'], [[night, light], green, [night, light]], 255),
+            ('own', ['design=own', 'ownbackground=#000000', 'owntext=#ffffff', 'ownhighlight=#ffd400'],
+             [[[0, 0, 0], white], [[255, 212, 0], dark], [[0, 0, 0], white]], 255),
+            ('system-dark', ['design=auto'], [[night, light], green, [night, light]], 255),
+            ('classic', ['design=light'], [[gray, dark], green, [gray, dark]], 255),
+            ('half', ['design=light', 'opacity=50'], [[gray, dark], green, [gray, dark]], 128),
+            ('clear', ['design=light', 'opacity=0'], None, 0),
+            ('compact', ['design=light', 'compact=1'], [[gray, dark], green, [gray, dark]], 255)]:
+        with open(settings) as file:
+            kept = [line for line in file
+                    if not line.startswith(('design=', 'own', 'color=', 'strongcolor=', 'opacity=', 'compact='))]
+        with open(settings, 'w') as file:
+            file.writelines([*kept, 'color=green\n', 'strongcolor=1\n', *[line + '\n' for line in lines]])
+        if name == 'system-dark':
+            Gio.Settings.new('org.gnome.desktop.interface').set_string('color-scheme', 'prefer-dark')
+            Gio.Settings.sync()
+            pump(1.0)
+        helper.key(Gdk.KEY_Escape)
+        helper.type(' gewchselt')
+        pump(0.6)
+        bar = helper.bar()
+        sizes[name] = bar['popup']['width'], bar['popup']['height']
+        check(f'design: {name}', bar['visible'] and (expected is None or bar['colors'] == expected), bar['colors'])
+        check(f'design: {name}, the background seen', abs(bar['alpha'] - alpha) <= 1, bar['alpha'])
+        helper.shot(around(bar), os.path.join(out, f'bar-design-{name}.png'))
+    check('compact is smaller', sizes['compact'][0] < sizes['classic'][0] and sizes['compact'][1] < sizes['classic'][1], sizes)
+    check('see-through is as large', sizes['half'] == sizes['classic'] == sizes['clear'], sizes)
 
     # An excluded app: the shell extension tells the engine which app has
     # the keyboard. This window goes by the script's name.

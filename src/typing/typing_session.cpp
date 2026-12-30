@@ -77,6 +77,28 @@ void TypingSession::EnsureLoaded(Language language)
         engine.SetKeyboardLayout(_keyboardLayout);
 }
 
+void TypingSession::ShareWrittenLanguages(unsigned languages, Language chosen)
+{
+    if (languages == _writtenLanguages && chosen == _mainLanguage)
+        return;
+    _writtenLanguages = languages;
+    _mainLanguage = chosen;
+    for (const Languages::Info &info : Languages::kTable)
+    {
+        std::vector<const Dictionary *> others;
+        for (const Languages::Info &other : Languages::kTable)
+        {
+            if (Languages::IsWrittenBeside(info, other, languages))
+                others.push_back(&_engines[static_cast<int>(other.language)].GetPredictor().GetDictionary());
+        }
+        SuggestionEngine &engine = _engines[static_cast<int>(info.language)];
+        engine.SetWrittenLanguages(std::move(others));
+        const Languages::Info &main = Languages::InfoOf(chosen);
+        bool besideChosen = main.language != info.language && main.script == info.script;
+        engine.SetMainLanguage(besideChosen ? &_engines[static_cast<int>(chosen)] : nullptr);
+    }
+}
+
 SuggestionEngine &TypingSession::EngineFor(Language language)
 {
     // A language not loaded (yet) answers in English.
@@ -227,6 +249,7 @@ TypingSession::WordAtCaret TypingSession::Read(std::wstring before, bool reaches
         if ((languages & Languages::Bit(info.language)) != 0)
             EnsureLoaded(info.language);
     }
+    ShareWrittenLanguages(languages, chosen);
     KeepHinglish(choice.hinglish);
     PreferSpelling(choice.spelling);
     // Only what was typed counts (_typedWords): right after a paste the

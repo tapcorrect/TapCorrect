@@ -20,9 +20,9 @@
 
 namespace
 {
-    void SetColor(cairo_t *cr, Bar::Color color)
+    void SetColor(cairo_t *cr, Bar::Color color, double alpha = 1)
     {
-        cairo_set_source_rgb(cr, color.r / 255.0, color.g / 255.0, color.b / 255.0);
+        cairo_set_source_rgba(cr, color.r / 255.0, color.g / 255.0, color.b / 255.0, alpha);
     }
 
     void RoundedRect(cairo_t *cr, double left, double top, double right, double bottom, double radius)
@@ -78,6 +78,8 @@ struct X11Bar::State
     Window root = 0;
     Window window = 0;
     Visual *visual = nullptr;
+    Colormap colormap = 0;
+    Atom compositor = 0; // owned while something blends windows; 0 without an alpha channel
     GSource *source = nullptr;
     Atom testProperty = 0;
     Atom utf8 = 0;
@@ -85,7 +87,7 @@ struct X11Bar::State
     std::array<std::string, 3> slots;
     bool middleActive = false;
     bool mirrored = false;
-    HighlightPalette::Colors activeColors{ Bar::kActive, Bar::kText };
+    X11Bar::Style style{ { BarLook::kLight, BarLook::ActiveFrom(Bar::kActive) } };
     Bar::Layout layout;
     Bar::Rect caret;
     int dpi = 96;
@@ -106,6 +108,8 @@ struct X11Bar::State
         {
             if (window != 0)
                 XDestroyWindow(display, window);
+            if (colormap != 0)
+                XFreeColormap(display, colormap);
             XCloseDisplay(display);
         }
     }
@@ -114,7 +118,7 @@ struct X11Bar::State
     {
         PangoLayout *pango = pango_cairo_create_layout(cr);
         PangoFontDescription *font = pango_font_description_from_string("Sans");
-        pango_font_description_set_absolute_size(font, Bar::FontPixels(dpi) * PANGO_SCALE);
+        pango_font_description_set_absolute_size(font, Bar::FontPixels(dpi, style.compact) * PANGO_SCALE);
         pango_layout_set_font_description(pango, font);
         pango_font_description_free(font);
         pango_layout_set_text(pango, text.c_str(), static_cast<int>(text.size()));
@@ -134,7 +138,7 @@ struct X11Bar::State
         }
         cairo_destroy(cr);
         cairo_surface_destroy(scratch);
-        layout = Bar::LayOut(sizes, dpi, mirrored);
+        layout = Bar::LayOut(sizes, dpi, mirrored, style.compact);
     }
 
     // The monitor the caret is on, less the panels' room (_NET_WORKAREA).
@@ -211,7 +215,19 @@ struct X11Bar::State
         cairo_t *cr = cairo_create(surface);
         cairo_push_group(cr);
 
-        SetColor(cr, Bar::kBackground);
+        const BarLook::Palette &palette = style.look.palette;
+        // Only the background, the lines and the border let things through.
+        const bool blended = style.opacity < 100 && compositor != 0 && XGetSelectionOwner(display, compositor) != 0;
+        const double alpha = blended ? style.opacity / 100.0 : 1;
+        // In place of what is there, or two see-through colors would add up.
+        auto line = [&](auto draw) {
+            cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+            cairo_set_line_width(cr, 1);
+            draw();
+            cairo_stroke(cr);
+            cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+        };
+        SetColor(cr, palette.background, alpha);
         cairo_paint(cr);
         for (int i = 0; i < 3; ++i)
         {
@@ -219,33 +235,33 @@ struct X11Bar::State
             bool active = i == 1 && middleActive;
             if (active || i == hovered)
             {
-                SetColor(cr, active ? activeColors.fill : Bar::kHover);
-                cairo_rectangle(cr, segment.left, segment.top, segment.right - segment.left, segment.bottom - segment.top);
+                const Bar::Rect marked = Bar::Highlight(segment, dpi);
+                SetColor(cr, active ? style.look.active.fill : palette.hover);
+                RoundedRect(cr, marked.left, marked.top, marked.right, marked.bottom, Bar::Scale(Bar::kHighlightRadius, dpi));
                 cairo_fill(cr);
             }
             PangoLayout *pango = TextLayout(cr, slots[i]);
             int textWidth = 0, textHeight = 0;
             pango_layout_get_pixel_size(pango, &textWidth, &textHeight);
-            SetColor(cr, active ? activeColors.text : Bar::kText);
+            SetColor(cr, active ? style.look.active.text : palette.text);
             cairo_move_to(cr, segment.left + (segment.right - segment.left - textWidth) / 2,
                 segment.top + (segment.bottom - segment.top - textHeight) / 2);
             pango_cairo_show_layout(cr, pango);
             g_object_unref(pango);
             if (i < 2)
             {
-                SetColor(cr, Bar::kDivider);
-                cairo_set_line_width(cr, 1);
-                cairo_move_to(cr, layout.dividers[i] + 0.5, 0);
-                cairo_line_to(cr, layout.dividers[i] + 0.5, height);
-                cairo_stroke(cr);
+                SetColor(cr, palette.divider, alpha);
+                line([&] {
+                    cairo_move_to(cr, layout.dividers[i] + 0.5, 0);
+                    cairo_line_to(cr, layout.dividers[i] + 0.5, height);
+                });
             }
         }
-        SetColor(cr, Bar::kBorder);
-        cairo_set_line_width(cr, 1);
-        RoundedRect(cr, 0.5, 0.5, width - 0.5, height - 0.5, Bar::Scale(Bar::kCornerRadius, dpi));
-        cairo_stroke(cr);
+        SetColor(cr, palette.border, alpha);
+        line([&] { RoundedRect(cr, 0.5, 0.5, width - 0.5, height - 0.5, Bar::Scale(Bar::kCornerRadius, dpi)); });
 
         cairo_pop_group_to_source(cr);
+        cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
         cairo_paint(cr);
         cairo_destroy(cr);
         cairo_surface_destroy(surface);
@@ -265,7 +281,8 @@ struct X11Bar::State
         for (int i = 0; i < 3; ++i)
             text += std::to_string(layout.segments[i].left) + " " + std::to_string(layout.segments[i].right) + (i < 2 ? "," : "");
         auto color = [](Bar::Color c) { return std::to_string(c.r) + " " + std::to_string(c.g) + " " + std::to_string(c.b); };
-        text += "\ncolors=" + color(activeColors.fill) + "," + color(activeColors.text);
+        text += "\ncolors=" + color(style.look.active.fill) + "," + color(style.look.active.text);
+        text += "\npalette=" + color(style.look.palette.background) + "," + color(style.look.palette.text);
         text += "\ncaret=" + std::to_string(caret.left) + " " + std::to_string(caret.top) + " " + std::to_string(caret.right) + " "
             + std::to_string(caret.bottom) + "\n";
         XChangeProperty(display, window, testProperty, utf8, 8, PropModeReplace,
@@ -274,7 +291,7 @@ struct X11Bar::State
 
     void Place()
     {
-        Bar::Point at = Bar::Place(caret, layout.size, WorkArea(), dpi);
+        Bar::Point at = Bar::Place(caret, layout.size, WorkArea(), dpi, style.compact);
         XMoveResizeWindow(display, window, at.x, at.y, layout.size.width, layout.size.height);
         Shape(layout.size.width, layout.size.height);
     }
@@ -406,10 +423,24 @@ std::unique_ptr<X11Bar> X11Bar::OpenIfWanted()
     XSetWindowAttributes attributes{};
     attributes.override_redirect = True;
     attributes.save_under = True;
-    attributes.background_pixel = (Bar::kBackground.r << 16) | (Bar::kBackground.g << 8) | Bar::kBackground.b;
+    // With an alpha channel where the server has one.
+    int depth = DefaultDepth(state->display, state->screen);
+    XVisualInfo found{};
+    if (XMatchVisualInfo(state->display, state->screen, 32, TrueColor, &found))
+    {
+        state->visual = found.visual;
+        depth = 32;
+        const std::string selection = "_NET_WM_CM_S" + std::to_string(state->screen);
+        state->compositor = XInternAtom(state->display, selection.c_str(), False);
+    }
+    state->colormap = XCreateColormap(state->display, state->root, state->visual, AllocNone);
+    attributes.colormap = state->colormap;
+    attributes.border_pixel = 0;
+    // Nothing painted before the bar itself is.
+    attributes.background_pixmap = None;
     attributes.event_mask = ExposureMask | PointerMotionMask | LeaveWindowMask | ButtonPressMask;
-    state->window = XCreateWindow(state->display, state->root, 0, 0, 1, 1, 0, CopyFromParent, InputOutput, CopyFromParent,
-        CWOverrideRedirect | CWSaveUnder | CWBackPixel | CWEventMask, &attributes);
+    state->window = XCreateWindow(state->display, state->root, 0, 0, 1, 1, 0, depth, InputOutput, state->visual,
+        CWOverrideRedirect | CWSaveUnder | CWBackPixmap | CWBorderPixel | CWColormap | CWEventMask, &attributes);
 
     // Never the keyboard focus; named for window lists and compositors.
     XWMHints hints{};
@@ -448,14 +479,14 @@ void X11Bar::SetClickHandler(std::function<void(int)> handler)
     _state->clicked = std::move(handler);
 }
 
-void X11Bar::Show(const std::array<std::string, 3> &slots, bool middleActive, const HighlightPalette::Colors &active,
+void X11Bar::Show(const std::array<std::string, 3> &slots, bool middleActive, const Style &style,
     const Bar::Rect &caret, bool mirrored)
 {
     State &s = *_state;
     s.slots = slots;
     s.mirrored = mirrored;
     s.middleActive = middleActive;
-    s.activeColors = active;
+    s.style = style;
     s.caret = caret;
     s.LayOut();
     s.Place();

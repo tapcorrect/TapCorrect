@@ -3,6 +3,9 @@ add_executable(PredictiveInputTray WIN32
     osd.h
     settings_window.h
     settings_window.cpp
+    color_picker.h
+    window_colors.h
+    color_picker.cpp
     tray_commands.h
     tray_text.h
     osd.cpp
@@ -19,6 +22,8 @@ add_executable(PredictiveInputTray WIN32
     last_check.cpp
     star_hint_store.h
     star_hint_store.cpp
+    support_icons.h
+    support_icons.cpp
     ../common/star_hint.h
     update_task.h
     update_task.cpp
@@ -58,6 +63,7 @@ target_include_directories(PredictiveInputTray PRIVATE
 
 target_link_libraries(PredictiveInputTray PRIVATE
     PredictiveInputPrediction
+    PredictiveInputBarGeometry
     ole32
     user32
     shell32

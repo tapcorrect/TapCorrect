@@ -41,13 +41,16 @@
 static void TestHighlightColors()
 {
     using namespace HighlightColors;
-    // The palette itself: bar_checks.cpp.
-    Check(L"color: channels in Windows order", Resolve(4, true).fill == RGB(217, 98, 11));
+    // The colors themselves: bar_checks.cpp.
+    Check(L"color: channels in Windows order", kPresets[4].strong == RGB(217, 98, 11));
     Check(L"color: the accent is Windows'", std::wstring(kPresets[kAccent].name) == L"Windows accent color");
-    Check(L"color: the presets keep white text", Resolve(3, true).text == RGB(255, 255, 255));
-    Check(L"color: white has no strong version", Resolve(0, true).fill == RGB(255, 255, 255));
-    Check(L"color: an unknown one is white", Resolve(kCount, true).fill == RGB(255, 255, 255));
     Check(L"color: the default is the accent", kDefault == kAccent && kDefaultStrong);
+    BarLook::Choice choice;
+    choice.design = BarLook::kDarkDesign;
+    choice.highlight = HighlightPalette::kOwnColor;
+    choice.highlightColor = { 1, 2, 3 };
+    BarLook::Look look = Resolve(choice);
+    Check(L"color: resolved with Windows' values", look.palette == BarLook::kDark && look.active.fill == Bar::Color{ 1, 2, 3 });
 }
 
 // An installer deletes its entry and writes it anew within milliseconds:
@@ -144,6 +147,13 @@ static void TestStarHint()
     Check(L"star hint: not without a start", !StarHint::IsDue(0, false, now));
     Check(L"star hint: not with a clock set back", !StarHint::IsDue(now + 100 * day, false, now));
 
+    Check(L"coffee line: not in the first week", !StarHint::IsWeekOver(now - 7 * day + 1, now));
+    Check(L"coffee line: after a week", StarHint::IsWeekOver(now - 7 * day, now));
+    Check(L"coffee line: not without a start", !StarHint::IsWeekOver(0, now));
+    Check(L"coffee: the page in the app's language",
+        std::string(StarHint::CoffeeUrl(true)) == "https://tapcorrect.com/#kaffee" &&
+        std::string(StarHint::CoffeeUrl(false)) == "https://tapcorrect.com/en/#coffee");
+
     const wchar_t *key = L"Software\\PredictiveInputTest_StarHint";
     auto clean = [&] { RegDeleteTreeW(HKEY_CURRENT_USER, key); };
     auto noteInstall = [&](long long at)
@@ -154,6 +164,7 @@ static void TestStarHint()
     clean();
     StarHintStore::NoteStart(now, key);
     Check(L"star hint: a new user isn't asked at once", !StarHintStore::IsDue(now, key));
+    Check(L"coffee line: not for a new user", !StarHintStore::IsWeekOver(now, key));
     // The same start again, as after every update and sign-in.
     noteInstall(now);
     StarHintStore::NoteStart(now + 6 * day, key);
@@ -161,6 +172,7 @@ static void TestStarHint()
     StarHintStore::SetAnswered(key);
     StarHintStore::NoteStart(now + 8 * day, key);
     Check(L"star hint: an answer stays", !StarHintStore::IsDue(now + 400 * day, key));
+    Check(L"coffee line: stays when the star's is gone", StarHintStore::IsWeekOver(now + 400 * day, key));
     clean();
     noteInstall(now - 3 * day);
     StarHintStore::NoteStart(now, key);

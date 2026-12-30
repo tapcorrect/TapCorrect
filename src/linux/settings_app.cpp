@@ -8,6 +8,8 @@
 //
 // Usage: tapcorrect-settings                  (the window; a second start
 //                                              shows the open one)
+//        tapcorrect-settings --welcome        (the setup window of a new user:
+//                                              languages, then the look)
 //        tapcorrect-settings --shots <folder> (every page as a PNG, 2x)
 //        tapcorrect-settings --self-test      (works the controls, checks
 //                                              the files; for the tests)
@@ -171,7 +173,11 @@ namespace
 class SettingsWindow
 {
 public:
-    explicit SettingsWindow(GtkApplication *app)
+    // welcome: the setup window instead, the Language and the Appearance page
+    // one after the other.
+    // again: asked for in the settings, so the languages ticked are the
+    // user's own.
+    explicit SettingsWindow(GtkApplication *app, bool welcome = false, bool again = false) : _welcome(welcome), _again(again)
     {
         _window = GTK_WINDOW(adw_application_window_new(app));
         gtk_window_set_title(_window, T("TapCorrect settings", "TapCorrect Einstellungen"));
@@ -190,6 +196,14 @@ public:
         BuildApps();
         BuildShortcuts();
         BuildWords();
+
+        if (_welcome)
+        {
+            BuildWelcome();
+            Reload();
+            ShowPage(kLanguage);
+            return;
+        }
 
         // The sidebar: one row per page.
         _sidebar = GTK_LIST_BOX(gtk_list_box_new());
@@ -214,6 +228,7 @@ public:
         gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sidebarScroll), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
         gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(sidebarScroll), GTK_WIDGET(_sidebar));
         adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(sidebarView), sidebarScroll);
+        adw_toolbar_view_add_bottom_bar(ADW_TOOLBAR_VIEW(sidebarView), BuildSupportButtons());
         AdwNavigationPage *sidebarPage = adw_navigation_page_new(sidebarView, "TapCorrect");
 
         GtkWidget *contentView = adw_toolbar_view_new();
@@ -261,6 +276,11 @@ public:
         if (page == kWords)
             SearchWords("");
         gtk_stack_set_visible_child_name(_stack, PageId(page));
+        if (_welcome)
+        {
+            ShowStep(page == kLanguage);
+            return;
+        }
         adw_navigation_page_set_title(_contentPage, PageName(page));
         GtkListBoxRow *row = gtk_list_box_get_row_at_index(_sidebar, page);
         if (gtk_list_box_get_selected_row(_sidebar) != row)
@@ -281,20 +301,21 @@ public:
         gtk_drop_down_set_selected(_spelling, static_cast<guint>(_settings.spelling));
         adw_switch_row_set_active(_shortcutsOn, _settings.shortcuts);
         FillLanguageChoice();
-        adw_switch_row_set_active(_strongColor, _settings.strongColor);
-        gtk_toggle_button_set_active(_swatches[_settings.color], TRUE);
-        ShowColor();
+        ShowLook();
         _filling = false;
-        ShowStarCard();
         FillApps();
         FillShortcuts();
         FillWords();
     }
 
     // For the self-test: the controls a person would use.
-    bool StarCardShown() const { return gtk_widget_get_visible(_starCard); }
-    void ClickStar(bool yes) { g_signal_emit_by_name(yes ? _star : _noStar, "clicked"); }
-    void ClickStarLine() { g_signal_emit_by_name(_starLine, "activate-link", StarHint::kUrl, nullptr); }
+    void ClickSetupAgain() { g_signal_emit_by_name(_setupLink, "clicked"); }
+    bool IsSetup() const { return _welcome; }
+    void ClickStep(bool next) { g_signal_emit_by_name(next ? _stepNext : _stepBack, "clicked"); }
+    const char *StepTitle() const { return gtk_label_get_text(_stepTitle); }
+    bool SupportButtonsShown() const { return gtk_widget_get_mapped(_coffee) && gtk_widget_get_mapped(_star); }
+    void ClickCoffee() { g_signal_emit_by_name(_coffee, "clicked"); }
+    void ClickStar() { g_signal_emit_by_name(_star, "clicked"); }
     // The self-test opens no browser: the addresses that would open.
     bool opensPages = true;
     std::vector<std::string> opened;
@@ -307,9 +328,17 @@ public:
         return nullptr;
     }
     AdwComboRow *LanguageRow() const { return _language; }
-    AdwSwitchRow *StrongColorRow() const { return _strongColor; }
     AdwSwitchRow *HinglishRow() const { return _hinglish; }
+    AdwSwitchRow *CompactRow() const { return _compact; }
+    GtkRange *Opacity() const { return _opacity; }
     GtkDropDown *SpellingChoice() const { return _spelling; }
+    // Whether the search field stands above the list it searches.
+    bool SearchAboveLanguages() const
+    {
+        graphene_rect_t search, row;
+        return gtk_widget_compute_bounds(_languageSearch, GTK_WIDGET(_window), &search) &&
+            gtk_widget_compute_bounds(_languageRows.front().second, GTK_WIDGET(_window), &row) && search.origin.y < row.origin.y;
+    }
     // What searching the languages leaves, by their codes.
     std::string LanguagesFound(const char *search)
     {
@@ -321,8 +350,21 @@ public:
                 codes += (codes.empty() ? "" : ",") + WideToUtf8(Languages::InfoOf(language).shortCode);
         return codes;
     }
-    GtkToggleButton *Swatch(int index) const { return _swatches[index]; }
-    std::string ColorCaption() const { return gtk_label_get_text(_colorName); }
+    GtkToggleButton *Tile(BarLook::Design design) const { return _designs[design]; }
+    void PickColor(BarLook::Part part, Bar::Color color)
+    {
+        GdkRGBA rgba = ToRgba(color);
+        gtk_color_dialog_button_set_rgba(_colors[static_cast<int>(part)], &rgba);
+    }
+    void ClickSystemAccent() { g_signal_emit_by_name(_systemAccent, "clicked"); }
+    // What is wrong with the colors, empty for nothing.
+    std::string LookNote() const
+    {
+        return gtk_widget_get_visible(GTK_WIDGET(_lookNote)) ? adw_preferences_row_get_title(ADW_PREFERENCES_ROW(_lookNote)) : "";
+    }
+    // Brings the colors into view.
+    void ShowColors() { gtk_widget_grab_focus(_readable); }
+    void ClickReadable() { g_signal_emit_by_name(_readable, "clicked"); }
     const std::vector<Languages::Language> &LanguageChoices() const { return _languageChoices; }
     void TypeShortcut(const char *typed, const char *expansion)
     {
@@ -378,8 +420,6 @@ private:
     {
         if (field == &LinuxSettings::autoDetect)
             UpdateLanguageSubtitle();
-        if (field == &LinuxSettings::strongColor)
-            ShowColor();
     }
 
     AdwPreferencesGroup *Group(int page, const char *title, const char *description)
@@ -438,80 +478,208 @@ private:
         g_object_unref(launcher);
     }
 
-    void ShowStarCard() { gtk_widget_set_visible(_starCard, StarHintFile::IsDue(StarHintFile::Now())); }
+    static const char *GuideAddress() { return German() ? "https://tapcorrect.com/anleitung" : "https://tapcorrect.com/en/guide"; }
 
-    // Either answer: the card and the menu's line don't come again.
-    void AnswerStar(bool yes)
+    // The setup window: a heading, the page, and below it the way on.
+    void BuildWelcome()
     {
-        StarHintFile::SetAnswered();
-        ShowStarCard();
-        if (yes)
-            OpenPage(StarHint::kUrl);
+        gtk_window_set_title(_window, T("Set up TapCorrect", "TapCorrect einrichten"));
+        gtk_window_set_default_size(_window, 620, 640);
+        gtk_widget_set_visible(GTK_WIDGET(_languageMore), FALSE);
+        gtk_widget_set_visible(GTK_WIDGET(_lookMore), FALSE);
+
+        GtkWidget *heading = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+        gtk_widget_set_margin_start(heading, 24);
+        gtk_widget_set_margin_end(heading, 24);
+        _stepTitle = GTK_LABEL(gtk_label_new(nullptr));
+        gtk_widget_add_css_class(GTK_WIDGET(_stepTitle), "title-2");
+        _stepText = GTK_LABEL(gtk_label_new(nullptr));
+        gtk_widget_add_css_class(GTK_WIDGET(_stepText), "dim-label");
+        for (GtkLabel *label : { _stepTitle, _stepText })
+        {
+            gtk_label_set_wrap(label, TRUE);
+            gtk_label_set_justify(label, GTK_JUSTIFY_CENTER);
+            gtk_box_append(GTK_BOX(heading), GTK_WIDGET(label));
+        }
+        gtk_widget_set_vexpand(GTK_WIDGET(_stack), TRUE);
+        GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+        gtk_box_append(GTK_BOX(content), heading);
+        gtk_box_append(GTK_BOX(content), GTK_WIDGET(_stack));
+
+        _stepGuide = GTK_CHECK_BUTTON(gtk_check_button_new_with_label(T("Then open the quick guide (one page)",
+            "Danach die Kurzanleitung \xC3\xB6" "ffnen (eine Seite)")));
+        gtk_check_button_set_active(_stepGuide, TRUE);
+        _stepBack = gtk_button_new();
+        g_signal_connect(_stepBack, "clicked", G_CALLBACK(+[](GtkButton *, gpointer data) {
+            SettingsWindow *self = static_cast<SettingsWindow *>(data);
+            if (self->_firstStep)
+                gtk_window_close(self->_window); // "Skip"
+            else
+                self->ShowPage(kLanguage);
+        }), this);
+        _stepNext = gtk_button_new();
+        gtk_widget_add_css_class(_stepNext, "suggested-action");
+        g_signal_connect(_stepNext, "clicked", G_CALLBACK(+[](GtkButton *, gpointer data) {
+            static_cast<SettingsWindow *>(data)->NextStep();
+        }), this);
+        GtkWidget *dots = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        for (GtkWidget *&dot : _dots)
+        {
+            dot = gtk_label_new("\xE2\x97\x8F");
+            gtk_widget_set_margin_start(dot, 4);
+            gtk_widget_set_margin_end(dot, 4);
+            gtk_box_append(GTK_BOX(dots), dot);
+        }
+        for (GtkWidget *button : { _stepBack, _stepNext })
+            gtk_widget_set_size_request(button, 120, -1);
+        GtkWidget *way = gtk_center_box_new();
+        gtk_center_box_set_start_widget(GTK_CENTER_BOX(way), _stepBack);
+        gtk_center_box_set_center_widget(GTK_CENTER_BOX(way), dots);
+        gtk_center_box_set_end_widget(GTK_CENTER_BOX(way), _stepNext);
+        GtkWidget *bottom = gtk_box_new(GTK_ORIENTATION_VERTICAL, 12);
+        gtk_widget_set_margin_start(bottom, 24);
+        gtk_widget_set_margin_end(bottom, 24);
+        gtk_widget_set_margin_top(bottom, 12);
+        gtk_widget_set_margin_bottom(bottom, 18);
+        gtk_box_append(GTK_BOX(bottom), GTK_WIDGET(_stepGuide));
+        gtk_box_append(GTK_BOX(bottom), way);
+
+        GtkWidget *view = adw_toolbar_view_new();
+        adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(view), adw_header_bar_new());
+        adw_toolbar_view_set_content(ADW_TOOLBAR_VIEW(view), content);
+        adw_toolbar_view_add_bottom_bar(ADW_TOOLBAR_VIEW(view), bottom);
+        adw_application_window_set_content(ADW_APPLICATION_WINDOW(_window), view);
+        gtk_window_set_default_widget(_window, _stepNext);
+        gtk_window_set_focus(_window, _stepNext);
     }
 
-    // The card about a star on GitHub (common/star_hint.h), shown after a
-    // week of use until it's answered.
-    void BuildStarCard()
+    void ShowStep(bool first)
     {
-        AdwPreferencesGroup *group = Group(kGeneral, nullptr, nullptr);
-        _starCard = GTK_WIDGET(group);
-        GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-        gtk_widget_add_css_class(card, "card");
-        GtkWidget *inner = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-        gtk_widget_set_margin_start(inner, 14);
-        gtk_widget_set_margin_end(inner, 14);
-        gtk_widget_set_margin_top(inner, 12);
-        gtk_widget_set_margin_bottom(inner, 12);
-        gtk_box_append(GTK_BOX(card), inner);
+        _firstStep = first;
+        gtk_label_set_text(_stepTitle, first ? T("Which languages do you write in?", "In welchen Sprachen schreibst du?")
+            : T("How should the bar look?", "Wie soll die Leiste aussehen?"));
+        gtk_label_set_text(_stepText, first
+            ? _again ? T("You can choose several.", "Mehrere sind m\xC3\xB6glich.")
+            : T("Recognized from your system. You can choose several.", "Erkannt aus deinem System. Mehrere sind m\xC3\xB6glich.")
+            : T("You can change this at any time in the settings.", "Du kannst das jederzeit in den Einstellungen \xC3\xA4ndern."));
+        gtk_button_set_label(GTK_BUTTON(_stepBack), first ? T("Skip", "\xC3\x9C" "berspringen") : T("Back", "Zur\xC3\xBC" "ck"));
+        gtk_button_set_label(GTK_BUTTON(_stepNext), first ? T("Next", "Weiter") : T("Done", "Fertig"));
+        gtk_widget_set_visible(GTK_WIDGET(_stepGuide), !first);
+        for (int i = 0; i < 2; ++i)
+        {
+            const bool now = first == (i == 0);
+            gtk_widget_remove_css_class(_dots[i], now ? "dim-label" : "accent");
+            gtk_widget_add_css_class(_dots[i], now ? "accent" : "dim-label");
+        }
+    }
 
-        GtkWidget *title = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        GtkWidget *icon = gtk_image_new_from_icon_name("starred-symbolic");
-        gtk_widget_add_css_class(icon, "warning");
-        gtk_box_append(GTK_BOX(title), icon);
-        GtkWidget *question = gtk_label_new(T("Do you like TapCorrect?", "Gef\xC3\xA4llt dir TapCorrect?"));
-        gtk_widget_add_css_class(question, "heading");
-        gtk_box_append(GTK_BOX(title), question);
-        gtk_box_append(GTK_BOX(inner), title);
-        GtkWidget *text = gtk_label_new(T("A star on GitHub helps others find it.",
-            "Ein Stern auf GitHub hilft anderen, es zu finden."));
-        gtk_label_set_xalign(GTK_LABEL(text), 0);
-        gtk_label_set_wrap(GTK_LABEL(text), TRUE);
-        gtk_widget_add_css_class(text, "dim-label");
-        gtk_box_append(GTK_BOX(inner), text);
+    void NextStep()
+    {
+        if (_firstStep)
+        {
+            ShowPage(kAppearance);
+            return;
+        }
+        if (!gtk_check_button_get_active(_stepGuide))
+        {
+            gtk_window_close(_window);
+            return;
+        }
+        if (!opensPages)
+        {
+            opened.push_back(GuideAddress());
+            return;
+        }
+        // The window stays until the browser has the address: with it the
+        // program ends.
+        GtkUriLauncher *launcher = gtk_uri_launcher_new(GuideAddress());
+        gtk_uri_launcher_launch(launcher, _window, nullptr, +[](GObject *source, GAsyncResult *result, gpointer window) {
+            gtk_uri_launcher_launch_finish(GTK_URI_LAUNCHER(source), result, nullptr);
+            gtk_window_close(GTK_WINDOW(window));
+        }, _window);
+        g_object_unref(launcher);
+    }
 
-        GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        gtk_widget_set_halign(buttons, GTK_ALIGN_END);
-        _noStar = gtk_button_new_with_label(T("No thanks", "Nein danke"));
-        _star = gtk_button_new_with_label(T("Give a star", "Stern geben"));
-        gtk_widget_add_css_class(_star, "suggested-action");
-        g_signal_connect(_noStar, "clicked", G_CALLBACK(+[](GtkButton *, gpointer self) {
-            static_cast<SettingsWindow *>(self)->AnswerStar(false);
+    // The setup window in this window's place.
+    void OpenSetupAgain();
+
+    // The two ways to help (common/star_hint.h), under the pages: always
+    // there. The star's click takes its line out of the menu.
+    GtkWidget *BuildSupportButtons()
+    {
+        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+        gtk_widget_set_margin_start(box, 12);
+        gtk_widget_set_margin_end(box, 12);
+        gtk_widget_set_margin_top(box, 8);
+        gtk_widget_set_margin_bottom(box, 12);
+
+        GtkWidget *cup = gtk_drawing_area_new();
+        gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(cup), 18);
+        gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(cup), 18);
+        gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(cup), DrawCup, nullptr, nullptr);
+        GtkWidget *star = gtk_image_new_from_icon_name("starred-symbolic");
+        gtk_widget_add_css_class(star, "tc-star");
+        _coffee = SupportButton(cup, T("Buy me a coffee", "Kaffee spendieren"));
+        gtk_widget_add_css_class(_coffee, "tc-coffee");
+        _star = SupportButton(star, T("Star on GitHub", "Stern auf GitHub"));
+        g_signal_connect(_coffee, "clicked", G_CALLBACK(+[](GtkButton *, gpointer self) {
+            static_cast<SettingsWindow *>(self)->OpenPage(StarHint::CoffeeUrl(German()));
         }), this);
         g_signal_connect(_star, "clicked", G_CALLBACK(+[](GtkButton *, gpointer self) {
-            static_cast<SettingsWindow *>(self)->AnswerStar(true);
+            StarHintFile::SetAnswered();
+            static_cast<SettingsWindow *>(self)->OpenPage(StarHint::kUrl);
         }), this);
-        gtk_box_append(GTK_BOX(buttons), _noStar);
-        gtk_box_append(GTK_BOX(buttons), _star);
-        gtk_box_append(GTK_BOX(inner), buttons);
-        adw_preferences_group_add(group, card);
+        gtk_box_append(GTK_BOX(box), _coffee);
+        gtk_box_append(GTK_BOX(box), _star);
+
+        // The yellow of the app's icon, in light and dark alike.
+        GtkCssProvider *css = gtk_css_provider_new();
+        gtk_css_provider_load_from_string(css, "button.tc-coffee { background: #ffe14d; color: #0f2340; }"
+            "button.tc-coffee:hover { background: #ffe873; } button.tc-coffee:active { background: #f0d030; }"
+            ".tc-star { color: #f0ad00; }");
+        gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(css),
+            GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        g_object_unref(css);
+        return box;
     }
 
-    // The quiet line at the end of the General page, always there (Linux
-    // has no Updates page: apt updates).
-    void BuildStarLine()
+    static GtkWidget *SupportButton(GtkWidget *symbol, const char *text)
     {
-        std::string text = T("Free and open source.", "Kostenlos und quelloffen.");
-        text += " <a href=\"" + std::string(StarHint::kUrl) + "\">" + T("Give a star on GitHub", "Stern auf GitHub geben") + "</a>";
-        _starLine = gtk_label_new(nullptr);
-        gtk_label_set_markup(GTK_LABEL(_starLine), text.c_str());
-        gtk_label_set_xalign(GTK_LABEL(_starLine), 0);
-        gtk_widget_add_css_class(_starLine, "dim-label");
-        gtk_widget_add_css_class(_starLine, "caption");
-        g_signal_connect(_starLine, "activate-link", G_CALLBACK(+[](GtkLabel *, const char *, gpointer self) -> gboolean {
-            static_cast<SettingsWindow *>(self)->AnswerStar(true);
-            return TRUE;
-        }), this);
-        adw_preferences_group_add(Group(kGeneral, nullptr, nullptr), _starLine);
+        GtkWidget *content = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
+        gtk_widget_set_halign(content, GTK_ALIGN_CENTER);
+        gtk_widget_set_valign(symbol, GTK_ALIGN_CENTER);
+        gtk_box_append(GTK_BOX(content), symbol);
+        gtk_box_append(GTK_BOX(content), gtk_label_new(text));
+        GtkWidget *button = gtk_button_new();
+        gtk_button_set_child(GTK_BUTTON(button), content);
+        return button;
+    }
+
+    // The same cup as on Windows (tray/support_icons.cpp), in a square of 24.
+    static void DrawCup(GtkDrawingArea *area, cairo_t *cr, int width, int, gpointer)
+    {
+        GdkRGBA color;
+        gtk_widget_get_color(GTK_WIDGET(area), &color);
+        gdk_cairo_set_source_rgba(cr, &color);
+        cairo_scale(cr, width / 24.0, width / 24.0);
+        cairo_set_line_width(cr, 2);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+        cairo_move_to(cr, 4, 9);
+        cairo_line_to(cr, 16, 9);
+        cairo_arc(cr, 11, 14, 5, 0, G_PI / 2);
+        cairo_arc(cr, 9, 14, 5, G_PI / 2, G_PI);
+        cairo_close_path(cr);
+        cairo_new_sub_path(cr);
+        cairo_move_to(cr, 16, 10.5);
+        cairo_arc(cr, 17.5, 13, 2.5, -G_PI / 2, G_PI / 2);
+        cairo_line_to(cr, 16, 15.5);
+        for (double steam : { 8.5, 12.5 })
+        {
+            cairo_move_to(cr, steam, 3.5);
+            cairo_curve_to(cr, steam, 4.7, steam + 1, 4.8, steam + 1, 6);
+        }
+        cairo_stroke(cr);
     }
 
     void BuildGeneral()
@@ -526,22 +694,31 @@ private:
         GtkWidget *guide = gtk_button_new_with_label(T("Open the quick guide", "Kurzanleitung \xC3\xB6" "ffnen"));
         gtk_widget_set_halign(guide, GTK_ALIGN_START);
         g_signal_connect(guide, "clicked", G_CALLBACK(+[](GtkButton *button, gpointer) {
-            GtkUriLauncher *launcher = gtk_uri_launcher_new(German() ? "https://tapcorrect.com/anleitung" : "https://tapcorrect.com/en/guide");
+            GtkUriLauncher *launcher = gtk_uri_launcher_new(GuideAddress());
             GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(button));
             gtk_uri_launcher_launch(launcher, GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : nullptr, nullptr, nullptr, nullptr);
             g_object_unref(launcher);
         }), nullptr);
         adw_preferences_group_add(guideGroup, guide);
-        BuildStarCard();
-        BuildStarLine();
+        // Quiet: hardly anybody needs it.
+        AdwPreferencesGroup *setupGroup = Group(kGeneral, nullptr, nullptr);
+        _setupLink = gtk_button_new_with_label(T("Open the setup again", "Einrichtung noch einmal \xC3\xB6" "ffnen"));
+        gtk_widget_set_halign(_setupLink, GTK_ALIGN_START);
+        for (const char *style : { "flat", "caption", "dim-label" })
+            gtk_widget_add_css_class(_setupLink, style);
+        g_signal_connect(_setupLink, "clicked", G_CALLBACK(+[](GtkButton *, gpointer self) {
+            static_cast<SettingsWindow *>(self)->OpenSetupAgain();
+        }), this);
+        adw_preferences_group_add(setupGroup, _setupLink);
     }
 
     void BuildLanguage()
     {
         AdwPreferencesGroup *written = Group(kLanguage, T("I write in", "Ich schreibe auf"), nullptr);
         _languageSearch = SearchField(&SettingsWindow::FindLanguages);
-        gtk_widget_set_margin_bottom(_languageSearch, 12);
         adw_preferences_group_add(written, _languageSearch);
+        // A group puts whatever is no row below its rows: they get their own.
+        written = Group(kLanguage, nullptr, nullptr);
         // Those written first, the rest by name.
         unsigned ticked = LinuxSettings::Load(LinuxPaths::SettingsFile()).languages;
         std::vector<Languages::Info> order(Languages::kTable.begin(), Languages::kTable.end());
@@ -575,7 +752,7 @@ private:
             }), this);
         }
 
-        AdwPreferencesGroup *choice = Group(kLanguage, nullptr, nullptr);
+        AdwPreferencesGroup *choice = _languageMore = Group(kLanguage, nullptr, nullptr);
         _autoDetect = SwitchRow(choice, T("Detect the language", "Sprache automatisch erkennen"), T("From the last words you typed, among the ticked languages.",
             "An den zuletzt getippten W\xC3\xB6rtern, unter den angekreuzten Sprachen."), &LinuxSettings::autoDetect);
         _hinglish = SwitchRow(choice, T("Hinglish", "Hinglisch"), T("Words of Hindi in Latin letters stay as typed.",
@@ -588,103 +765,258 @@ private:
         }), this);
     }
 
-    static std::string ColorName(int index)
+    static GdkRGBA ToRgba(Bar::Color color) { return { color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, 1 }; }
+    static Bar::Color FromRgba(const GdkRGBA &rgba)
     {
-        const HighlightPalette::Preset &preset = HighlightPalette::kPresets[index];
-        return WideToUtf8(German() ? preset.germanName : preset.name);
+        auto channel = [](float value) { return static_cast<unsigned char>(CLAMP(value, 0.0f, 1.0f) * 255 + 0.5f); };
+        return { channel(rgba.red), channel(rgba.green), channel(rgba.blue) };
     }
 
-    // The color of the word Space takes, as swatches in one row, above
-    // them the bar as it will look.
+    // The bar as it will look, on a light and a dark page; the ready-made
+    // designs; the three colors, each with the desktop's color picker.
     void BuildAppearance()
     {
-        AdwPreferencesGroup *group = Group(kAppearance, T("Color of the word Space takes",
-            "Farbe des Worts, das die Leertaste nimmt"), nullptr);
-        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 16);
-        gtk_widget_set_margin_top(box, 8);
+        AdwPreferencesGroup *group = Group(kAppearance, nullptr, nullptr);
+        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
 
-        GtkWidget *preview = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 1);
-        gtk_widget_add_css_class(preview, "tc-bar");
-        gtk_widget_set_halign(preview, GTK_ALIGN_CENTER);
+        GtkWidget *preview = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+        gtk_box_set_homogeneous(GTK_BOX(preview), TRUE);
+        gtk_widget_add_css_class(preview, "tc-preview");
         gtk_widget_set_overflow(preview, GTK_OVERFLOW_HIDDEN);
         const char *words[] = { T("\"teh\"", "\"sch\xC3\xB6m\""), T("the", "sch\xC3\xB6n"), T("tech", "sch\xC3\xB6ne") };
-        for (int i = 0; i < 3; ++i)
+        for (const char *page : { "tc-page-light", "tc-page-dark" })
         {
-            GtkWidget *word = gtk_label_new(words[i]);
-            if (i == 1)
-                gtk_widget_add_css_class(word, "tc-active");
-            gtk_box_append(GTK_BOX(preview), word);
+            GtkWidget *half = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+            gtk_widget_add_css_class(half, page);
+            GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+            gtk_widget_add_css_class(bar, "tc-bar");
+            gtk_widget_set_halign(bar, GTK_ALIGN_CENTER);
+            for (int i = 0; i < 3; ++i)
+            {
+                if (i > 0)
+                {
+                    GtkWidget *line = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+                    gtk_widget_add_css_class(line, "tc-line");
+                    gtk_box_append(GTK_BOX(bar), line);
+                }
+                GtkWidget *word = gtk_label_new(words[i]);
+                gtk_widget_add_css_class(word, i == 1 ? "tc-active" : "tc-plain");
+                gtk_box_append(GTK_BOX(bar), word);
+            }
+            gtk_box_append(GTK_BOX(half), bar);
+            gtk_box_append(GTK_BOX(preview), half);
         }
         gtk_box_append(GTK_BOX(box), preview);
 
-        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 14);
-        gtk_widget_set_halign(row, GTK_ALIGN_CENTER);
-        for (int i = 0; i < HighlightPalette::kCount; ++i)
+        GtkWidget *tiles = gtk_flow_box_new();
+        gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(tiles), GTK_SELECTION_NONE);
+        gtk_flow_box_set_homogeneous(GTK_FLOW_BOX(tiles), TRUE);
+        gtk_flow_box_set_min_children_per_line(GTK_FLOW_BOX(tiles), 2);
+        gtk_flow_box_set_max_children_per_line(GTK_FLOW_BOX(tiles), 5);
+        gtk_flow_box_set_row_spacing(GTK_FLOW_BOX(tiles), 6);
+        gtk_flow_box_set_column_spacing(GTK_FLOW_BOX(tiles), 4);
+        gtk_widget_add_css_class(tiles, "tc-tiles");
+        GtkToggleButton *first = nullptr;
+        for (const BarLook::DesignInfo &info : BarLook::kDesigns)
         {
-            GtkWidget *swatch = gtk_toggle_button_new();
-            gtk_widget_add_css_class(swatch, "tc-swatch");
-            gtk_widget_add_css_class(swatch, ("tc-swatch-" + std::to_string(i)).c_str());
-            gtk_widget_set_tooltip_text(swatch, ColorName(i).c_str());
-            gtk_accessible_update_property(GTK_ACCESSIBLE(swatch), GTK_ACCESSIBLE_PROPERTY_LABEL, ColorName(i).c_str(), -1);
-            if (i > 0)
-                gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(swatch), _swatches[0]);
-            _swatches[i] = GTK_TOGGLE_BUTTON(swatch);
-            g_object_set_data(G_OBJECT(swatch), "color", GINT_TO_POINTER(i));
-            g_signal_connect(swatch, "toggled", G_CALLBACK(+[](GtkToggleButton *button, gpointer self) {
-                if (gtk_toggle_button_get_active(button))
-                    static_cast<SettingsWindow *>(self)->ColorPicked(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "color")));
+            const std::string name = WideToUtf8(German() ? info.germanName : info.name);
+            GtkWidget *tile = gtk_toggle_button_new();
+            gtk_widget_add_css_class(tile, "tc-tile");
+            GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 5);
+            GtkWidget *sample = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+            gtk_widget_add_css_class(sample, "tc-sample");
+            gtk_widget_add_css_class(sample, (std::string("tc-sample-") + info.id).c_str());
+            gtk_widget_set_halign(sample, GTK_ALIGN_CENTER);
+            for (int i = 0; i < 2; ++i)
+            {
+                GtkWidget *word = gtk_label_new("Aa");
+                if (i == 1)
+                    gtk_widget_add_css_class(word, "tc-active");
+                gtk_box_append(GTK_BOX(sample), word);
+            }
+            gtk_box_append(GTK_BOX(content), sample);
+            GtkWidget *caption = gtk_label_new(name.c_str());
+            gtk_widget_add_css_class(caption, "caption");
+            gtk_box_append(GTK_BOX(content), caption);
+            gtk_button_set_child(GTK_BUTTON(tile), content);
+            gtk_accessible_update_property(GTK_ACCESSIBLE(tile), GTK_ACCESSIBLE_PROPERTY_LABEL, name.c_str(), -1);
+            if (first != nullptr)
+                gtk_toggle_button_set_group(GTK_TOGGLE_BUTTON(tile), first);
+            else
+                first = GTK_TOGGLE_BUTTON(tile);
+            _designs[info.design] = GTK_TOGGLE_BUTTON(tile);
+            g_object_set_data(G_OBJECT(tile), "design", GINT_TO_POINTER(info.design));
+            g_signal_connect(tile, "toggled", G_CALLBACK(+[](GtkToggleButton *button, gpointer data) {
+                SettingsWindow *self = static_cast<SettingsWindow *>(data);
+                if (self->_filling || !gtk_toggle_button_get_active(button))
+                    return;
+                BarLook::Choice choice = self->_settings.look;
+                choice.design = BarLook::ToDesign(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "design")));
+                self->PickLook(choice);
             }), this);
-            gtk_box_append(GTK_BOX(row), swatch);
+            gtk_flow_box_append(GTK_FLOW_BOX(tiles), tile);
+            gtk_widget_set_focusable(gtk_widget_get_parent(tile), FALSE);
         }
-        gtk_box_append(GTK_BOX(box), row);
-
-        _colorName = GTK_LABEL(gtk_label_new(nullptr));
-        gtk_widget_add_css_class(GTK_WIDGET(_colorName), "dim-label");
-        gtk_box_append(GTK_BOX(box), GTK_WIDGET(_colorName));
+        gtk_box_append(GTK_BOX(box), tiles);
         adw_preferences_group_add(group, box);
 
-        AdwPreferencesGroup *strong = Group(kAppearance, nullptr, nullptr);
-        _strongColor = SwitchRow(strong, T("Strong colors", "Kr\xC3\xA4" "ftige Farben"), T("The full color with white text instead of a light tint.",
-            "Die volle Farbe mit wei\xC3\x9F" "er Schrift statt eines hellen Tons."), &LinuxSettings::strongColor);
+        AdwPreferencesGroup *own = Group(kAppearance, T("Own colors", "Eigene Farben"), nullptr);
+        const char *names[] = { T("Background", "Hintergrund"), T("Text", "Schrift"), T("Highlighted word", "Hervorgehobenes Wort") };
+        for (int i = 0; i < 3; ++i)
+        {
+            GtkWidget *row = adw_action_row_new();
+            adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), names[i]);
+            if (i == static_cast<int>(BarLook::Part::Highlight))
+            {
+                _systemAccent = gtk_button_new_with_label(T("System accent", "Systemakzent"));
+                gtk_widget_set_valign(_systemAccent, GTK_ALIGN_CENTER);
+                gtk_widget_add_css_class(_systemAccent, "flat");
+                g_signal_connect(_systemAccent, "clicked", G_CALLBACK(+[](GtkButton *, gpointer self) {
+                    static_cast<SettingsWindow *>(self)->ColorPicked(BarLook::Part::Highlight, std::nullopt);
+                }), this);
+                adw_action_row_add_suffix(ADW_ACTION_ROW(row), _systemAccent);
+            }
+            GtkColorDialog *dialog = gtk_color_dialog_new();
+            gtk_color_dialog_set_with_alpha(dialog, FALSE);
+            gtk_color_dialog_set_title(dialog, names[i]);
+            GtkWidget *button = gtk_color_dialog_button_new(dialog);
+            gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
+            _colors[i] = GTK_COLOR_DIALOG_BUTTON(button);
+            g_object_set_data(G_OBJECT(button), "part", GINT_TO_POINTER(i));
+            g_signal_connect(button, "notify::rgba", G_CALLBACK(+[](GObject *object, GParamSpec *, gpointer data) {
+                SettingsWindow *self = static_cast<SettingsWindow *>(data);
+                if (!self->_filling)
+                    self->ColorPicked(static_cast<BarLook::Part>(GPOINTER_TO_INT(g_object_get_data(object, "part"))),
+                        FromRgba(*gtk_color_dialog_button_get_rgba(GTK_COLOR_DIALOG_BUTTON(object))));
+            }), this);
+            adw_action_row_add_suffix(ADW_ACTION_ROW(row), button);
+            adw_action_row_set_activatable_widget(ADW_ACTION_ROW(row), button);
+            adw_preferences_group_add(own, row);
+        }
+        _lookNote = ADW_ACTION_ROW(adw_action_row_new());
+        gtk_widget_add_css_class(GTK_WIDGET(_lookNote), "error");
+        _readable = gtk_button_new_with_label(T("Make it readable", "Lesbar machen"));
+        gtk_widget_set_valign(_readable, GTK_ALIGN_CENTER);
+        g_signal_connect(_readable, "clicked", G_CALLBACK(+[](GtkButton *, gpointer data) {
+            SettingsWindow *self = static_cast<SettingsWindow *>(data);
+            self->ColorPicked(BarLook::Part::Text, BarLook::ReadableOn(self->_settings.look.ownBackground));
+        }), this);
+        adw_action_row_add_suffix(_lookNote, _readable);
+        adw_preferences_group_add(own, GTK_WIDGET(_lookNote));
 
-        _colorCss = gtk_css_provider_new();
-        gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(_colorCss),
+        AdwPreferencesGroup *more = _lookMore = Group(kAppearance, nullptr, nullptr);
+        GtkWidget *opacityRow = adw_action_row_new();
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(opacityRow), T("Opacity", "Deckkraft"));
+        adw_action_row_set_subtitle(ADW_ACTION_ROW(opacityRow), T("Of the background. The words stay solid.",
+            "Des Hintergrunds. Die W\xC3\xB6rter bleiben voll sichtbar."));
+        GtkWidget *scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0, 100, 1);
+        gtk_scale_set_draw_value(GTK_SCALE(scale), TRUE);
+        gtk_scale_set_value_pos(GTK_SCALE(scale), GTK_POS_RIGHT);
+        gtk_scale_set_format_value_func(GTK_SCALE(scale), +[](GtkScale *, double value, gpointer) {
+            return g_strdup_printf("%.0f %%", value);
+        }, nullptr, nullptr);
+        gtk_widget_set_size_request(scale, 220, -1);
+        gtk_widget_set_valign(scale, GTK_ALIGN_CENTER);
+        gtk_accessible_update_property(GTK_ACCESSIBLE(scale), GTK_ACCESSIBLE_PROPERTY_LABEL, T("Opacity", "Deckkraft"), -1);
+        _opacity = GTK_RANGE(scale);
+        g_signal_connect(scale, "value-changed", G_CALLBACK(+[](GtkRange *range, gpointer data) {
+            SettingsWindow *self = static_cast<SettingsWindow *>(data);
+            const int percent = static_cast<int>(gtk_range_get_value(range) + 0.5);
+            if (self->_filling || percent == self->_settings.opacity)
+                return;
+            self->_settings.opacity = percent;
+            self->Save();
+            self->ShowLook();
+        }), this);
+        adw_action_row_add_suffix(ADW_ACTION_ROW(opacityRow), scale);
+        adw_preferences_group_add(more, opacityRow);
+        _compact = SwitchRow(more, T("Compact bar", "Kompakte Leiste"),
+            T("Smaller letters, less space around the words.", "Kleinere Schrift, weniger Platz um die W\xC3\xB6rter."),
+            &LinuxSettings::compact);
+        g_signal_connect(_compact, "notify::active", G_CALLBACK(+[](GObject *, GParamSpec *, gpointer data) {
+            static_cast<SettingsWindow *>(data)->ShowLook();
+        }), this);
+
+        _lookCss = gtk_css_provider_new();
+        gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(_lookCss),
             GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+        // The desktop went light or dark while the window is open.
+        g_signal_connect_object(adw_style_manager_get_default(), "notify::dark", G_CALLBACK(+[](GObject *, GParamSpec *, gpointer) {
+            if (s_window != nullptr)
+                s_window->ShowLook();
+        }), _window, G_CONNECT_DEFAULT);
+        s_window = this;
     }
 
-    void ColorPicked(int index)
+    void PickLook(const BarLook::Choice &choice)
     {
-        if (_filling)
-            return;
-        _settings.color = index;
+        _settings.look = choice;
         Save();
-        ShowColor();
+        ShowLook();
     }
 
-    // The preview, the swatches and the name after the settings.
-    void ShowColor()
+    void ColorPicked(BarLook::Part part, std::optional<Bar::Color> color)
     {
-        auto css = [](Bar::Color c) {
-            char text[8];
-            std::snprintf(text, sizeof(text), "#%02x%02x%02x", c.r, c.g, c.b);
-            return std::string(text);
+        PickLook(BarLook::WithColor(_settings.look, LookNow(_settings.look), part, color));
+    }
+
+    // Everything on the page after the settings.
+    void ShowLook()
+    {
+        const BarLook::Look now = LookNow(_settings.look);
+        auto rgba = [](Bar::Color c, int percent) {
+            // A whole number and a fraction: a German system writes 0,5.
+            return "rgba(" + std::to_string(c.r) + "," + std::to_string(c.g) + "," + std::to_string(c.b) + ","
+                + std::to_string(percent / 100) + "." + (percent % 100 < 10 ? "0" : "") + std::to_string(percent % 100) + ")";
         };
-        std::optional<Bar::Color> accent = SystemAccent();
-        HighlightPalette::Colors active = HighlightPalette::Resolve(_settings.color, _settings.strongColor, accent);
+        auto barCss = [&](const std::string &bar, const BarLook::Look &look, int opacity) {
+            const BarLook::Palette &p = look.palette;
+            return bar + " { background: " + rgba(p.background, opacity) + "; border: 1px solid " + rgba(p.border, opacity)
+                + "; color: " + BarLook::ToHex(p.text) + "; }" + bar + " .tc-line { background: " + rgba(p.divider, opacity) + "; }"
+                + bar + " label.tc-active { background: " + BarLook::ToHex(look.active.fill) + "; color: "
+                + BarLook::ToHex(look.active.text) + "; }";
+        };
         std::string style =
-            ".tc-bar { background: " + css(Bar::kDivider) + "; border: 1px solid " + css(Bar::kBorder) + "; border-radius: 10px; }"
-            ".tc-bar label { background: " + css(Bar::kBackground) + "; color: " + css(Bar::kText) + "; padding: 10px 14px; min-width: 24px; }"
-            ".tc-bar label.tc-active { background: " + css(active.fill) + "; color: " + css(active.text) + "; }"
-            "button.tc-swatch { min-width: 30px; min-height: 30px; padding: 0; border-radius: 99px; border: 1px solid alpha(black, 0.25);"
-            " outline: 2px solid transparent; outline-offset: 2px; }"
-            "button.tc-swatch:checked { outline-color: @window_fg_color; }";
-        for (int i = 0; i < HighlightPalette::kCount; ++i)
-            style += "button.tc-swatch-" + std::to_string(i) + " { background: "
-                + css(HighlightPalette::Resolve(i, _settings.strongColor, accent).fill) + "; }";
-        gtk_css_provider_load_from_string(_colorCss, style.c_str());
-        gtk_label_set_text(_colorName, ColorName(_settings.color).c_str());
-        // White has no strong version.
-        gtk_widget_set_sensitive(GTK_WIDGET(_strongColor), _settings.color != 0);
+            ".tc-preview { border: 1px solid alpha(currentColor, 0.15); border-radius: 12px; }"
+            ".tc-preview > box { padding: 14px 6px; } .tc-page-light { background: #ffffff; } .tc-page-dark { background: #202024; }"
+            ".tc-bar { border-radius: 10px; } .tc-line { min-width: 1px; }"
+            ".tc-bar label { margin: 4px; border-radius: 6px; }";
+        style += _settings.compact ? ".tc-bar label { padding: 2px 6px; min-width: 20px; font-size: 10pt; }"
+                                   : ".tc-bar label { padding: 6px 10px; min-width: 24px; font-size: 11pt; }";
+        style +=
+            ".tc-sample { padding: 2px; border-radius: 6px; } .tc-sample label { padding: 1px 7px; border-radius: 4px; }"
+            ".tc-tiles flowboxchild { padding: 0; }"
+            "button.tc-tile { padding: 7px 2px 5px 2px; min-width: 0; border: 2px solid transparent; font-weight: normal; }"
+            "button.tc-tile:checked { border-color: @accent_color; background: alpha(@accent_color, 0.12); }";
+        style += barCss(".tc-bar", now, _settings.opacity);
+        for (const BarLook::DesignInfo &info : BarLook::kDesigns)
+        {
+            BarLook::Choice choice = _settings.look;
+            choice.design = info.design;
+            style += barCss(std::string(".tc-sample-") + info.id, LookNow(choice), 100);
+        }
+        gtk_css_provider_load_from_string(_lookCss, style.c_str());
+
+        bool wasFilling = _filling;
+        _filling = true;
+        gtk_toggle_button_set_active(_designs[_settings.look.design], TRUE);
+        const BarLook::Colors colors = BarLook::ColorsOf(now);
+        const Bar::Color shown[] = { colors.background, colors.text, colors.highlight };
+        gtk_range_set_value(_opacity, _settings.opacity);
+        for (int i = 0; i < 3; ++i)
+        {
+            GdkRGBA rgba = ToRgba(shown[i]);
+            gtk_color_dialog_button_set_rgba(_colors[i], &rgba);
+        }
+        _filling = wasFilling;
+
+        const bool own = _settings.look.design == BarLook::kOwn;
+        const BarLook::Problem problem = own ? BarLook::ProblemOf(now) : BarLook::Problem::None;
+        gtk_widget_set_visible(GTK_WIDGET(_lookNote), problem != BarLook::Problem::None);
+        gtk_widget_set_visible(_readable, problem == BarLook::Problem::Text);
+        adw_preferences_row_set_title(ADW_PREFERENCES_ROW(_lookNote), problem == BarLook::Problem::Text
+            ? T("The text is hard to read on this background.", "Die Schrift ist auf diesem Hintergrund schwer zu lesen.")
+            : T("The highlighted word hardly stands out.", "Das hervorgehobene Wort f\xC3\xA4llt kaum auf."));
     }
 
     void FindLanguages()
@@ -1195,25 +1527,41 @@ private:
     LinuxSettings _settings;
     bool _filling = false;
 
+    const bool _welcome;
+    const bool _again;
+    GtkWidget *_setupLink = nullptr;
+    bool _firstStep = true;
+    AdwPreferencesGroup *_languageMore = nullptr; // what the setup window leaves out
+    AdwPreferencesGroup *_lookMore = nullptr;
+    GtkLabel *_stepTitle = nullptr;
+    GtkLabel *_stepText = nullptr;
+    GtkWidget *_stepBack = nullptr;
+    GtkWidget *_stepNext = nullptr;
+    GtkCheckButton *_stepGuide = nullptr;
+    GtkWidget *_dots[2] = {};
+
     AdwSwitchRow *_enabled = nullptr;
     AdwSwitchRow *_bar = nullptr;
-    GtkWidget *_starCard = nullptr;
+    GtkWidget *_coffee = nullptr;
     GtkWidget *_star = nullptr;
-    GtkWidget *_noStar = nullptr;
-    GtkWidget *_starLine = nullptr;
     std::vector<std::pair<Languages::Language, GtkCheckButton *>> _written;
     AdwSwitchRow *_autoDetect = nullptr;
     AdwSwitchRow *_hinglish = nullptr;
+    AdwSwitchRow *_compact = nullptr;
+    GtkRange *_opacity = nullptr;
     GtkDropDown *_spelling = nullptr;
     GtkWidget *_languageSearch = nullptr;
     std::vector<std::pair<Languages::Language, GtkWidget *>> _languageRows;
     AdwComboRow *_language = nullptr;
     std::vector<Languages::Language> _languageChoices;
 
-    AdwSwitchRow *_strongColor = nullptr;
-    GtkToggleButton *_swatches[HighlightPalette::kCount] = {};
-    GtkLabel *_colorName = nullptr;
-    GtkCssProvider *_colorCss = nullptr;
+    GtkToggleButton *_designs[BarLook::kDesignCount] = {};
+    GtkColorDialogButton *_colors[3] = {}; // by BarLook::Part
+    GtkWidget *_systemAccent = nullptr;
+    AdwActionRow *_lookNote = nullptr;
+    GtkWidget *_readable = nullptr;
+    GtkCssProvider *_lookCss = nullptr;
+    static inline SettingsWindow *s_window = nullptr;
 
     GtkWidget *_appSearch = nullptr;
     AdwPreferencesGroup *_appGroup = nullptr;
@@ -1246,8 +1594,22 @@ private:
 namespace
 {
     SettingsWindow *g_window = nullptr;
+}
+
+void SettingsWindow::OpenSetupAgain()
+{
+    // The new one first: with its last window the program ends.
+    g_window = new SettingsWindow(gtk_window_get_application(_window), true, true);
+    gtk_window_present(g_window->Window());
+    g_clear_object(&_monitor);
+    gtk_window_close(_window);
+}
+
+namespace
+{
     std::string g_shots;
     bool g_selfTest = false;
+    bool g_welcome = false;
     int g_result = 0;
 
     // Lets the main loop draw for a moment.
@@ -1332,18 +1694,66 @@ namespace
         gtk_drop_down_set_selected(window.SpellingChoice(), 0);
         Check("both spellings again", SettingsText().find("spelling=both") != std::string::npos, SettingsText());
 
-        Check("a new user gets the strong accent", SettingsText().find("color=accent\nstrongcolor=1") != std::string::npos, SettingsText());
-        gtk_toggle_button_set_active(window.Swatch(2), TRUE);
-        Check("picking green writes it", SettingsText().find("\ncolor=green\n") != std::string::npos, SettingsText());
-        Check("its name shows", window.ColorCaption() == T("Green", "Gr\xC3\xBCn"), window.ColorCaption());
-        adw_switch_row_set_active(window.StrongColorRow(), FALSE);
-        Check("light tints write strongcolor=0", SettingsText().find("strongcolor=0") != std::string::npos, SettingsText());
-        gtk_toggle_button_set_active(window.Swatch(0), TRUE);
-        Check("white has no strong version", !gtk_widget_get_sensitive(GTK_WIDGET(window.StrongColorRow())));
-        LinuxSettings read = LinuxSettings::Load(LinuxPaths::SettingsFile());
-        Check("the engine reads what was picked", read.color == 0 && !read.strongColor);
-        gtk_toggle_button_set_active(window.Swatch(HighlightPalette::kAccent), TRUE);
-        adw_switch_row_set_active(window.StrongColorRow(), TRUE);
+        using BarLook::Part;
+        auto saved = [] { return LinuxSettings::Load(LinuxPaths::SettingsFile()).look; };
+        Check("a new user's bar is the classic one", SettingsText().find("compact=0\nopacity=100\ndesign=light\ncolor=accent\nstrongcolor=1") != std::string::npos,
+            SettingsText());
+        for (const BarLook::DesignInfo &info : BarLook::kDesigns)
+        {
+            gtk_toggle_button_set_active(window.Tile(info.design), TRUE);
+            Check("picking a design writes it", saved().design == info.design, info.id);
+            if (info.design != BarLook::kOwn)
+                Check("a design is readable", window.LookNote().empty(), window.LookNote());
+        }
+        gtk_toggle_button_set_active(window.Tile(BarLook::kAuto), TRUE);
+        window.PickColor(Part::Highlight, { 1, 160, 60 });
+        Check("an own highlight still follows the system", saved().design == BarLook::kAuto
+            && saved().highlight == HighlightPalette::kOwnColor && saved().highlightColor == Bar::Color{ 1, 160, 60 }, SettingsText());
+        window.ClickSystemAccent();
+        Check("back to the accent", saved().design == BarLook::kAuto && saved().highlight == HighlightPalette::kAccent, SettingsText());
+        gtk_toggle_button_set_active(window.Tile(BarLook::kBerry), TRUE);
+        window.PickColor(Part::Text, { 40, 20, 40 });
+        Check("a changed color makes the own design", saved().design == BarLook::kOwn && saved().ownText == Bar::Color{ 40, 20, 40 }
+            && saved().ownBackground == BarLook::InfoOf(BarLook::kBerry).colors.background, SettingsText());
+        Check("its tile is picked", gtk_toggle_button_get_active(window.Tile(BarLook::kOwn)));
+        Check("unreadable text is told", window.LookNote() == T("The text is hard to read on this background.",
+            "Die Schrift ist auf diesem Hintergrund schwer zu lesen."), window.LookNote());
+        window.ClickReadable();
+        Check("one click makes it readable", saved().ownText == HighlightPalette::kWhite && window.LookNote().empty(), window.LookNote());
+        window.PickColor(Part::Highlight, saved().ownBackground);
+        Check("an invisible highlight is told", !window.LookNote().empty());
+        window.ClickSystemAccent();
+        Check("the own design takes the accent too", !saved().ownHighlight && window.LookNote().empty(), SettingsText());
+        const BarLook::Choice own = saved();
+        gtk_toggle_button_set_active(window.Tile(BarLook::kSand), TRUE);
+        gtk_toggle_button_set_active(window.Tile(BarLook::kOwn), TRUE);
+        Check("the own colors survive another design", saved() == own, SettingsText());
+        gtk_toggle_button_set_active(window.Tile(BarLook::kAuto), TRUE);
+        {
+            const std::filesystem::path old = LinuxPaths::ConfigFolder() / "old.conf";
+            WriteWholeFile(old, "color=green\nstrongcolor=0\n");
+            const BarLook::Choice choice = LinuxSettings::Load(old).look;
+            Check("a color picked before the designs stays", choice.design == BarLook::kLightDesign && choice.highlight == 2 && !choice.strong);
+            WriteWholeFile(old, "design=neon\nownbackground=red\nowntext=#12\ncolor=pink\n");
+            Check("unknown values keep the defaults", LinuxSettings::Load(old).look == BarLook::Choice{});
+            WriteWholeFile(old, "opacity=101\ncompact=1\n");
+            Check("an impossible opacity is none", LinuxSettings::Load(old).opacity == 100 && LinuxSettings::Load(old).compact);
+            WriteWholeFile(old, "opacity=5x\n");
+            Check("no number is none", LinuxSettings::Load(old).opacity == 100);
+            std::filesystem::remove(old);
+        }
+        for (int percent : { 0, 45, 100 })
+        {
+            gtk_range_set_value(window.Opacity(), percent);
+            Check("the slider writes the opacity", SettingsText().find("opacity=" + std::to_string(percent) + "\n") != std::string::npos
+                && LinuxSettings::Load(LinuxPaths::SettingsFile()).opacity == percent, SettingsText());
+        }
+        adw_switch_row_set_active(window.CompactRow(), TRUE);
+        Check("compact on", LinuxSettings::Load(LinuxPaths::SettingsFile()).compact, SettingsText());
+        adw_switch_row_set_active(window.CompactRow(), FALSE);
+        Check("compact off", !LinuxSettings::Load(LinuxPaths::SettingsFile()).compact, SettingsText());
+        Check("dark by GNOME's setting", IsDark("Adwaita", "prefer-dark") && !IsDark("Yaru-dark", "prefer-light"));
+        Check("dark by the theme", IsDark("Yaru-blue-dark", "") && !IsDark("Yaru", "default"));
 
         auto accentIs = [](std::string_view theme, std::string_view accent, Bar::Color color) {
             std::optional<Bar::Color> found = AccentOf(theme, accent);
@@ -1396,7 +1806,8 @@ namespace
         window.SearchApps("");
         window.ShowPage(kGeneral);
 
-        // The star: a week after the start, until either answer.
+        // Coffee and star: two buttons under the pages, on every one. The
+        // menu's lines come a week after the start.
         window.opensPages = false;
         std::filesystem::path starFile = LinuxPaths::DataFolder() / "star_hint.txt";
         long long now = StarHintFile::Now();
@@ -1404,24 +1815,26 @@ namespace
         auto startedAgo = [&](long long seconds) {
             WriteWholeFile(starFile, "since=" + std::to_string(now - seconds) + "\n");
             StarHintFile::NoteStart(now); // as at every start: changes nothing
-            window.Reload();
         };
-        Check("no star card for a new user", !window.StarCardShown(), ReadWholeFile(starFile));
+        bool everywhere = true;
+        for (int page = 0; page < kPageCount; ++page)
+        {
+            window.ShowPage(page);
+            everywhere = everywhere && window.SupportButtonsShown();
+        }
+        window.ShowPage(kGeneral);
+        Check("coffee and star: buttons on every page", everywhere);
         startedAgo(6 * day);
-        Check("no star card after six days", !window.StarCardShown());
+        Check("no menu lines after six days", !StarHintFile::IsWeekOver(now) && !StarHintFile::IsDue(now));
         startedAgo(8 * day);
-        Check("the star card after a week", window.StarCardShown(), ReadWholeFile(starFile));
-        window.ClickStar(false);
-        window.Reload();
-        Check("no thanks: gone for good, nothing opened", !window.StarCardShown() && window.opened.empty()
-            && !StarHintFile::IsDue(now + 1000 * day), ReadWholeFile(starFile));
-        startedAgo(8 * day);
-        window.ClickStar(true);
-        Check("a star: the project's page opens, the card goes", !window.StarCardShown() && window.opened.size() == 1
-            && window.opened[0] == StarHint::kUrl);
-        startedAgo(8 * day);
-        window.ClickStarLine();
-        Check("the quiet line does the same", !window.StarCardShown() && window.opened.size() == 2);
+        Check("both menu lines after a week", StarHintFile::IsWeekOver(now) && StarHintFile::IsDue(now), ReadWholeFile(starFile));
+        window.ClickCoffee();
+        Check("the coffee: its page opens, both lines stay", window.opened.size() == 1
+            && window.opened[0] == StarHint::CoffeeUrl(German()) && StarHintFile::IsWeekOver(now) && StarHintFile::IsDue(now));
+        window.ClickStar();
+        Check("the star: the project's page opens", window.opened.size() == 2 && window.opened[1] == StarHint::kUrl);
+        Check("its line goes for good, the coffee's and the buttons stay", !StarHintFile::IsDue(now + 1000 * day)
+            && StarHintFile::IsWeekOver(now) && window.SupportButtonsShown(), ReadWholeFile(starFile));
         std::filesystem::path marker = LinuxPaths::ConfigFolder() / "setup-done";
         std::error_code error;
         bool hadMarker = std::filesystem::exists(marker, error);
@@ -1493,7 +1906,35 @@ namespace
         Check("forgetting a word takes it back", after.TimesKept(L"Qwzxvy") == 0 && after.TimesKept(L"hehr") == LearnedWords::kTimesToLearn);
         window.SearchWords("");
         Check("the list follows", window.ListedWords().size() == 1);
-        std::printf("%d failed\n", g_result);
+    }
+
+    // The setup window of a new user, and the languages it starts with.
+    void SetupSelfTest(SettingsWindow &window)
+    {
+        using Languages::Bit;
+        using Languages::Language;
+        Check("setup: a German session ticks German", LinuxSettings::Detected("de_DE.UTF-8", { "de+nodeadkeys" }) == Bit(Language::German));
+        Check("setup: and the languages of the layouts", LinuxSettings::Detected("de_DE.UTF-8", { "us", "se", "latam" })
+            == (Bit(Language::German) | Bit(Language::English) | Bit(Language::Swedish) | Bit(Language::Spanish)));
+        Check("setup: English if none is known", LinuxSettings::Detected("ja_JP.UTF-8", { "jp" }) == Bit(Language::English)
+            && LinuxSettings::Detected(nullptr, {}) == Bit(Language::English));
+
+        window.opensPages = false;
+        Check("setup: the search stands above the languages", window.SearchAboveLanguages());
+        const std::string first = window.StepTitle();
+        gtk_check_button_set_active(window.WrittenCheck(Language::Swedish), TRUE);
+        Check("setup: a tick is saved at once", SettingsText().find("sv") != std::string::npos, SettingsText());
+        window.ClickStep(true);
+        Check("setup: next shows the look", window.StepTitle() != first);
+        gtk_toggle_button_set_active(window.Tile(BarLook::kOwn), TRUE);
+        Check("setup: a design is saved at once", LinuxSettings::Load(LinuxPaths::SettingsFile()).look.design == BarLook::kOwn);
+        window.ClickStep(false);
+        Check("setup: back shows the languages", window.StepTitle() == first);
+        window.ClickStep(true);
+        window.ClickStep(true);
+        Check("setup: done opens the guide", window.opened.size() == 1);
+        gtk_toggle_button_set_active(window.Tile(BarLook::kLightDesign), TRUE);
+        gtk_check_button_set_active(window.WrittenCheck(Language::Swedish), FALSE);
     }
 
     void Activate(GtkApplication *app, gpointer)
@@ -1504,7 +1945,7 @@ namespace
             return;
         }
         StarHintFile::NoteStart(StarHintFile::Now());
-        g_window = new SettingsWindow(app);
+        g_window = new SettingsWindow(app, g_welcome);
         gtk_window_present(g_window->Window());
         if (g_shots.empty() && !g_selfTest)
             return;
@@ -1522,7 +1963,40 @@ namespace
                     std::printf("saved %s\n", path.c_str());
                 else
                     ++g_result;
+                if (page == kAppearance)
+                {
+                    // The lower half, with colors that can't be read.
+                    gtk_toggle_button_set_active(g_window->Tile(BarLook::kOwn), TRUE);
+                    g_window->PickColor(BarLook::Part::Background, { 70, 90, 120 });
+                    g_window->PickColor(BarLook::Part::Text, { 90, 100, 110 });
+                    g_window->ShowColors();
+                    Pump(600);
+                    SaveShot(g_window->Window(), g_shots + "/settings-appearance-own.png");
+                }
             }
+        }
+        SettingsWindow *setup = new SettingsWindow(app, true);
+        gtk_window_present(setup->Window());
+        Pump(800);
+        if (!g_shots.empty())
+        {
+            for (const char *name : { "/setup-1-language.png", "/setup-2-appearance.png" })
+            {
+                if (!SaveShot(setup->Window(), g_shots + name))
+                    ++g_result;
+                setup->ShowPage(kAppearance);
+                Pump(400);
+            }
+            setup->ShowPage(kLanguage);
+        }
+        if (g_selfTest)
+            SetupSelfTest(*setup);
+        if (g_selfTest)
+        {
+            g_window->ClickSetupAgain();
+            Pump(400);
+            Check("the settings open the setup again", g_window->IsSetup() && gtk_widget_get_mapped(GTK_WIDGET(g_window->Window())));
+            std::printf("%d failed\n", g_result);
         }
         g_application_quit(G_APPLICATION(app));
     }
@@ -1536,6 +2010,8 @@ int main(int argc, char **argv)
             g_shots = argv[++i];
         else if (std::strcmp(argv[i], "--self-test") == 0)
             g_selfTest = true;
+        else if (std::strcmp(argv[i], "--welcome") == 0)
+            g_welcome = true;
     }
     bool once = !g_shots.empty() || g_selfTest;
     AdwApplication *app = adw_application_new("com.tapcorrect.Settings", once ? G_APPLICATION_NON_UNIQUE : G_APPLICATION_DEFAULT_FLAGS);

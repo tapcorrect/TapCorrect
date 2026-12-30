@@ -326,7 +326,20 @@ function Stop-Sandbox {
     Stop-Process -Name WindowsSandboxClient, WindowsSandboxRemoteSession -Force -ErrorAction SilentlyContinue
 }
 
+# When a sandbox's window lost its connection after $since. Without it the
+# sandbox has no desktop: no window comes to the front, no key arrives, no
+# picture can be taken. Read from the Remote Desktop client's own log, only
+# what the sandbox's processes ($ids) wrote there; $null while connected.
+function Get-LostConnection([datetime]$since, [int[]]$ids) {
+    $filter = @{ LogName = "Microsoft-Windows-TerminalServices-RDPClient/Operational"; Id = 1026; StartTime = $since }
+    Get-WinEvent -FilterHashtable $filter -ErrorAction SilentlyContinue |
+        Where-Object { $ids -contains $_.ProcessId } | Sort-Object TimeCreated | Select-Object -First 1 -ExpandProperty TimeCreated
+}
+
 $done = Join-Path $resultsDir "done"
+$waitingSince = Get-Date
+$sandboxIds = @()
+$lookAgain = Get-Date
 $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
 # A sandbox started while the one before is still closing can stay empty: its
 # script then never writes its log. Said after minutes, not at the deadline.
@@ -336,6 +349,20 @@ while (-not (Test-Path $done)) {
         Stop-Sandbox
         [SandboxFocus]::Stop()
         throw "The sandbox never started its script (no inside.log after 6 minutes) - run it again."
+    }
+    if (-not $Keep -and (Get-Date) -gt $lookAgain) {
+        $lookAgain = (Get-Date).AddSeconds(5)
+        $sandboxIds += @(Get-Process WindowsSandbox, WindowsSandboxClient, WindowsSandboxRemoteSession -ErrorAction SilentlyContinue).Id
+        $lost = Get-LostConnection $waitingSince ($sandboxIds | Select-Object -Unique)
+        # The end of a run closes the connection too, right after "done".
+        if ($lost -and -not (Test-Path $done)) {
+            Start-Sleep -Seconds 5
+            if (-not (Test-Path $done)) {
+                Stop-Sandbox
+                [SandboxFocus]::Stop()
+                throw "The sandbox lost its screen at $($lost.ToString('HH:mm:ss')) - nothing after that says anything about the program. Run it again."
+            }
+        }
     }
     if ((Get-Date) -gt $deadline) {
         # Closed here, or the next run can't start ("only one at a time").

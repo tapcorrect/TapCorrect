@@ -5,7 +5,7 @@
 #   language | text before the caret | text after Space (the space itself left off) [| bar]
 #
 # language: a short code of languages.h (with a keyboard: de/qwertz, es/es, ru/ru). The text is the whole field (so a word at its start
-# is a sentence start); "\n" is a line break. The optional bar column is
+# is a sentence start; "en+de": typed in English by someone who writes German too; "en<de": the same with German picked in the tray, English only detected); "\n" is a line break. The optional bar column is
 # what the middle and right slots show, "middle / right", "-" for empty.
 # When you fix a bug or settle a behavior, add a line for it here.
 
@@ -2599,3 +2599,84 @@ he/he | שלום. תודה | שלום. תודה
 he/he | 1 שלום, תדוה | 1 שלום, תודה
 # Typed on an English keyboard the layout decides nothing: final forms still work.
 he | 1 שלומ | 1 שלום
+
+# --- A word of another language the user writes ---
+# The language is only detected: a word common in another written language
+# isn't changed to one far rarer here ("teigen", "sir", "alley").
+en+de/qwertz | prominent zeigen | prominent zeigen
+en+de/qwertz | 1 wir | 1 wir
+en+de/qwertz | 1 haben | 1 haben
+en+de/qwertz | 1 alles | 1 alles
+en+de/qwertz | 1 schicken | 1 schicken
+# Not completed ("understand", "immersed") nor given a name's capital either.
+en+de/qwertz | 1 und | 1 und
+en+de/qwertz | 1 immer | 1 immer
+en+de/qwertz | 1 kann | 1 kann
+# An accent is no slip ("made").
+en+de/qwertz | 1 müde | 1 müde
+# A sentence still starts with a capital.
+en+de/qwertz | zeigen | Zeigen
+# Only a language that is written counts.
+en/qwertz | 1 zeigen | 1 teigen
+en+es/qwertz | 1 zeigen | 1 teigen
+# Easy slips of words far commoner here are still corrected, whatever the
+# other language has ("habe", "ihm", "vor", "im"), and so are typos.
+en+de/qwertz | 1 habe | 1 have
+en+de/qwertz | 1 ihm | 1 him
+en+de/qwertz | 1 vor | 1 for
+en+de/qwertz | 1 im | 1 I'm
+en+de/qwertz | 1 teh | 1 the
+# Any two languages.
+de+es/qwertz | 1 pero | 1 pero
+es+it/es | 1 sono | 1 sono
+en+nl | 1 heeft | 1 heeft
+en+nl | 1 niet | 1 niet
+
+# --- A verb the list has only with a capital is offered small too ---
+de/qwertz | ich wollte ihn ausspion | ich wollte ihn ausspioniert | ausspioniert / ausspionieren
+de/qwertz | ich wollte ihn ausspionieren | ich wollte ihn ausspionieren
+de/qwertz | 1 ausspioniere | 1 ausspioniere
+de/qwertz | 1 ausspioniern | 1 ausspionieren
+de/qwertz | 1 sabotieren | 1 sabotieren
+de/qwertz | 1 durchstreiche | 1 durchstreiche | durchstreichen / -
+# After a word that goes before nouns, and for real nouns, the capital stays.
+de/qwertz | 1 beim ausspionieren | 1 beim Ausspionieren
+de/qwertz | 1 Ausspionieren | 1 Ausspionieren
+de/qwertz | 1 karriere | 1 Karriere
+de/qwertz | 1 offizieren | 1 Offizieren
+de/qwertz | 1 turniere | 1 Turniere
+de/qwertz | 1 kuriere | 1 Kuriere
+
+# --- English detected, German picked in the tray: a German typo is fixed in
+# German when that is one slip away and nothing in English is as near, or
+# only something far rarer. The English word, if any, stays on the right.
+en<de/qwertz | 1 eigentlcih | 1 eigentlich
+en<de/qwertz | 1 vieleicht | 1 vielleicht
+en<de/qwertz | 1 schreibne | 1 schreiben | schreiben / schreiber
+en<de/qwertz | 1 nciht | 1 nicht
+en<de/qwertz | 1 wihctig | 1 wichtig
+en<de/qwertz | 1 Projket | 1 Projekt
+# English typos stay English ...
+en<de/qwertz | 1 becuase | 1 because
+en<de/qwertz | 1 recieve | 1 receive
+en<de/qwertz | 1 thier | 1 their
+en<de/qwertz | 1 freind | 1 friend
+en<de/qwertz | 1 wierd | 1 weird
+en<de/qwertz | 1 teh | 1 the
+# ... and what neither knows stays as typed.
+en<de/qwertz | 1 webhook | 1 webhook
+en<de/qwertz | 1 Vercel | 1 Vercel
+# Not with English picked in the tray, nor while German is detected.
+en+de/qwertz | 1 eigentlcih | 1 eigentlcih
+de<en/qwertz | 1 schreibne | 1 schreiben
+# As common in English, or a word that is a name too: English.
+en<de/qwertz | 1 hich | 1 which
+en<de/qwertz | 1 Esle | 1 Else
+en<de/qwertz | 1 Sogn | 1 Song
+en<de/qwertz | 1 Knig | 1 King
+# The other way round, and between any two languages.
+de<en/qwertz | 1 becuase | 1 because
+de<en/qwertz | 1 togehter | 1 together
+de<en/qwertz | 1 nciht | 1 nicht
+fr<en | 1 becuase | 1 because
+es<de/qwertz | 1 eigentlcih | 1 eigentlich

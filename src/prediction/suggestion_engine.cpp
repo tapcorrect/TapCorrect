@@ -38,6 +38,13 @@ namespace
     // autocorrect's thresholds.
     constexpr int kCommonWordFrequencyThreshold = 20000;
 
+    // A letter with an accent, an umlaut or a sharp s in it.
+    bool HasAccent(const std::wstring &text)
+    {
+        return std::any_of(text.begin(), text.end(),
+            [](wchar_t c) { return Casing::BaseWithoutUmlauts(Casing::Lower(c)) != Casing::Lower(c) || c == 0x00DF; });
+    }
+
     // What one not-yet-typed letter of a completion costs, against a
     // correction, in autocorrect's edit-cost units (a wrong key is 0.35-1.0) -
     // see Suggest. Measured: Space mid-word kept the typed start 41% of the
@@ -1048,6 +1055,61 @@ std::optional<std::wstring> SuggestionEngine::ShiftHeldTooLong(const std::wstrin
 
 Suggestions SuggestionEngine::Suggest(std::wstring_view textBeforeCaret, bool atDocumentStart) const
 {
+    Suggestions here = SuggestHere(textBeforeCaret, atDocumentStart);
+    if (_mainLanguage != nullptr)
+    {
+        if (auto main = MainLanguageCorrection(here, textBeforeCaret, atDocumentStart))
+            return *main;
+    }
+    return here;
+}
+
+double SuggestionEngine::ShareOf(const std::wstring &lowerWord) const
+{
+    return static_cast<double>((std::max)(FrequencyOf(lowerWord), _names.FrequencyOf(lowerWord))) /
+        static_cast<double>((std::max<int64_t>)(1, _predictor.GetDictionary().TotalFrequency()));
+}
+
+std::optional<Suggestions> SuggestionEngine::MainLanguageCorrection(const Suggestions &here,
+    std::wstring_view textBeforeCaret, bool atDocumentStart) const
+{
+    if (here.word.size() < kMainLanguageMinLength || !IsUnknownWord(here.word) || !_mainLanguage->IsUnknownWord(here.word))
+        return std::nullopt;
+    // What is on offer here, but for a capital at a sentence start. One easy
+    // slip from a common word, or the start of one: this language it is,
+    // without a second search. An accent the word here lacks was no slip.
+    std::wstring own = here.middleIsActive ? ToLower(here.middle) : std::wstring();
+    bool offered = !own.empty() && own != ToLower(here.word) && !(HasAccent(here.word) && !HasAccent(own));
+    double share = offered ? ShareOf(own) : 0.0;
+    bool easySlip = here.middleOnlyAddsLetters || (here.slip > 0.0f && here.slip <= kMainLanguageEasySlip);
+    if (offered && easySlip && share >= kMainLanguageCommonShare)
+        return std::nullopt;
+
+    Suggestions main = _mainLanguage->SuggestHere(textBeforeCaret, atDocumentStart);
+    if (!main.middleIsActive || main.slip <= 0.0f || main.slip > kMainLanguageMaxSlip)
+        return std::nullopt;
+    std::wstring target = ToLower(main.middle);
+    double there = _mainLanguage->ShareOf(target);
+    if (there < kMainLanguageMinShare)
+        return std::nullopt;
+    // A rare word of this language that its list lacks is no typo.
+    float count = _counts->CountOf(ToLower(here.word));
+    if (count > 0.0f && count >= _mainLanguage->_counts->CountOf(target) * kMainLanguageCountRatio)
+        return std::nullopt;
+    // As near here and not far rarer, or one slip as well, if a less likely
+    // one, and as common.
+    bool asNear = here.middleOnlyAddsLetters || (here.slip > 0.0f && here.slip <= main.slip + kMainLanguageNearer);
+    if (offered && ((asNear && share * kMainLanguageRatio >= there) || (here.slip > 0.0f && share >= there)))
+        return std::nullopt;
+    main.why = L"main language";
+    // The losing candidate is a click or Ctrl away.
+    if (offered)
+        main.right = here.middle;
+    return main;
+}
+
+Suggestions SuggestionEngine::SuggestHere(std::wstring_view textBeforeCaret, bool atDocumentStart) const
+{
     Casing::DottedIScope dottedI(_dottedI);
     // Shift held a letter too long ("COndition", "UKraine", "DAs"): the
     // capital was meant, the second one wasn't. Whatever else happens to
@@ -1139,7 +1201,7 @@ std::optional<Suggestions> SuggestionEngine::SuggestElided(std::wstring_view tex
         // word as the word before it.
         std::wstring text(textBeforeCaret.substr(0, wordStart));
         text += prefix + L' ' + typed.substr(length);
-        result = Suggest(text, atDocumentStart);
+        result = SuggestHere(text, atDocumentStart);
         if (!result.middle.empty())
             result.middle = prefix + result.middle;
         if (!result.right.empty())
@@ -1171,6 +1233,61 @@ std::optional<Suggestions> SuggestionEngine::SuggestElided(std::wstring_view tex
 }
 
 Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, bool atDocumentStart) const
+{
+    Suggestions result = Decide(textBeforeCaret, atDocumentStart, false);
+    return IsWrittenLanguageWord(result) ? Decide(textBeforeCaret, atDocumentStart, true) : result;
+}
+
+bool SuggestionEngine::IsWrittenLanguageWord(const Suggestions &suggestions) const
+{
+    // What Space leaves alone needs no protection, and a shortcut is the
+    // user's own. Two letters are too short to tell the languages apart.
+    if (_writtenLanguages.empty() || !suggestions.middleIsActive || suggestions.word.size() < 3 ||
+        suggestions.why == std::wstring_view(L"shortcut"))
+    {
+        return false;
+    }
+    std::wstring typed = ToLower(suggestions.word);
+    std::wstring target = ToLower(suggestions.middle);
+    std::replace_if(typed.begin(), typed.end(), IsApostrophe, L'\'');
+    std::replace_if(target.begin(), target.end(), IsApostrophe, L'\'');
+    double there = 0.0;
+    for (const Dictionary *list : _writtenLanguages)
+    {
+        // Only the casing would change: the other language has to write the
+        // word the way it was typed.
+        if (typed == target && !list->IsValidCasing(suggestions.word))
+            continue;
+        there = (std::max)(there, static_cast<double>(list->FrequencyOf(typed)) /
+            static_cast<double>((std::max<int64_t>)(1, list->TotalFrequency())));
+    }
+    if (there < kWrittenLanguageMinShare)
+        return false;
+    if (HasAccent(typed) && !HasAccent(target))
+        return true;
+    // A contraction the list doesn't count ("geht's") says nothing about how
+    // common it is.
+    int frequency = (std::max)(FrequencyOf(target), _names.FrequencyOf(target));
+    if (frequency == 0 && target.find(L'\'') != std::wstring::npos)
+        return false;
+    // A word this language has as well is judged by its own count, too.
+    frequency = (std::max)(frequency, FrequencyOf(typed));
+    double here = static_cast<double>(frequency) /
+        static_cast<double>((std::max<int64_t>)(1, _predictor.GetDictionary().TotalFrequency()));
+    if (there >= here * kWrittenLanguageRatio)
+        return true;
+    if (there < here * kWrittenLanguageRatioForChange)
+        return false;
+    // In between it depends on how easily a slip makes the typed word from
+    // the other, as in IsRareWord: "habe" is "have", but "welchem" no "welcome".
+    auto correction = _autocorrector.Suggest(typed);
+    if (!correction || ToLower(correction->text) != target)
+        return false;
+    float distance = (1.0f - correction->confidence) * static_cast<float>(typed.size());
+    return correction->edits >= 2 || (target.size() == typed.size() && distance > kFirstSlipCost + 0.001f);
+}
+
+Suggestions SuggestionEngine::Decide(std::wstring_view textBeforeCaret, bool atDocumentStart, bool leaveAsTyped) const
 {
     Suggestions result;
     result.wordStart = FindWordStart(textBeforeCaret);
@@ -1363,6 +1480,9 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         if (!dictionary.Contains(foreign) && _otherLanguage->FrequencyOf(foreign) >= _otherLanguageMinFrequency)
             isAbbreviation = true;
     }
+    // A word of another language the user writes (IsWrittenLanguageWord).
+    if (leaveAsTyped)
+        isAbbreviation = true;
     // Written in a way the language leaves alone (LanguageRules::StaysAsTyped).
     if (_rules->StaysAsTyped(word, allCapitals))
         isAbbreviation = true;
@@ -1807,6 +1927,14 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
     {
         if (std::wstring spelling = standardSpelling(c.text); !spelling.empty())
             c.text = spelling;
+        // What the word would be if typed in full: a verb form stays small,
+        // though the list has it only with a capital ("ausspionieren").
+        std::wstring lowerCompletion = ToLower(c.text);
+        if (word == lowerWord && c.text != lowerCompletion && !dictionary.IsValidCasing(lowerCompletion) &&
+            verbStaysSmall(lowerCompletion))
+        {
+            c.text = lowerCompletion;
+        }
     }
     if (completions.size() == 2 && ToLower(completions[0].text) == ToLower(completions[1].text))
         completions.pop_back();
@@ -1920,6 +2048,12 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         }
         return std::wstring();
     };
+    // Suggestions::slip of a correction.
+    auto slipTo = [&](const auto &correction)
+    {
+        return correction.edits != 1 ? 0.0f : (1.0f - correction.confidence) *
+            static_cast<float>((std::max)(lowerWord.size(), correction.text.size()));
+    };
     if (contraction)
     {
         middle = *contraction;
@@ -1942,6 +2076,8 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         middle = Capitalize(nameCorrection->text);
         middleIsActive = !IsGuessOnShortWord(lowerWord, *nameCorrection);
         why = middleIsActive ? L"name" : L"short word";
+        if (middleIsActive)
+            result.slip = slipTo(*nameCorrection);
         // The losing candidate: the word correction, else a completion.
         right = wordCorrection && ToLower(wordCorrection->text) != ToLower(middle) ? wordCorrection->text : otherThan(middle);
     }
@@ -1950,6 +2086,8 @@ Suggestions SuggestionEngine::SuggestAsTyped(std::wstring_view textBeforeCaret, 
         middle = wordCorrection->text;
         middleIsActive = innerLetterWins || !IsGuessOnShortWord(lowerWord, *wordCorrection);
         why = innerLetterWins ? L"inner letter" : middleIsActive ? L"correction" : L"short word";
+        if (middleIsActive)
+            result.slip = slipTo(*wordCorrection);
         // "dor" -> dir / dort: the lost start is one click or Ctrl away.
         right = otherThan(middle);
         // "dannd" is "dann", and "Danny" the one a click away.

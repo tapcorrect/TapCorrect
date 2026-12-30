@@ -12,8 +12,6 @@
 #include "tray_languages.h"
 #include "../common/product.h"
 #include "../common/star_hint.h"
-#include "../common/highlight_colors.h"
-#include "../ui/bar_geometry.h"
 #include "../common/learned_words_file.h"
 #include "../common/diagnostics.h"
 #include "../common/process_security.h"
@@ -24,6 +22,7 @@
 #include "settings_window.h"
 #include "stale_apps.h"
 #include "star_hint_store.h"
+#include "support_icons.h"
 #include "tray_commands.h"
 #include "tray_icon.h"
 #include "tray_text.h"
@@ -37,6 +36,7 @@
 #include <algorithm>
 #include <cwctype>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -154,7 +154,7 @@ namespace
     // Signaled by the registry when the "Excluded apps" list changes.
     HANDLE g_exclusionsChanged = nullptr;
 
-    // "Version 1.2.3.4" - in the menu and the tooltip, so the user
+    // "Version 1.2.3.4" - in the tooltip, so the user
     // can tell whether it has the newest.
     // The diagnostics build says so; a build without a version is "dev".
     std::wstring VersionText()
@@ -534,39 +534,42 @@ namespace
         RegCloseKey(key);
     }
 
-    // The yellow dot in front of the menu's line about the star, as large
-    // as a check mark. The caller deletes it.
-    HBITMAP MakeYellowDot(UINT dpi)
+    void OpenPage(const char *address)
     {
-        int width = GetSystemMetricsForDpi(SM_CXMENUCHECK, dpi);
-        int height = GetSystemMetricsForDpi(SM_CYMENUCHECK, dpi);
-        BITMAPINFO info{};
-        info.bmiHeader.biSize = sizeof(info.bmiHeader);
-        info.bmiHeader.biWidth = width;
-        info.bmiHeader.biHeight = -height;
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        info.bmiHeader.biCompression = BI_RGB;
-        void *bits = nullptr;
-        HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (bitmap == nullptr)
-            return nullptr;
-        // Menus want premultiplied alpha, top row first.
-        Gdiplus::Bitmap target(width, height, width * 4, PixelFormat32bppPARGB, static_cast<BYTE *>(bits));
-        Gdiplus::Graphics graphics(&target);
-        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-        float size = MulDiv(10, dpi, 96) * 1.0f;
-        Gdiplus::SolidBrush yellow(Gdiplus::Color(255, 255, 193, 7));
-        graphics.FillEllipse(&yellow, (width - size) / 2, (height - size) / 2, size, size);
-        graphics.Flush(Gdiplus::FlushIntentionSync);
-        return bitmap;
+        std::wstring url(address, address + std::strlen(address));
+        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 
-    // Opens the project's page; the star is given there.
-    void OpenStarPage()
+    // The menu's first lines (common/star_hint.h), each with its symbol
+    // where the check marks are. Returns the symbols, to delete after the menu.
+    std::vector<HBITMAP> AppendSupportLines(HMENU menu)
     {
-        std::wstring url(StarHint::kUrl, StarHint::kUrl + sizeof(StarHint::kUrl) - 1);
-        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        std::vector<HBITMAP> symbols;
+        auto append = [&](UINT id, const wchar_t *text, bool cup)
+        {
+            AppendMenuW(menu, MF_STRING, id, text);
+            HBITMAP symbol = SupportIcons::MenuBitmap(cup, GetDpiForSystem());
+            if (symbol == nullptr)
+                return;
+            symbols.push_back(symbol);
+            MENUITEMINFOW item{ sizeof(item) };
+            item.fMask = MIIM_BITMAP;
+            item.hbmpItem = symbol;
+            SetMenuItemInfoW(menu, id, FALSE, &item);
+        };
+        const long long now = StarHintStore::Now();
+        if (!StarHintStore::IsWeekOver(now))
+            return symbols;
+        append(kMenuIdCoffee, Pick(L"Buy me a coffee", L"Kaffee spendieren"), true);
+        if (StarHintStore::IsDue(now))
+            append(kMenuIdStar, Pick(L"Give a star on GitHub", L"Stern auf GitHub geben"), false);
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        // Not in a column of their own.
+        MENUINFO style{ sizeof(style) };
+        style.fMask = MIM_STYLE;
+        style.dwStyle = MNS_CHECKORBMP;
+        SetMenuInfo(menu, &style);
+        return symbols;
     }
 
     // The menu: what's needed often or right away. Everything else is in
@@ -579,6 +582,7 @@ namespace
 
         HMENU menu = CreatePopupMenu();
         Updater::CheckSoon();
+        std::vector<HBITMAP> symbols = AppendSupportLines(menu);
         // Apps that still run an older text service, for as long as they do.
         auto stale = StaleApps::Find();
         // One quiet gray line each, only here (never a notification): an
@@ -628,24 +632,7 @@ namespace
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(menu, MF_STRING, kMenuIdSettings, Pick(L"Settings...", L"Einstellungen..."));
         AppendMenuW(menu, MF_STRING, kMenuIdGuide, Pick(L"Quick guide", L"Kurzanleitung"));
-        // After a week of use, until it's answered (common/star_hint.h).
-        HBITMAP dot = nullptr;
-        if (StarHintStore::IsDue(StarHintStore::Now()))
-        {
-            AppendMenuW(menu, MF_STRING, kMenuIdStar, Pick(L"Give a star on GitHub", L"Stern auf GitHub geben"));
-            dot = MakeYellowDot(GetDpiForSystem());
-            MENUITEMINFOW item{ sizeof(item) };
-            item.fMask = MIIM_BITMAP;
-            item.hbmpItem = dot;
-            SetMenuItemInfoW(menu, kMenuIdStar, FALSE, &item);
-            // The dot where the check marks are, not in a column of its own.
-            MENUINFO style{ sizeof(style) };
-            style.fMask = MIM_STYLE;
-            style.dwStyle = MNS_CHECKORBMP;
-            SetMenuInfo(menu, &style);
-        }
         AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, VersionText().c_str());
         AppendMenuW(menu, MF_STRING, kMenuIdExit, Pick(L"Exit", L"Beenden"));
         SetMenuDefaultItem(menu, kMenuIdSettings, FALSE);
 
@@ -656,22 +643,26 @@ namespace
         TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, nullptr);
         PostMessageW(hwnd, WM_NULL, 0, 0);
         DestroyMenu(menu);
-        if (dot != nullptr)
-            DeleteObject(dot);
+        for (HBITMAP symbol : symbols)
+            DeleteObject(symbol);
     }
 
-    void ShowSettings(HWND hwnd)
+    SettingsWindow::Hooks SettingsHooks(HWND hwnd)
     {
         SettingsWindow::Hooks hooks;
         hooks.tray = hwnd;
-        hooks.starHintDue = [] { return StarHintStore::IsDue(StarHintStore::Now()); };
         hooks.learnedWords = LearnedWordList;
         hooks.forgetWords = ForgetWords;
         hooks.setExcluded = SetExcluded;
         hooks.shortcutWorks = ShortcutWorks;
         hooks.setShortcut = SetShortcut;
         hooks.pauseHotkeys = PauseHotkeys;
-        SettingsWindow::Show(g_instance, hooks);
+        return hooks;
+    }
+
+    void ShowSettings(HWND hwnd)
+    {
+        SettingsWindow::Show(g_instance, SettingsHooks(hwnd));
     }
 
     // Any program can post this: only our own sentence is ever shown, and
@@ -710,6 +701,8 @@ namespace
         case WM_DPICHANGED:
         case WM_DISPLAYCHANGE:
             UpdateTrayIcon();
+            if (msg == WM_SETTINGCHANGE)
+                SettingsWindow::SystemLookChanged();
             return DefWindowProcW(hwnd, msg, wParam, lParam);
 
         case kLearnedWordsChangedMessage:
@@ -801,6 +794,9 @@ namespace
             case kMenuIdSettings:
                 ShowSettings(hwnd);
                 break;
+            case kMenuIdSetup:
+                SettingsWindow::ShowSetup(g_instance, SettingsHooks(hwnd), true);
+                break;
             case kMenuIdLastApp:
                 if (g_menuLastApp)
                     ToggleExcluded(*g_menuLastApp);
@@ -819,12 +815,10 @@ namespace
                 break;
             case kMenuIdStar:
                 StarHintStore::SetAnswered();
-                OpenStarPage();
-                SettingsWindow::Refresh();
+                OpenPage(StarHint::kUrl);
                 break;
-            case kMenuIdNoStar:
-                StarHintStore::SetAnswered();
-                SettingsWindow::Refresh();
+            case kMenuIdCoffee:
+                OpenPage(StarHint::CoffeeUrl(IsGermanUi()));
                 break;
             case kMenuIdCheckForUpdates:
                 Updater::SetCheckingEnabled(!Updater::IsCheckingEnabled());
@@ -847,25 +841,11 @@ namespace
             case kMenuIdDiagnosticsClear:
                 ClearDiagnosticsFile(hwnd);
                 break;
-            case kMenuIdHighlightStrong:
-            {
-                LanguageState::Highlight highlight = LanguageState::HighlightSetting();
-                highlight.strong = !highlight.strong;
-                LanguageState::WriteHighlight(highlight);
-                break;
-            }
             default:
                 if (LOWORD(wParam) >= kMenuIdSelectBase && LOWORD(wParam) < kMenuIdSelectBase + LanguageState::kLanguageCount)
                     SetLanguage(Languages::FromValue(LOWORD(wParam) - kMenuIdSelectBase));
                 else if (LOWORD(wParam) >= kMenuIdWrittenBase && LOWORD(wParam) < kMenuIdWrittenBase + LanguageState::kLanguageCount)
                     ToggleWritten(Languages::FromValue(LOWORD(wParam) - kMenuIdWrittenBase));
-                else if (LOWORD(wParam) >= kMenuIdHighlightBase &&
-                         LOWORD(wParam) < kMenuIdHighlightBase + HighlightColors::kCount)
-                {
-                    LanguageState::Highlight highlight = LanguageState::HighlightSetting();
-                    highlight.color = LOWORD(wParam) - kMenuIdHighlightBase;
-                    LanguageState::WriteHighlight(highlight);
-                }
                 break;
             }
             SettingsWindow::Refresh();
@@ -924,42 +904,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
         LocalFree(argv);
         return UpdateTask::Unregister() ? 0 : 1;
     }
-    // "--installer-tables <file>": as Inno Setup code, what the installer's
-    // pages show of the app: the language table (AddLanguage calls), the
-    // highlight colors (AddColor calls) and the bar's look for the preview,
-    // so the installer keeps no copies. Run by the installer build.
-    if (argv != nullptr && argc >= 3 && wcscmp(argv[1], L"--installer-tables") == 0)
-    {
-        FILE *out = nullptr;
-        bool written = false;
-        if (_wfopen_s(&out, argv[2], L"w, ccs=UTF-8") == 0 && out != nullptr)
-        {
-            fwprintf(out, L"procedure AddTapCorrectLanguages();\nbegin\n");
-            for (const Languages::Info &info : Languages::kTable)
-            {
-                fwprintf(out, L"  AddLanguage(%d, $%02X, '%ls', '%ls', '%ls');\n", static_cast<int>(info.language),
-                    static_cast<unsigned>(info.windowsLanguage), info.shortCode, info.englishName, info.germanName);
-            }
-            fwprintf(out, L"end;\n\nprocedure AddTapCorrectColors();\nbegin\n");
-            for (const HighlightColors::Preset &preset : HighlightColors::kPresets)
-            {
-                fwprintf(out, L"  AddColor('%ls', '%ls', $%06X, $%06X);\n", preset.name, preset.germanName,
-                    static_cast<unsigned>(preset.soft), static_cast<unsigned>(preset.strong));
-            }
-            auto color = [](Bar::Color c) { return static_cast<unsigned>(RGB(c.r, c.g, c.b)); };
-            fwprintf(out, L"end;\n\nconst\n");
-            fwprintf(out, L"  AccentColorIndex = %d;\n  DefaultColorIndex = %d;\n  DefaultColorStrong = %ls;\n",
-                HighlightColors::kAccent, HighlightColors::kDefault, HighlightColors::kDefaultStrong ? L"True" : L"False");
-            fwprintf(out, L"  BarBackground = $%06X;\n  BarBorder = $%06X;\n  BarText = $%06X;\n  BarDivider = $%06X;\n",
-                color(Bar::kBackground), color(Bar::kBorder), color(Bar::kText), color(Bar::kDivider));
-            fwprintf(out, L"  BarPointSize = %d;\n  BarPaddingX = %d;\n  BarPaddingY = %d;\n  BarMinSegmentWidth = %d;\n"
-                          L"  BarMargin = %d;\n  BarCornerRadius = %d;\n",
-                Bar::kPointSize, Bar::kPaddingX, Bar::kPaddingY, Bar::kMinSegmentWidth, Bar::kMargin, Bar::kCornerRadius);
-            written = fclose(out) == 0;
-        }
-        LocalFree(argv);
-        return written ? 0 : 1;
-    }
     if (argv != nullptr && argc >= 3 && wcscmp(argv[1], L"--stale-apps") == 0)
     {
         FILE *out = nullptr;
@@ -991,10 +935,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
         LocalFree(argv);
         return 0;
     }
-    // "--settings-shots <folder> [--sample-words]": every page of the
+    // "--settings-shots <folder> [--sample-words] [--sharp]": every page of the
     // settings window as a picture (SettingsWindow::SaveScreenshots), and
     // exits. Changes nothing. --sample-words lists made-up learned words
-    // instead of the real ones.
+    // instead of the real ones, --sharp draws them twice as large.
     if (argv != nullptr && argc >= 3 && wcscmp(argv[1], L"--settings-shots") == 0)
     {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1003,6 +947,10 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
         Gdiplus::GdiplusStartup(&gdiplusToken, &gdiplusInput, nullptr);
         SettingsWindow::Hooks hooks;
         hooks.learnedWords = LearnedWordList;
+        unsigned dpi = 0;
+        for (int i = 3; i < argc; ++i)
+            if (wcscmp(argv[i], L"--sharp") == 0)
+                dpi = 192;
         if (argc >= 4 && wcscmp(argv[3], L"--sample-words") == 0)
         {
             hooks.learnedWords = []
@@ -1011,7 +959,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
                     L"Zwischenstand", L"ggf" };
             };
         }
-        bool saved = SettingsWindow::SaveScreenshots(hInstance, hooks, argv[2]);
+        bool saved = SettingsWindow::SaveScreenshots(hInstance, hooks, argv[2], dpi);
         Gdiplus::GdiplusShutdown(gdiplusToken);
         LocalFree(argv);
         return saved ? 0 : 1;
@@ -1082,9 +1030,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     LanguageState::RemoveDoubleAutoStart();
     StarHintStore::NoteStart(StarHintStore::Now());
     NoteInstallTime();
-    LanguageState::WriteLanguages(LanguageState::LanguagesSetting());
-    // The selected language is one the user writes in: the installer may
-    // have left the Windows language unticked.
+    const bool newUser = LanguageState::IsNewUser();
+    LanguageState::WriteLanguages(newUser ? LanguageState::DetectedLanguages() : LanguageState::LanguagesSetting());
+    // The selected language is one the user writes in.
     LanguageState::Language selected = LanguageState::Read();
     if ((LanguageState::LanguagesSetting() & LanguageState::Bit(selected)) == 0)
         selected = TrayLanguages::Written().front();
@@ -1092,7 +1040,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     LanguageState::WriteEnabled(LanguageState::IsEnabledSetting());
     LanguageState::WriteShowPopup(LanguageState::IsShowPopupSetting());
     LanguageState::WriteAutoDetect(LanguageState::IsAutoDetectSetting());
-    LanguageState::WriteHighlight(LanguageState::HighlightSetting());
+    LanguageState::WriteBarStyle(LanguageState::BarStyleSetting());
     // The diagnostics file, when it's on (common/diagnostics.h): only the
     // tray creates it, so it exists before any text service writes. The
     // build without diagnostics says so in shared memory.
@@ -1145,6 +1093,11 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     g_pauseMessage = RegisterWindowMessageW(Product::kPauseMessage);
     // From Store apps too, which run with fewer rights than the tray.
     ChangeWindowMessageFilterEx(hwnd, g_pauseMessage, MSGFLT_ALLOW, nullptr);
+
+    // Once, however the user leaves it: from the next start on, the settings
+    // above are there.
+    if (newUser)
+        SettingsWindow::ShowSetup(g_instance, SettingsHooks(hwnd));
 
     Updater::StartChecking(hwnd, kUpdateCheckedMessage);
     Updater::WatchInstalledVersion(hwnd, kInstalledVersionMessage);

@@ -141,6 +141,15 @@ namespace Languages
 
     constexpr const Info &InfoOf(Language language) { return kTable[static_cast<int>(language)]; }
 
+    // Whether other is a language whose words may turn up in text of info's
+    // language because both are written (Bit each) - in the same alphabet,
+    // and not the borrowed one, whose words are left alone anyway.
+    constexpr bool IsWrittenBeside(const Info &info, const Info &other, unsigned written)
+    {
+        return (written & Bit(other.language)) != 0 && other.language != info.language && other.script == info.script &&
+            info.borrowsFrom != other.language;
+    }
+
     // The script of a letter (call it for letters only): the Latin blocks,
     // accented and extended letters included, Cyrillic, Greek, else Other.
     constexpr Script ScriptOf(wchar_t letter)
@@ -263,6 +272,24 @@ namespace Languages
                 ticked |= Bit(info.language);
         }
         return ticked;
+    }
+
+    // The languages a new user writes in, as far as the system tells: its
+    // display language and those of the keyboard layouts (primary language
+    // ids); English if none of them is in the table.
+    template <typename Ids>
+    unsigned DetectedOn(unsigned short windowsLanguage, const Ids &keyboards)
+    {
+        unsigned ticked = 0;
+        for (const Info &info : kTable)
+        {
+            bool found = info.windowsLanguage == windowsLanguage;
+            for (unsigned short keyboard : keyboards)
+                found = found || info.windowsLanguage == keyboard;
+            if (found)
+                ticked |= Bit(info.language);
+        }
+        return ticked != 0 ? ticked : Bit(Language::English);
     }
 
     // The language selected before the user chose one: a language ticked

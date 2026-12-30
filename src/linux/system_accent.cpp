@@ -39,6 +39,12 @@ namespace
         { "slate", { 0x6F, 0x83, 0x96 } },
     };
 
+    GSettings *Interface()
+    {
+        static GSettings *settings = SettingsIfInstalled("org.gnome.desktop.interface");
+        return settings;
+    }
+
     std::string Read(GSettings *settings, const char *key)
     {
         GSettingsSchema *schema = nullptr;
@@ -69,9 +75,27 @@ std::optional<Bar::Color> AccentOf(std::string_view gtkTheme, std::string_view a
     return kGnome[0].color;
 }
 
+bool IsDark(std::string_view gtkTheme, std::string_view colorScheme)
+{
+    if (colorScheme == "prefer-dark")
+        return true;
+    return colorScheme != "prefer-light" && gtkTheme.ends_with("-dark");
+}
+
+bool SystemIsDark()
+{
+    GSettings *settings = Interface();
+    return settings != nullptr && IsDark(Read(settings, "gtk-theme"), Read(settings, "color-scheme"));
+}
+
+BarLook::Look LookNow(const BarLook::Choice &choice)
+{
+    return BarLook::Resolve(choice, SystemIsDark(), SystemAccent());
+}
+
 std::optional<Bar::Color> SystemAccent()
 {
-    static GSettings *settings = SettingsIfInstalled("org.gnome.desktop.interface");
+    GSettings *settings = Interface();
     if (settings == nullptr)
         return std::nullopt;
     return AccentOf(Read(settings, "gtk-theme"), Read(settings, "accent-color"));

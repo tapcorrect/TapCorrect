@@ -32,6 +32,8 @@ namespace HighlightPalette
     };
     constexpr int kCount = static_cast<int>(sizeof(kPresets) / sizeof(kPresets[0]));
     constexpr int kAccent = kCount - 1;
+    // Stored instead of a preset for a color of the user's own (bar_look.h).
+    constexpr int kOwnColor = kCount;
 
     // For a user who never picked a color.
     constexpr int kDefault = kAccent;
@@ -41,6 +43,8 @@ namespace HighlightPalette
     {
         Bar::Color fill;
         Bar::Color text;
+
+        bool operator==(const Colors &) const = default;
     };
 
     constexpr Bar::Color kWhite{ 255, 255, 255 };

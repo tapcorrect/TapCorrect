@@ -729,9 +729,9 @@ if ($previousEnabled -lt 0) { throw "PredictiveInputTray.exe isn't running, or i
 $previousLanguage = [PiE2E]::SetSharedField(0, $languageValue)
 # The languages written (offset 52, a bit per language: English 1, German 2,
 # Spanish 4): all three for the Spanish suite, so it also detects Spanish
-# typed with the tray on German.
-$previousLanguages = -1
-if ($Language -eq "es") { $previousLanguages = [PiE2E]::SetSharedField(52, 7) }
+# typed with the tray on German; else English and German, whatever a fresh
+# installation found on this PC.
+$previousLanguages = [PiE2E]::SetSharedField(52, $(if ($Language -eq "es") { 7 } else { 3 }))
 $previousHighlight = $null
 if ($Highlight) {
     $parts = $Highlight.Split(",")

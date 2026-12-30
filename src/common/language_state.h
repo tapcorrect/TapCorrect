@@ -2,6 +2,7 @@
 
 #include "shortcuts.h"
 #include "../prediction/languages.h"
+#include "../ui/bar_look.h"
 
 // Cross-process language selection, shared between PredictiveInputTray.exe
 // (the only writer - owns the shared-memory section for its whole
@@ -35,6 +36,11 @@ namespace LanguageState
     // everyone and the Windows language (Languages::DefaultTicked).
     unsigned LanguagesSetting();
     void WriteLanguages(unsigned languages);
+    // Tray-app-only: whether this user never had a tray running. Before the
+    // first of these settings is written.
+    bool IsNewUser();
+    // Tray-app-only: the languages a new user starts with (Languages::DetectedOn).
+    unsigned DetectedLanguages();
 
     // Whether words of Hindi in Latin letters are left as typed
     // (Languages::KeepsHinglishByDefault). Shared memory; off without the
@@ -129,17 +135,18 @@ namespace LanguageState
     bool IsShortcutsSetting();
     void WriteShortcuts(bool on);
 
-    // The suggestion bar's highlight color (index into
-    // HighlightColors::kPresets, soft or strong). Same pattern as
-    // IsPopupVisible: shared memory, registry fallback; default White, soft.
-    struct Highlight
+    // How the suggestion bar looks: its colors (src/ui/bar_look.h), its size
+    // and how much of its background is seen, in percent.
+    struct BarStyle
     {
-        int color = 0;
-        bool strong = false;
+        BarLook::Choice colors;
+        bool compact = false;
+        int opacity = 100;
     };
-    Highlight ReadHighlight();
-    Highlight HighlightSetting();
-    void WriteHighlight(const Highlight &highlight);
+    BarStyle BarStyleSetting();
+    void WriteBarStyle(const BarStyle &style);
+    // The same for the text service: from shared memory, all at once.
+    BarStyle ReadBarStyle();
 
     // Whether the text service records what it did to the local diagnostics
     // file (common/diagnostics.h). Shared memory only, no registry fallback:

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "../src/prediction/keyboard_layout.h"
+#include "../src/prediction/languages.h"
 
 // What the unit tests share, and the little they need from the system,
 // one way per platform: the checks' counts, console-safe text, the
@@ -41,6 +42,17 @@ MemoryUse ProcessMemory();
 std::vector<std::wstring> Split(const std::wstring &line, const std::wstring &separator);
 // A case file's text: "\n" is a line break.
 std::wstring Unescape(const std::wstring &field);
+// A case's first field: the language typed in, the others written beside it
+// and the keyboard - "de", "de/qwertz", "en+de/qwertz". nullopt for a
+// language languages.h doesn't have.
+struct CaseLanguage
+{
+    Languages::Language language = Languages::Language::English;
+    unsigned written = 0; // Bit each, language among them
+    std::optional<Languages::Language> main; // picked in the tray, language only detected
+    std::wstring keyboard = L"qwerty";
+};
+std::optional<CaseLanguage> ParseCaseLanguage(const std::wstring &field);
 // The keyboards a case can name: "qwerty", "qwertz", "es" (QWERTY with
 // n-tilde right of l).
 KeyboardLayout SpanishKeyboard();
