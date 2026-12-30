@@ -63,7 +63,7 @@ shared memory.
    character whatever N is. Space and marks stay the app's own keys: the
    service replaces the word, the app types the key.
 4. **Undo.** Backspace right after a correction restores the typed word.
-   Finishing that word unchanged counts as "kept"; kept twice, it's learned.
+   Finishing that word unchanged counts as "kept"; kept three times, it's learned.
 
 Safety checks on that path:
 

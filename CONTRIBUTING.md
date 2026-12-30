@@ -4,10 +4,23 @@
 
 The most useful report says:
 
-- the language (English or German),
+- the language ([all of them](docs/LANGUAGES.md)),
 - exactly what you typed (`wrden` + Space),
 - what you got (`Erden`) and what you wanted (`werden`),
-- the app, if the problem is about the bar or the text (not the word).
+- the app, if the problem is about the bar or the text (not the word),
+- the version (Settings, "Updates").
+
+Use a made-up example, never real private text. For most languages there is
+no native speaker among us yet, so such reports help the most there.
+
+## Before you write code
+
+Small fixes: just open a pull request. For anything bigger, above all a
+change to how something looks or behaves, please open an issue first and
+wait for an answer. The current look and behaviour are chosen on purpose, and
+it would be a pity if you put work into something that can't be merged. A new
+option next to the current behaviour has better chances than a change for
+everybody.
 
 ## Code
 
@@ -19,6 +32,12 @@ The most useful report says:
    `.\scripts\e2e_sandbox.ps1`.
 4. `.ps1` files stay plain ASCII; string and character literals in C++ too
    (write other characters as code points, e.g. `0x00A0`).
+5. If your change makes a sentence in the README or in `docs/` wrong, correct
+   it in the same pull request.
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how it works. Coding
+assistants find the short version in [AGENTS.md](AGENTS.md); you are
+responsible for what you submit, however you wrote it.
 
 ## Contributor licence agreement
 

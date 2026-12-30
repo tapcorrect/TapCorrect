@@ -8,14 +8,14 @@ report one privately first.
 
 Only the newest release gets security fixes. The tray checks for updates on
 its own and installs a new version in the background; the version you have
-is shown in the tray menu.
+is shown in the settings under "Updates".
 
 ## Reporting a vulnerability
 
 Please don't open a public issue. Write to **hello@tapcorrect.com** with
 "Security" in the subject, in English or German, and include:
 
-- the TapCorrect version (tray menu) and the Windows version,
+- the TapCorrect version (Settings, "Updates") and the Windows version,
 - what an attacker can do, and what they need for it (another program on
   the PC, another user account, a crafted file, a network position),
 - the steps to reproduce it.

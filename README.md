@@ -86,7 +86,7 @@ $m = (Invoke-RestMethod https://tapcorrect.com/update.txt) -split "\r?\n"
 $f = "$env:TEMP\TapCorrect-Setup.exe"
 Invoke-WebRequest $m[1] -OutFile $f -UseBasicParsing
 if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $m[2]) { throw "Checksum differs, not installing." }
-Start-Process $f -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Verb RunAs -Wait
+(Start-Process $f -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Verb RunAs -PassThru).WaitForExit()
 ```
 
 More for scripts and assistants (checking, removing, Linux):
@@ -211,8 +211,9 @@ TapCorrect korrigiert Tippfehler in jeder Windows-App so, wie es eine
 Handy-Tastatur tut: `haus` und Leertaste wird `Haus`, `nciht` wird `nicht`,
 Backspace direkt danach holt dein Wort zurück. Eine kleine Leiste über dem
 Cursor zeigt das getippte Wort, die Korrektur und einen zweiten Vorschlag.
-Deutsch und Englisch, auf Wunsch auch Spanisch, mit Großschreibung von
-Nomen und automatischer Spracherkennung. Auf Wunsch schreibt es auch Kürzel aus: `mfg` wird
+Deutsch und Englisch, auf Wunsch auch 18 weitere Sprachen
+([welche getestet sind](docs/LANGUAGES.md)), mit Großschreibung von Nomen
+im Deutschen und automatischer Spracherkennung. Auf Wunsch schreibt es auch Kürzel aus: `mfg` wird
 `Mit freundlichen Grüßen`, eigene Kürzel trägst du in den Einstellungen ein.
 
 ![TapCorrect korrigiert beim Tippen](docs/demo-de.gif)

@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>tapcorrect</id>
-    <version>2026.12.11.1544</version>
+    <version>2026.12.30.2050</version>
     <packageSourceUrl>https://github.com/tapcorrect/TapCorrect/tree/main/docs/packages/chocolatey/tapcorrect</packageSourceUrl>
     <owners>arthurengelmann</owners>
     <title>TapCorrect</title>
@@ -19,16 +19,17 @@
     <summary>Phone-style autocorrect for every Windows app.</summary>
     <description><![CDATA[TapCorrect fixes typos as you type, the way a phone keyboard does: type a word, press Space, and a typo is corrected; Backspace right after brings your word back.
 
-It works in the text field of every app (browsers, Word, Outlook, chat apps, web editors) as a Text Services Framework text service, next to your keyboard layout. English and German, detected automatically. It learns your own words, and optional shortcuts (`brgds` becomes "Best regards", or your own) are written out on Space. Nothing you type leaves your PC.
+It works in the text field of every app (browsers, Word, Outlook, chat apps, web editors) as a Text Services Framework text service, next to your keyboard layout. English, German and 18 more languages, detected automatically among the ones you tick. It learns your own words, and optional shortcuts (`brgds` becomes "Best regards", or your own) are written out on Space. The look of the suggestion bar can be changed: ten designs, your own colors, opacity, a compact size. Nothing you type leaves your PC.
 
 ## Notes
 
+- TapCorrect also updates itself in the background, without notifications.
 - Windows 10 or 11, 64-bit.
 - The installer is machine-wide and needs administrator rights (Chocolatey runs it elevated). It registers a text service, so a portable install is not possible.
 - The installer is not code-signed yet, so Windows SmartScreen may warn once when you run it by hand.
 - Free and open source (GPL-3.0).
 ]]></description>
-    <releaseNotes>https://github.com/tapcorrect/PredictiveInput-Releases/releases/tag/v2026.12.11.1544</releaseNotes>
+    <releaseNotes>https://github.com/tapcorrect/PredictiveInput-Releases/releases/tag/v2026.12.30.2050</releaseNotes>
   </metadata>
   <files>
     <file src="tools\**" target="tools" />

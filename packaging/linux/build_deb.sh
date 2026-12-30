@@ -89,7 +89,7 @@ Description: Autocorrect and word suggestions, like on a phone
  TapCorrect corrects typos and suggests words while you type, in every
  app, with a bar of three words above the cursor: Space takes the
  highlighted word, Backspace right after gives back what you typed.
- English, German and Spanish; everything stays on this computer.
+ English, German and 18 more languages; everything stays on this computer.
  .
  It is an IBus input method. After installing, log out and in once: it is
  then added as an input source next to your keyboard layout, and on GNOME
