@@ -29,6 +29,7 @@
 #include "windows_checks.h"
 #endif
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdio>

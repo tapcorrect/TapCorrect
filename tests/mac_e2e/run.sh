@@ -67,11 +67,15 @@ picture selected
 echo "== TextEdit"
 defaults write com.apple.TextEdit RichText -int 0
 defaults write com.apple.TextEdit NSShowAppCentricOpenPanelInsteadOfUntitledFile -bool false
-osascript -e 'tell application "TextEdit" to activate' -e 'delay 3' -e 'tell application "TextEdit" to make new document' -e 'delay 2'
+# No Apple events to the apps themselves: each would need the user's consent.
+# The text is read through the accessibility interface instead.
+: > "$out/typed.txt"
+open -a TextEdit "$out/typed.txt"
+sleep 6
 "$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" > /dev/null
 pgrep -fl "Input Methods/TapCorrect.app" || echo "(the input method isn't running yet)"
-textedit() { osascript -e 'tell application "TextEdit" to get text of document 1'; }
-clear_textedit() { osascript -e 'tell application "TextEdit" to set text of document 1 to ""' -e 'delay 0.5' > /dev/null; }
+textedit() { osascript -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"'; }
+clear_textedit() { osascript -e 'tell application "System Events"' -e 'keystroke "a" using command down' -e 'delay 0.3' -e 'key code 51' -e 'end tell' -e 'delay 0.5'; }
 keys "I saw teh"
 picture textedit-bar
 keys " "
@@ -84,16 +88,16 @@ check "TextEdit: a comma corrects" "$(textedit)" "I saw the, yes"
 clear_textedit
 keys "This is a plain sentence "
 check "TextEdit: right words stay" "$(textedit)" "This is a plain sentence "
-osascript -e 'tell application "TextEdit" to quit saving no' || true
+pkill -x TextEdit || true
 
 browser() { # app name, process arguments
     echo "== $1"
     open -na "$1" --args --user-data-dir="$(mktemp -d)" --no-first-run --no-default-browser-check \
         --disable-search-engine-choice-screen "file://$here/field.html"
     sleep 12
-    osascript -e "tell application \"$1\" to activate" -e 'delay 2'
     "$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" > /dev/null
-    title() { osascript -e "tell application \"$1\" to get title of active tab of front window"; }
+    # "[text] - Google Chrome": the page's title in the window's.
+    title() { osascript -e "tell application \"System Events\" to get name of window 1 of process \"$1\"" | sed 's/\].*/]/'; }
     picture "$2-start"
     keys "I saw teh"
     picture "$2-bar"
@@ -102,7 +106,7 @@ browser() { # app name, process arguments
     keys "<"
     check "$1: Backspace brings the word back" "$(title "$1")" "[I saw teh]"
     picture "$2-end"
-    osascript -e "tell application \"$1\" to quit" || true
+    pkill -x "$1" || true
 }
 browser "Google Chrome" chrome
 

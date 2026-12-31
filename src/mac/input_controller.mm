@@ -3,6 +3,7 @@
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
 
+#include <algorithm>
 #include <memory>
 
 #include "bar_window.h"
