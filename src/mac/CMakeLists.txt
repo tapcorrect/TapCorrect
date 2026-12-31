@@ -2,6 +2,8 @@
 # (src/typing), and the app with its settings window and set-up (app/). The
 # app carries the input method inside and puts it in its place.
 enable_language(OBJCXX)
+# CMake tells only the C++ compiler the oldest macOS.
+set(CMAKE_Swift_COMPILER_TARGET ${CMAKE_SYSTEM_PROCESSOR}-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET})
 enable_language(Swift)
 set(CMAKE_OBJCXX_STANDARD 23)
 set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)

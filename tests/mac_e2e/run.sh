@@ -89,6 +89,10 @@ language() { sed -i '' "s/^language=.*/language=$1/" "$settings"; }
 echo "== Install and select"
 rm -rf "$HOME/Library/Input Methods/TapCorrect.app" "$HOME/Library/Application Support/TapCorrect" /Applications/TapCorrect.app
 ditto "$app" /Applications/TapCorrect.app
+oldest() { xcrun vtool -show-build "$1/Contents/MacOS/TapCorrect" | awk '$1 == "minos" { print $2; exit }'; }
+check "The app runs from this macOS on" "$(oldest /Applications/TapCorrect.app)" "13.3"
+check "The input method runs from this macOS on" \
+    "$(oldest '/Applications/TapCorrect.app/Contents/Library/Input Methods/TapCorrect.app')" "13.3"
 # The Mac's own corrections would hide what ours do.
 for key in NSAutomaticSpellingCorrectionEnabled NSAutomaticCapitalizationEnabled NSAutomaticPeriodSubstitutionEnabled \
     NSAutomaticQuoteSubstitutionEnabled NSAutomaticDashSubstitutionEnabled NSAutomaticInlinePredictionEnabled; do
