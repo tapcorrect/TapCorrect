@@ -1,7 +1,8 @@
 // Registers an input method and makes it the current input source, as a user
 // does in System Settings > Keyboard > Input Sources.
 // Usage: select_source <path of the .app> <input source id> [enable]
-// With "enable" it only asks the system to allow it.
+// With "enable" it only asks the system to allow it. "-" for the path: an
+// input source of the system's own, such as com.apple.keylayout.German.
 #import <Carbon/Carbon.h>
 #import <Foundation/Foundation.h>
 
@@ -28,7 +29,8 @@ int main(int argc, char **argv)
             return 2;
         NSURL *app = [NSURL fileURLWithPath:@(argv[1])];
         NSString *identifier = @(argv[2]);
-        printf("register: %d\n", (int)TISRegisterInputSource((__bridge CFURLRef)app));
+        if (strcmp(argv[1], "-") != 0)
+            printf("register: %d\n", (int)TISRegisterInputSource((__bridge CFURLRef)app));
         TISInputSourceRef source = nullptr;
         for (int i = 0; i < 20 && source == nullptr; ++i)
         {
@@ -62,7 +64,9 @@ int main(int argc, char **argv)
         [NSThread sleepForTimeInterval:1];
         TISInputSourceRef current = TISCopyCurrentKeyboardInputSource();
         NSString *now = (__bridge NSString *)TISGetInputSourceProperty(current, kTISPropertyInputSourceID);
-        printf("current: %s\n", now.UTF8String);
+        TISInputSourceRef layout = TISCopyCurrentKeyboardLayoutInputSource();
+        NSString *keys = (__bridge NSString *)TISGetInputSourceProperty(layout, kTISPropertyInputSourceID);
+        printf("current: %s, its keyboard: %s\n", now.UTF8String, keys.UTF8String);
         return [now isEqualToString:identifier] ? 0 : 1;
     }
 }

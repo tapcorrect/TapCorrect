@@ -16,6 +16,7 @@ namespace
     }
     std::filesystem::path SettingsFile() { return DataFile("settings.conf"); }
     std::filesystem::path LearnedWordsFile() { return DataFile("learned_words.txt"); }
+    std::filesystem::path ExcludedAppsFile() { return DataFile("excluded_apps.txt"); }
     std::filesystem::path ShortcutsFile() { return DataFile("shortcuts.txt"); }
 }
 
@@ -30,6 +31,18 @@ const LinuxSettings &MacHost::Settings()
         _loaded = true;
     }
     return _settings;
+}
+
+bool MacHost::Excludes(const std::string &bundleIdentifier)
+{
+    const std::filesystem::path file = ExcludedAppsFile();
+    const long long stamp = FileStamp(file);
+    if (stamp != _excludedStamp)
+    {
+        _excluded = ExcludedApps::Load(file);
+        _excludedStamp = stamp;
+    }
+    return _excluded.Excludes({ bundleIdentifier });
 }
 
 TypingHost::LanguageChoice MacHost::ReadLanguageChoice()

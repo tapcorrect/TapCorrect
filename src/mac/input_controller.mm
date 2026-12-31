@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <string>
 
 #include "bar_window.h"
 #include "key_handler.h"
@@ -41,6 +42,8 @@ namespace
         TypingSession session{ host };
         BarWindow bar;
         MacField *focused = nullptr;
+        // The clicks and scrolls in other apps.
+        id mouse = nil;
     };
     Shared &TheShared()
     {
@@ -111,9 +114,11 @@ namespace
 
         KeyHandler &Keys() { return _keys; }
 
-        void Enter()
+        void Enter(id<IMKTextInput> client)
         {
             TheShared().focused = this;
+            NSString *app = client.bundleIdentifier;
+            _app = app != nil ? app.UTF8String : "";
             TheShared().session.SetKeyboardLayout(CurrentKeyboardRows());
             _keys.OnFocusChanged();
         }
@@ -126,7 +131,18 @@ namespace
             TheShared().focused = nullptr;
         }
 
-        bool Active() override { return TheShared().host.Settings().enabled; }
+        // The mouse went down somewhere outside the bar: the caret may stand
+        // elsewhere now, and the bar's word is no longer the one typed.
+        void Clicked() { _keys.OnCaretMoved(); }
+        // The text moved away under the bar; the word stays, and the next key
+        // shows the bar where it is then.
+        void Scrolled() { TheShared().bar.Hide(); }
+
+        // The system protects the keyboard while a password field has it.
+        bool Active() override
+        {
+            return TheShared().host.Settings().enabled && !IsSecureEventInputEnabled() && !TheShared().host.Excludes(_app);
+        }
 
         bool TextBeforeCaret(size_t chars, std::wstring &text, bool &reachesStart) override
         {
@@ -242,6 +258,7 @@ namespace
         id<IMKTextInput> Client() const { return (id<IMKTextInput>)[_controller client]; }
 
         __weak TapCorrectInputController *_controller;
+        std::string _app; // its bundle identifier
         KeyHandler _keys;
     };
 
@@ -252,6 +269,17 @@ namespace
                       TheShared().focused->Keys().OnBarClick(index);
               })
     {
+        // Mouse events only, which need no permission; keys never come here.
+        mouse = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskScrollWheel
+                                                       handler:^(NSEvent *event) {
+            MacField *field = TheShared().focused;
+            if (field == nullptr)
+                return;
+            if (event.type == NSEventTypeScrollWheel)
+                field->Scrolled();
+            else
+                field->Clicked();
+        }];
     }
 }
 
@@ -278,7 +306,7 @@ void LoadWordLists()
 {
     [super activateServer:sender];
     if (_field)
-        _field->Enter();
+        _field->Enter((id<IMKTextInput>)sender);
 }
 
 - (void)deactivateServer:(id)sender

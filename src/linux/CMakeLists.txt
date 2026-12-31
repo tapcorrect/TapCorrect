@@ -19,7 +19,7 @@ add_library(PredictiveInputLinux STATIC
     gnome_settings.h gnome_settings.cpp
     system_accent.h system_accent.cpp
     desktop_setup.h desktop_setup.cpp
-    excluded_apps.h excluded_apps.cpp
+    excluded_apps.h excluded_apps.cpp excluded_defaults.cpp
     focused_app.h focused_app.cpp
     star_hint_file.h star_hint_file.cpp
     x11_bar.h x11_bar.cpp)

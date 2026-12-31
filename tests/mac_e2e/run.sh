@@ -41,7 +41,8 @@ check_bar() {
         "$(echo "$bar" | awk -v from="$2" -v to="$3" 'NR == 1 { print ($2 >= from && $2 <= to) ? "yes" : "no" }')" "yes"
 }
 
-# One key after the other, as somebody types; "<" is Backspace.
+# One key after the other, as somebody types; "<" is Backspace, "^" Esc,
+# "_" Ctrl tapped on its own.
 keys() {
     script - "$1" <<'A'
 on run argv
@@ -49,6 +50,11 @@ on run argv
         repeat with c in characters of (item 1 of argv)
             if contents of c is "<" then
                 key code 51
+            else if contents of c is "^" then
+                key code 53
+            else if contents of c is "_" then
+                key down control
+                key up control
             else if contents of c is " " then
                 key code 49
             else
@@ -61,6 +67,24 @@ on run argv
 end run
 A
 }
+
+# Keys by where they are, whatever the layout makes of them.
+codes() {
+    script - "$@" <<'A'
+on run argv
+    tell application "System Events"
+        repeat with c in argv
+            key code (c as integer)
+            delay 0.08
+        end repeat
+    end tell
+    delay 0.6
+end run
+A
+}
+settings="$HOME/Library/Application Support/TapCorrect/settings.conf"
+excluded="$HOME/Library/Application Support/TapCorrect/excluded_apps.txt"
+language() { sed -i '' "s/^language=.*/language=$1/" "$settings"; }
 
 echo "== Install and select"
 mkdir -p "$HOME/Library/Input Methods" "$HOME/Library/Application Support/TapCorrect"
@@ -116,44 +140,109 @@ clear_textedit
 keys "This is a plain sentence "
 check "TextEdit: right words stay" "$(textedit)" "This is a plain sentence "
 clear_textedit
-sed -i '' 's/^language=en$/language=de/' "$HOME/Library/Application Support/TapCorrect/settings.conf"
+keys "I saw teh_"
+check "TextEdit: Ctrl tapped takes the right word" "$(textedit)" "I saw Tehran "
+clear_textedit
+keys "I saw teh^ "
+check "TextEdit: Esc keeps the word" "$(textedit)" "I saw teh "
+clear_textedit
+printf '+com.apple.textedit\tTextEdit\n' > "$excluded"
+keys "I saw teh "
+check "TextEdit: left alone as an excluded app" "$(textedit)" "I saw teh "
+rm "$excluded"
+clear_textedit
+language de
 keys "Ich habe das nciht "
 check "TextEdit: German" "$(textedit)" "Ich habe das nicht "
 clear_textedit
-sed -i '' 's/^language=de$/language=en/' "$HOME/Library/Application Support/TapCorrect/settings.conf"
+
+echo "== TextEdit with a German keyboard"
+perl -e 'alarm 40; exec @ARGV' "$out/select_source" - com.apple.keylayout.German
+use_tapcorrect
+sleep 1
+codes 16 13 14 34 49
+check "German keyboard: Z and Y are where they belong" "$(textedit)" "zwei "
+clear_textedit
+codes 1 4 8 41 45 49
+check "German keyboard: an umlaut key" "$(textedit)" "$(printf 'sch\303\266n ')"
+clear_textedit
+# The acute accent first, then the letter.
+codes 8 0 3 24 14 49
+check "German keyboard: a dead key" "$(textedit | tr C c)" "$(printf 'caf\303\251 ')"
+clear_textedit
+language en
+perl -e 'alarm 40; exec @ARGV' "$out/select_source" - com.apple.keylayout.US > /dev/null
+use_tapcorrect
 pkill -x TextEdit || true
 
 logs() {
-    perl -e 'alarm 90; exec @ARGV' log show --debug --info --last 5m --style compact --predicate 'process == "TapCorrect"' > "$out/tapcorrect.log" 2>/dev/null || true
+    perl -e 'alarm 90; exec @ARGV' log show --debug --info --last 15m --style compact --predicate 'process == "TapCorrect"' > "$out/tapcorrect.log" 2>/dev/null || true
     cp "$HOME"/Library/Logs/DiagnosticReports/TapCorrect* "$out/" 2>/dev/null || true
 }
 logs
 
-browser() { # app name, process arguments
-    echo "== $1"
-    # Started directly: "open" waits as long as the browser asks for the
-    # keychain, which a fresh profile doesn't need here.
-    "/Applications/$1.app/Contents/MacOS/$1" --user-data-dir="$(mktemp -d)" --no-first-run --no-default-browser-check \
-        --use-mock-keychain --disable-search-engine-choice-screen "file://$here/field.html" > "$out/$2.log" 2>&1 &
+# What a browser's text field does. The program is running already.
+browser_checks() { # app name, its process, name for the pictures
     sleep 12
-    picture "$2-opened"
-    script -e "tell application \"System Events\" to set frontmost of process \"$1\" to true"
+    script -e "tell application \"System Events\" to set frontmost of process \"$2\" to true"
     use_tapcorrect
     # "[text] - Google Chrome": the page's title in the window's.
     title() { script -e "tell application \"System Events\" to get name of window 1 of process \"$1\"" | sed 's/\].*/]/'; }
-    picture "$2-start"
+    picture "$3-start"
     keys "I saw teh"
-    picture "$2-bar"
-    # The field begins about 270 points down.
-    check_bar "$1" 190 340
+    picture "$3-bar"
+    # The field begins somewhat above the middle of the screen.
+    check_bar "$1" 170 380
     keys " "
-    check "$1: Space corrects" "$(title "$1")" "[I saw the ]"
+    check "$1: Space corrects" "$(title "$2")" "[I saw the ]"
     keys "<"
-    check "$1: Backspace brings the word back" "$(title "$1")" "[I saw teh]"
-    picture "$2-end"
-    pkill -x "$1" || true
+    check "$1: Backspace brings the word back" "$(title "$2")" "[I saw teh]"
+    keys " and teh, yes"
+    check "$1: a comma corrects, the word given back stays" "$(title "$2")" "[I saw teh and the, yes]"
+    picture "$3-end"
 }
-browser "Google Chrome" chrome
+password_checks() {
+    sleep 12
+    script -e "tell application \"System Events\" to set frontmost of process \"$2\" to true"
+    use_tapcorrect
+    keys "I saw teh "
+    check "$1: a password stays as typed" "$(title "$2")" "[I saw teh ]"
+    picture "$3-password"
+}
+
+for page in "" "?password"; do
+    checks=browser_checks
+    [ -n "$page" ] && checks=password_checks
+    echo "== Google Chrome $page"
+    # Started directly: "open" waits as long as the browser asks for the
+    # keychain, which a fresh profile doesn't need here.
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir="$(mktemp -d)" --no-first-run \
+        --no-default-browser-check --use-mock-keychain --disable-search-engine-choice-screen "file://$here/field.html$page" \
+        > "$out/chrome.log" 2>&1 &
+    $checks "Google Chrome" "Google Chrome" chrome
+    pkill -x "Google Chrome" || true
+    sleep 2
+
+    echo "== Firefox $page"
+    profile="$(mktemp -d)"
+    cat > "$profile/user.js" <<'U'
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+user_pref("termsofuse.bypassNotification", true);
+U
+    /Applications/Firefox.app/Contents/MacOS/firefox -no-remote -profile "$profile" "file://$here/field.html$page" > "$out/firefox.log" 2>&1 &
+    $checks Firefox firefox firefox
+    pkill -x firefox || true
+    sleep 2
+
+    echo "== Safari $page"
+    perl -e 'alarm 30; exec @ARGV' open -a Safari "file://$here/field.html$page"
+    $checks Safari Safari safari
+    pkill -x Safari || true
+    sleep 2
+done
 logs
 
 echo "$passed passed, $failed failed"

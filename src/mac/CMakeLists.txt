@@ -9,8 +9,10 @@ add_executable(TapCorrectMac MACOSX_BUNDLE
     input_controller.h input_controller.mm
     bar_window.h bar_window.mm
     mac_host.h mac_host.mm
-    # The settings file is the same small text file as on Linux.
-    ../linux/linux_settings.h ../linux/linux_settings.cpp)
+    excluded_defaults.cpp
+    # The files with the settings and the excluded apps are as on Linux.
+    ../linux/linux_settings.h ../linux/linux_settings.cpp
+    ../linux/excluded_apps.h ../linux/excluded_apps.cpp)
 target_include_directories(TapCorrectMac PRIVATE ../linux)
 target_compile_options(TapCorrectMac PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 target_link_libraries(TapCorrectMac PRIVATE PredictiveInputTyping PredictiveInputBarGeometry

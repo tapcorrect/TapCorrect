@@ -27,7 +27,7 @@ jobs:
         run: ./build/bin/prediction_tests
       - name: Typing in real apps
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 12
+        timeout-minutes: 25
         run: bash tests/mac_e2e/run.sh build/bin/TapCorrect.app mac-e2e
       - uses: actions/upload-artifact@v7
         if: always()

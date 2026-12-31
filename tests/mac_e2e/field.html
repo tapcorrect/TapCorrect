@@ -1,10 +1,18 @@
 <!doctype html>
-<!-- A text field whose content is the page's title, which the test reads. -->
+<!-- A text field whose content is the page's title, which the test reads.
+     With "?password" at the end of the address a password field. -->
 <meta charset="utf-8">
 <title>[]</title>
 <textarea id="field" autofocus spellcheck="false" style="width: 90%; height: 200px; margin-top: 120px; font-size: 18px"></textarea>
 <script>
-    const field = document.getElementById("field");
+    let field = document.getElementById("field");
+    if (location.search === "?password") {
+        const password = document.createElement("input");
+        password.type = "password";
+        password.style.cssText = "margin-top: 120px; font-size: 18px";
+        field.replaceWith(password);
+        field = password;
+    }
     field.addEventListener("input", () => { document.title = "[" + field.value + "]"; });
     field.focus();
 </script>
