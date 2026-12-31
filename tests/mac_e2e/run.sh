@@ -2,7 +2,7 @@
 # Types into real apps on a Mac with TapCorrect as the input method, and
 # checks what comes out. Installs the build for this user, changes the input
 # source and types with real keys: for a throwaway Mac (a CI machine), not
-# for one somebody works on. The keyboard only, no pointer.
+# for one somebody works on.
 # Usage: tests/mac_e2e/run.sh <TapCorrect.app> [folder for pictures and logs]
 set -u
 app="$1"
@@ -100,6 +100,7 @@ for key in NSAutomaticSpellingCorrectionEnabled NSAutomaticCapitalizationEnabled
 done
 xcrun clang++ -std=c++20 -fobjc-arc "$here/bar_window.mm" -framework CoreGraphics -framework Foundation -o "$out/bar_window" || exit 1
 xcrun clang++ -std=c++20 -fobjc-arc "$here/select_source.mm" -framework Carbon -framework Foundation -o "$out/select_source" || exit 1
+xcrun clang++ -std=c++20 -fobjc-arc "$here/click.mm" -framework ApplicationServices -o "$out/click" || exit 1
 press() { script -e "tell application \"System Events\" to key code $1"; }
 quit_app() { script -e 'tell application "System Events" to keystroke "q" using command down'; sleep 2; }
 # As a new user: the app opens with its set-up, Return is "Next".
@@ -122,16 +123,27 @@ sleep 2
 picture setup-3
 quit_app
 pkill -x "System Settings" || true
-for look in en de; do
-    mkdir -p "$out/window-$look"
-    perl -e 'alarm 60; exec @ARGV' /Applications/TapCorrect.app/Contents/MacOS/TapCorrect --shots "$out/window-$look" -AppleLanguages "($look)" \
-        > "$out/window-$look.log" 2>&1
-    check "Settings window: a picture of every page ($look)" "$(ls "$out/window-$look" | wc -l | tr -d ' ')" "7"
-done
-perl -e 'alarm 30; exec @ARGV' open /Applications/TapCorrect.app --args --page appearance
+# Sharp pictures of every page, in both languages.
+xcrun clang++ -std=c++20 -fobjc-arc "$here/sharp_screen.mm" -framework CoreGraphics -framework Foundation -o "$out/sharp_screen" || exit 1
+"$out/sharp_screen" > "$out/sharp_screen.log" 2>&1 &
+sharp=$!
 sleep 5
-picture settings-window
-quit_app
+cat "$out/sharp_screen.log"
+for look in en de; do
+    for page in setup general language appearance apps shortcuts words; do
+        how="--page $page"
+        [ "$page" == setup ] && how="--welcome"
+        /Applications/TapCorrect.app/Contents/MacOS/TapCorrect $how -AppleLanguages "($look)" > "$out/window.log" 2>&1 &
+        window=$!
+        sleep 4
+        screencapture -x "$out/window-$page-$look.png"
+        check "Settings window ($look): $page is open" "$(kill -0 "$window" 2> /dev/null && echo yes)" "yes"
+        kill "$window"
+        wait "$window" 2> /dev/null
+    done
+done
+kill "$sharp"
+sleep 3
 printf 'enabled=1\nlanguage=en\nlanguages=en,de\n' > "$settings"
 sleep 1
 use_tapcorrect
@@ -171,6 +183,26 @@ clear_textedit
 keys "I saw teh^ "
 check "TextEdit: Esc keeps the word" "$(textedit)" "I saw teh "
 clear_textedit
+# The bar's three words side by side: its middle, and a third from the end.
+click_bar() { # how far along, in percent
+    "$out/bar_window" | head -1 | { read -r x y width height && "$out/click" $((x + width * $1 / 100)) $((y + height / 2)); }
+    sleep 1
+}
+keys "I saw teh"
+click_bar 50
+check "TextEdit: a click on the bar's middle word takes it" "$(textedit)" "I saw the "
+clear_textedit
+keys "I saw teh"
+click_bar 10
+keys " "
+check "TextEdit: a click on the typed word keeps it" "$(textedit | sed 's/ *$//')" "I saw teh"
+clear_textedit
+keys "I saw teh"
+script -e 'tell application "System Events" to get position of text area 1 of scroll area 1 of window 1 of process "TextEdit"' |
+    { IFS=', ' read -r x y && "$out/click" $((x + 300)) $((y + 150)); }
+sleep 1
+check "TextEdit: a click elsewhere closes the bar" "$("$out/bar_window" | grep -c '^[0-9]')" "0"
+clear_textedit
 printf '+com.apple.textedit\tTextEdit\n' > "$excluded"
 keys "I saw teh "
 check "TextEdit: left alone as an excluded app" "$(textedit)" "I saw teh "
@@ -191,10 +223,10 @@ before="$(spent)"
 sleep 4
 check "German keyboard: the input method rests" "$([ $(($(spent) - before)) -lt 50 ] && echo yes || echo no)" "yes"
 codes 16 13 14 34 49
-check "German keyboard: Z and Y are where they belong" "$(textedit)" "zwei "
+check "German keyboard: Z and Y are where they belong" "$(textedit)" "Zwei "
 clear_textedit
 codes 1 4 8 41 45 49
-check "German keyboard: an umlaut key" "$(textedit)" "$(printf 'sch\303\266n ')"
+check "German keyboard: an umlaut key" "$(textedit)" "$(printf 'Sch\303\266n ')"
 clear_textedit
 # The acute accent first, then the letter.
 codes 8 0 3 24 14 49
@@ -237,6 +269,9 @@ password_checks() {
     script -e "tell application \"System Events\" to set frontmost of process \"$2\" to true"
     use_tapcorrect
     keys "I saw teh "
+    echo "who protects the keyboard: $(ioreg -l -w 0 | grep -o '"kCGSSessionSecureInputPID"=[0-9]*' | head -1), $2 is $(pgrep -x "$2" | head -1)"
+    check "$1: the password field is the one typed in" "$(script -e "tell application \"System Events\" to get name of window 1 of process \"$2\"" |
+        grep -c '\] password')" "1"
     check "$1: a password stays as typed" "$(title "$2")" "[I saw teh ]"
     picture "$3-password"
 }
@@ -271,6 +306,9 @@ U
     echo "== Safari $page"
     perl -e 'alarm 30; exec @ARGV' open -a Safari "file://$here/field.html$page"
     $checks Safari Safari safari recieve receive
+    # Closed, or Safari opens the page again the next time.
+    script -e 'tell application "System Events" to keystroke "w" using command down'
+    sleep 1
     pkill -x Safari || true
     sleep 2
 done

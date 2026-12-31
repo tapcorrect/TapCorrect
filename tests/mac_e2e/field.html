@@ -13,6 +13,6 @@
         field.replaceWith(password);
         field = password;
     }
-    field.addEventListener("input", () => { document.title = "[" + field.value + "]"; });
+    field.addEventListener("input", () => { document.title = "[" + field.value + "] " + field.type; });
     field.focus();
 </script>

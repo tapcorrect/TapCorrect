@@ -54,7 +54,6 @@ final class SettingsModel: ObservableObject {
             self.page = page
             settingUp = false
         }
-        if arguments.contains("--shots") { settingUp = false }
         settings.startNewUser()
         // A newer app brings a newer input method.
         if !settingUp, TCInputSource.allowed { TCInputSource.install() }

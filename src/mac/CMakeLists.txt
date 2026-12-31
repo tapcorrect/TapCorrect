@@ -39,6 +39,10 @@ add_custom_command(TARGET TapCorrectMac POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         ${CMAKE_SOURCE_DIR}/resources/dictionaries
         $<TARGET_BUNDLE_CONTENT_DIR:TapCorrectMac>/Resources/dictionaries
+    COMMAND ${CMAKE_COMMAND} -E copy
+        ${CMAKE_SOURCE_DIR}/resources/icons/TapCorrect.icns
+        ${CMAKE_SOURCE_DIR}/resources/icons/TapCorrectMenu.pdf
+        $<TARGET_BUNDLE_CONTENT_DIR:TapCorrectMac>/Resources
     COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:TapCorrectMac>
     VERBATIM)
 
@@ -56,8 +60,7 @@ add_executable(TapCorrectMacApp MACOSX_BUNDLE
     app/SettingsView.swift
     app/Pages.swift
     app/AppearancePage.swift
-    app/SetupView.swift
-    app/Shots.swift)
+    app/SetupView.swift)
 target_compile_options(TapCorrectMacApp PRIVATE
     "SHELL:-import-objc-header ${CMAKE_CURRENT_SOURCE_DIR}/app/bridging.h" -parse-as-library)
 target_link_libraries(TapCorrectMacApp PRIVATE TapCorrectMacStore "-framework SwiftUI" c++)

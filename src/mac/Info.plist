@@ -11,6 +11,8 @@
     <string>TapCorrect</string>
     <key>CFBundleExecutable</key>
     <string>TapCorrect</string>
+    <key>CFBundleIconFile</key>
+    <string>TapCorrect</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -35,6 +37,11 @@
     <string>TapCorrectInputController</string>
     <key>TISInputSourceID</key>
     <string>com.tapcorrect.inputmethod.TapCorrect</string>
+    <!-- In the menu bar: one color, which the system picks. -->
+    <key>tsInputMethodIconFileKey</key>
+    <string>TapCorrectMenu.pdf</string>
+    <key>TISIconIsTemplate</key>
+    <true/>
     <key>TISIntendedLanguage</key>
     <string>en</string>
     <key>tsInputMethodCharacterRepertoireKey</key>

@@ -2,8 +2,7 @@
 // set-up that puts the input method in its place (setup_view). The input
 // method does the typing; this only writes the files it reads.
 //
-// Arguments, for the tests: --welcome (the set-up first), --page <name>,
-// --shots <folder> (every page as a PNG, 2x, then quits).
+// Arguments, for the tests: --welcome (the set-up first), --page <name>.
 import SwiftUI
 
 func T(_ english: String, _ german: String) -> String { TCSettings.german ? german : english }
@@ -22,7 +21,6 @@ struct TapCorrectApp: App {
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 model.reload()
             }
-            .task { await Shots.takeIfAsked(model) }
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: 800, height: 600)

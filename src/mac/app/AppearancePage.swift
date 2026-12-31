@@ -74,16 +74,9 @@ struct LookChoice: View {
             .padding(.vertical, 2)
         }
         Section(T("Own colors", "Eigene Farben")) {
-            ColorPicker(T("Background", "Hintergrund"), selection: model.color(.background), supportsOpacity: false)
-            ColorPicker(T("Text", "Schrift"), selection: model.color(.text), supportsOpacity: false)
-            HStack {
-                Text(T("Highlighted word", "Hervorgehobenes Wort"))
-                Spacer()
-                Button(T("System accent", "Systemakzent")) { model.change { $0.setColor(nil, of: .highlight) } }
-                    .buttonStyle(.link)
-                ColorPicker(T("Highlighted word", "Hervorgehobenes Wort"), selection: model.color(.highlight), supportsOpacity: false)
-                    .labelsHidden()
-            }
+            colorRow(T("Background", "Hintergrund"), .background)
+            colorRow(T("Text", "Schrift"), .text)
+            colorRow(T("Highlighted word", "Hervorgehobenes Wort"), .highlight)
             if settings.problem != .none {
                 HStack {
                     Label(settings.problem == .text
@@ -97,6 +90,18 @@ struct LookChoice: View {
                     }
                 }
             }
+        }
+    }
+
+    private func colorRow(_ title: String, _ part: TCPart) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if part == .highlight {
+                Button(T("System accent", "Systemakzent")) { model.change { $0.setColor(nil, of: .highlight) } }
+                    .buttonStyle(.link)
+            }
+            ColorPicker(title, selection: model.color(part), supportsOpacity: false).labelsHidden()
         }
     }
 }
