@@ -30,6 +30,14 @@ script() { perl -e 'alarm 30; exec @ARGV' osascript "$@"; }
 use_tapcorrect() { perl -e 'alarm 40; exec @ARGV' "$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" 2> /dev/null; }
 picture() { screencapture -x "$out/$1.png" || true; }
 
+# The bar is on the screen, one window with a size.
+check_bar() {
+    local bar
+    bar="$("$out/bar_window")"
+    echo "the bar (x y width height): $bar"
+    check "$1: the bar is shown while typing" "$(echo "$bar" | grep -c '^[0-9]')" "1"
+}
+
 # One key after the other, as somebody types; "<" is Backspace.
 keys() {
     script - "$1" <<'A'
@@ -61,6 +69,7 @@ for key in NSAutomaticSpellingCorrectionEnabled NSAutomaticCapitalizationEnabled
     NSAutomaticQuoteSubstitutionEnabled NSAutomaticDashSubstitutionEnabled NSAutomaticInlinePredictionEnabled; do
     defaults write -g "$key" -bool false
 done
+xcrun clang++ -std=c++20 -fobjc-arc "$here/bar_window.mm" -framework CoreGraphics -framework Foundation -o "$out/bar_window" || exit 1
 xcrun clang++ -std=c++20 -fobjc-arc "$here/select_source.mm" -framework Carbon -framework Foundation -o "$out/select_source" || exit 1
 "$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" enable &
 enabling=$!
@@ -92,6 +101,7 @@ textedit() { script -e 'tell application "System Events" to get value of text ar
 clear_textedit() { script -e 'tell application "System Events"' -e 'keystroke "a" using command down' -e 'delay 0.3' -e 'key code 51' -e 'end tell' -e 'delay 0.5'; }
 keys "I saw teh"
 picture textedit-bar
+check_bar TextEdit
 keys " "
 check "TextEdit: Space corrects" "$(textedit)" "I saw the "
 keys "<"
@@ -102,6 +112,12 @@ check "TextEdit: a comma corrects" "$(textedit)" "I saw the, yes"
 clear_textedit
 keys "This is a plain sentence "
 check "TextEdit: right words stay" "$(textedit)" "This is a plain sentence "
+clear_textedit
+sed -i '' 's/^language=en$/language=de/' "$HOME/Library/Application Support/TapCorrect/settings.conf"
+keys "Ich habe das nciht "
+check "TextEdit: German" "$(textedit)" "Ich habe das nicht "
+clear_textedit
+sed -i '' 's/^language=de$/language=en/' "$HOME/Library/Application Support/TapCorrect/settings.conf"
 pkill -x TextEdit || true
 
 logs() {
@@ -112,15 +128,20 @@ logs
 
 browser() { # app name, process arguments
     echo "== $1"
-    open -na "$1" --args --user-data-dir="$(mktemp -d)" --no-first-run --no-default-browser-check \
-        --disable-search-engine-choice-screen "file://$here/field.html"
+    # Started directly: "open" waits as long as the browser asks for the
+    # keychain, which a fresh profile doesn't need here.
+    "/Applications/$1.app/Contents/MacOS/$1" --user-data-dir="$(mktemp -d)" --no-first-run --no-default-browser-check \
+        --use-mock-keychain --disable-search-engine-choice-screen "file://$here/field.html" > "$out/$2.log" 2>&1 &
     sleep 12
+    picture "$2-opened"
+    script -e "tell application \"System Events\" to set frontmost of process \"$1\" to true"
     use_tapcorrect
     # "[text] - Google Chrome": the page's title in the window's.
     title() { script -e "tell application \"System Events\" to get name of window 1 of process \"$1\"" | sed 's/\].*/]/'; }
     picture "$2-start"
     keys "I saw teh"
     picture "$2-bar"
+    check_bar "$1"
     keys " "
     check "$1: Space corrects" "$(title "$1")" "[I saw the ]"
     keys "<"

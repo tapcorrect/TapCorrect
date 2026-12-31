@@ -165,11 +165,8 @@ namespace
                 return;
             }
             id<IMKTextInput> client = Client();
-            NSRect caret = NSZeroRect;
-            const NSRange selection = client.selectedRange;
-            if (selection.location != NSNotFound)
-                [client attributesForCharacterIndex:selection.location lineHeightRectangle:&caret];
-            if (NSEqualRects(caret, NSZeroRect))
+            const NSRect caret = CaretRect(client);
+            if (caret.size.height <= 0)
             {
                 HideBar();
                 return;
@@ -179,6 +176,26 @@ namespace
         void HideBar() override { TheShared().bar.Hide(); }
 
     private:
+        // Where the caret is on the screen; no height when the app doesn't say.
+        // At the end of the text there is no character to ask for, and apps
+        // differ in what they answer then.
+        static NSRect CaretRect(id<IMKTextInput> client)
+        {
+            const NSRange selection = client != nil ? client.selectedRange : NSMakeRange(NSNotFound, 0);
+            if (selection.location == NSNotFound)
+                return NSZeroRect;
+            NSRange actual = NSMakeRange(NSNotFound, 0);
+            NSRect caret = [client firstRectForCharacterRange:NSMakeRange(selection.location, 0) actualRange:&actual];
+            if (caret.size.height > 0)
+                return caret;
+            caret = NSZeroRect;
+            [client attributesForCharacterIndex:selection.location lineHeightRectangle:&caret];
+            if (caret.size.height > 0 || selection.location == 0)
+                return caret;
+            caret = [client firstRectForCharacterRange:NSMakeRange(selection.location - 1, 1) actualRange:&actual];
+            return NSMakeRect(NSMaxX(caret), NSMinY(caret), 0, NSHeight(caret));
+        }
+
         id<IMKTextInput> Client() const { return (id<IMKTextInput>)[_controller client]; }
 
         __weak TapCorrectInputController *_controller;
