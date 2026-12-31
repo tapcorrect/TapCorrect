@@ -294,18 +294,42 @@ browser_checks() { # app name, its process, name for the pictures, the word type
     check "$1: a comma corrects, the word given back stays" "$(title "$2")" "[I saw $4 and $5, yes]"
     picture "$3-end"
 }
+# As somebody signs in: a text field, Tab, the password, Tab, a text field,
+# back into the password and the window closed from there. Nobody chooses
+# TapCorrect again: the system takes it away for the password only.
 password_checks() {
     sleep 12
     script -e "tell application \"System Events\" to set frontmost of process \"$2\" to true"
-    echo "the input source before: $("$out/select_source")"
     use_tapcorrect
+    keys "I saw $4 "
+    check "$1: corrected in the field before the password" "$(title "$2")" "[I saw $5 ]"
+    codes 48
+    sleep 1
     keys "I saw teh "
     echo "who protects the keyboard: $(ioreg -l -w 0 | grep -o '"kCGSSessionSecureInputPID"=[0-9]*' | head -1), $2 is $(pgrep -x "$2" | head -1)"
+    echo "the input source in the password: $("$out/select_source")"
     check "$1: the password field is the one typed in" "$(script -e "tell application \"System Events\" to get name of window 1 of process \"$2\"" |
         grep -c '\] password')" "1"
     check "$1: a password stays as typed" "$(title "$2")" "[I saw teh ]"
     picture "$3-password"
-    echo "the input source in it: $("$out/select_source")"
+    codes 48
+    sleep 1
+    echo "the input source after it: $("$out/select_source")"
+    keys "I saw $4 "
+    check "$1: corrected in the field after the password" "$(title "$2")" "[I saw $5 ]"
+    script -e 'tell application "System Events" to key code 48 using shift down'
+    sleep 1
+    keys "secret"
+    script -e 'tell application "System Events" to keystroke "w" using command down'
+    sleep 2
+    : > "$out/typed.txt"
+    open -a TextEdit "$out/typed.txt"
+    sleep 5
+    echo "the input source in the next app: $("$out/select_source")"
+    keys "I saw teh "
+    check "$1: corrected in the app after the password" "$(textedit)" "I saw the "
+    pkill -x TextEdit || true
+    sleep 1
 }
 
 for page in "" "?password"; do
@@ -347,18 +371,6 @@ U
     pkill -x Safari || true
     sleep 2
 done
-
-echo "== After the password fields"
-# Nobody chooses TapCorrect again after a password: the system has to.
-: > "$out/typed.txt"
-open -a TextEdit "$out/typed.txt"
-sleep 6
-echo "the input source: $("$out/select_source")"
-clear_textedit
-keys "I saw teh "
-check "TextEdit after a password field elsewhere: Space corrects" "$(textedit)" "I saw the "
-pkill -x TextEdit || true
-sleep 2
 logs
 
 if [ -n "$updates" ]; then
