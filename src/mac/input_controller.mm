@@ -179,11 +179,12 @@ namespace
         void HideBar() override { TheShared().bar.Hide(); }
 
     private:
-        // Whether an app's answer is a place at all: one with a height, on a
-        // screen (Chromium answers some questions with a corner outside it).
+        // Whether an app's answer is a place at all: as high as a line can be,
+        // and on a screen. Chromium says "nowhere" with the screen's corner
+        // and a height just above zero.
         static bool OnScreen(NSRect rect)
         {
-            if (rect.size.height <= 0)
+            if (rect.size.height < 1)
                 return false;
             const NSPoint middle = NSMakePoint(NSMinX(rect), NSMidY(rect));
             for (NSScreen *screen in NSScreen.screens)
