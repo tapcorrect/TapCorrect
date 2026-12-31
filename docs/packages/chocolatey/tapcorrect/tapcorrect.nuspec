@@ -2,7 +2,7 @@
 <package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
   <metadata>
     <id>tapcorrect</id>
-    <version>2026.12.30.2254</version>
+    <version>2026.12.31.1314</version>
     <packageSourceUrl>https://github.com/tapcorrect/TapCorrect/tree/main/docs/packages/chocolatey/tapcorrect</packageSourceUrl>
     <owners>arthurengelmann</owners>
     <title>TapCorrect</title>
@@ -29,7 +29,7 @@ It works in the text field of every app (browsers, Word, Outlook, chat apps, web
 - The installer is not code-signed yet, so Windows SmartScreen may warn once when you run it by hand.
 - Free and open source (GPL-3.0).
 ]]></description>
-    <releaseNotes>https://github.com/tapcorrect/PredictiveInput-Releases/releases/tag/v2026.12.30.2254</releaseNotes>
+    <releaseNotes>https://github.com/tapcorrect/PredictiveInput-Releases/releases/tag/v2026.12.31.1314</releaseNotes>
   </metadata>
   <files>
     <file src="tools\**" target="tools" />
