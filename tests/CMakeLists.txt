@@ -6,11 +6,16 @@ target_link_libraries(prediction_tests PRIVATE PredictiveInputTyping PredictiveI
 # The checks of the Windows helpers (updates, installer file, shared
 # memory, keys, the brake) only where they exist.
 if(WIN32)
-    target_sources(prediction_tests PRIVATE windows_checks.cpp ../src/common/update_manifest.cpp
+    target_sources(prediction_tests PRIVATE windows_checks.cpp update_checks.cpp ../src/common/update_manifest.cpp ../src/common/update_crypto_windows.cpp
         ../src/common/diagnostics.cpp ../src/common/background_writer.cpp ../src/common/language_state.cpp ../src/common/shortcuts.cpp ../src/common/app_exclusions.cpp
         ../src/common/logging.cpp ../src/tip/brake.cpp ../src/tray/installer_file.cpp ../src/tray/last_check.cpp ../src/tray/star_hint_store.cpp
         ../src/common/process_security.cpp ../src/ui/candidate_window.cpp)
     target_link_libraries(prediction_tests PRIVATE bcrypt shell32 shcore)
+endif()
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(prediction_tests PRIVATE update_checks.cpp ../src/common/update_manifest.cpp ../src/mac/update_crypto.mm)
+    target_link_libraries(prediction_tests PRIVATE "-framework Foundation" "-framework Security")
 endif()
 target_compile_definitions(prediction_tests PRIVATE PI_TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/")
 add_dependencies(prediction_tests CopyResources)

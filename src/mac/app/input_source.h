@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 // Whether it is the one typed with now.
 @property(class, nonatomic, readonly) BOOL chosen;
 
-// Copies it unless this version is there already, and makes it known.
+// Copies it unless one as new is there already, and makes it known.
 + (BOOL)install;
 // The system puts its question to the user; the answer shows in "allowed".
 // Never call it once it is allowed: the system would ask again.

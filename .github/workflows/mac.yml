@@ -15,7 +15,7 @@ jobs:
     # Only in the public repository, where the machines are free.
     if: github.repository == 'tapcorrect/TapCorrect'
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v7
         with:
@@ -23,19 +23,24 @@ jobs:
       - name: Build
         id: build
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -- -k 0
+          bash tests/mac_e2e/make_test_key.sh "$PWD/test-updates"
+          bash packaging/mac/build_app.sh 2000.1.1 "$PWD/build" "-DTC_TEST_UPDATES=$PWD/test-updates"
       - name: Unit tests
         run: |
-          ./build/bin/prediction_tests
-          HOME="$(mktemp -d)" ./build/bin/mac_settings_tests
+          ./build/arm64/bin/prediction_tests
+          HOME="$(mktemp -d)" ./build/arm64/bin/mac_settings_tests
+      # Apple's translator runs what was built for Intel.
+      - name: Unit tests as on an Intel Mac
+        run: |
+          if arch -x86_64 /usr/bin/true; then ./build/x86_64/bin/prediction_tests; else echo "::warning::no Rosetta here, Intel not tested"; fi
       - name: Typing in real apps
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 25
-        run: bash tests/mac_e2e/run.sh build/bin/app/TapCorrect.app mac-e2e
+        timeout-minutes: 32
+        run: bash tests/mac_e2e/run.sh build/TapCorrect.app mac-e2e test-updates
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mac-e2e
           path: mac-e2e
           if-no-files-found: ignore
+          retention-days: 3

@@ -3,10 +3,11 @@
 # checks what comes out. Installs the build for this user, changes the input
 # source and types with real keys: for a throwaway Mac (a CI machine), not
 # for one somebody works on.
-# Usage: tests/mac_e2e/run.sh <TapCorrect.app> [folder for pictures and logs]
+# Usage: tests/mac_e2e/run.sh <TapCorrect.app> [folder for pictures and logs] [folder with the updates' test key]
 set -u
 app="$1"
 out="${2:-mac-e2e}"
+updates="${3:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
 id="com.tapcorrect.inputmethod.TapCorrect"
 passed=0
@@ -88,7 +89,16 @@ language() { sed -i '' "s/^language=.*/language=$1/" "$settings"; }
 
 echo "== Install and select"
 rm -rf "$HOME/Library/Input Methods/TapCorrect.app" "$HOME/Library/Application Support/TapCorrect" /Applications/TapCorrect.app
-ditto "$app" /Applications/TapCorrect.app
+# As a new user: the disk image, and the app opened right from it.
+bash "$here/../../packaging/mac/build_dmg.sh" "$app" "$out/TapCorrect.dmg"
+echo "the disk image: $(du -m "$out/TapCorrect.dmg" | cut -f 1) MB"
+hdiutil attach -quiet -nobrowse "$out/TapCorrect.dmg"
+perl -e 'alarm 30; exec @ARGV' open /Volumes/TapCorrect/TapCorrect.app
+sleep 12
+check "Opened from the disk image, the app runs from Applications" \
+    "$(ps -axo comm= | grep 'TapCorrect.app/Contents/MacOS/TapCorrect$')" "/Applications/TapCorrect.app/Contents/MacOS/TapCorrect"
+hdiutil detach -quiet -force /Volumes/TapCorrect
+rm "$out/TapCorrect.dmg"
 oldest() { xcrun vtool -show-build "$1/Contents/MacOS/TapCorrect" | awk '$1 == "minos" { print $2; exit }'; }
 check "The app runs from this macOS on" "$(oldest /Applications/TapCorrect.app)" "13.3"
 check "The input method runs from this macOS on" \
@@ -103,9 +113,7 @@ xcrun clang++ -std=c++20 -fobjc-arc "$here/select_source.mm" -framework Carbon -
 xcrun clang++ -std=c++20 -fobjc-arc "$here/click.mm" -framework ApplicationServices -o "$out/click" || exit 1
 press() { script -e "tell application \"System Events\" to key code $1"; }
 quit_app() { script -e 'tell application "System Events" to keystroke "q" using command down'; sleep 2; }
-# As a new user: the app opens with its set-up, Return is "Next".
-perl -e 'alarm 30; exec @ARGV' open /Applications/TapCorrect.app
-sleep 8
+# The app opened with its set-up, Return is "Next".
 picture setup-1
 press 36
 # "Allow ... to enable TapCorrect?": the system's question about any new
@@ -130,16 +138,18 @@ sharp=$!
 sleep 5
 cat "$out/sharp_screen.log"
 for look in en de; do
-    for page in setup general language appearance apps shortcuts words; do
+    for page in setup general language appearance apps shortcuts words updates; do
         how="--page $page"
-        [ "$page" == setup ] && how="--welcome"
+        [ "$page" == setup ] && # With a value: AppKit pairs each word with the next, and would open
+        # what is left over as a document.
+        how="--welcome YES"
         /Applications/TapCorrect.app/Contents/MacOS/TapCorrect $how -AppleLanguages "($look)" > "$out/window.log" 2>&1 &
         window=$!
         started=$SECONDS
         until "$out/bar_window" | grep -q '^[0-9]' || [ $((SECONDS - started)) -ge 20 ]; do sleep 0.2; done
         took=$((SECONDS - started))
         script -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $window) to true"
-        sleep 2
+        sleep "$([ "$page" == apps ] && echo 8 || echo 2)"
         echo "its windows (x y width height): $("$out/bar_window" | tr '\n' ';')"
         screencapture -x "$out/window-$page-$look.png"
         check "Settings window ($look): $page is open soon" "$([ "$took" -lt 4 ] && echo yes || echo "after $took s")" "yes"
@@ -221,6 +231,10 @@ clear_textedit
 echo "== TextEdit with a German keyboard"
 perl -e 'alarm 40; exec @ARGV' "$out/select_source" - com.apple.keylayout.German
 use_tapcorrect
+# Chosen by a program, it reaches the field in front only with a new focus.
+script -e 'tell application "System Events" to set frontmost of process "Finder" to true'
+sleep 1
+script -e 'tell application "System Events" to set frontmost of process "TextEdit" to true'
 sleep 1
 # The input method answers a change of the keyboard once and rests again.
 spent() { ps -o time= -p "$(pgrep -f 'Input Methods/TapCorrect.app' | head -1)" | awk -F: '{ print ($1 * 60 + $2) * 100 }'; }
@@ -321,6 +335,51 @@ U
     sleep 2
 done
 logs
+
+if [ -n "$updates" ]; then
+    echo "== Updates"
+    place="$HOME/Library/Input Methods/TapCorrect.app"
+    version() { plutil -extract CFBundleVersion raw "$1/Contents/Info.plist"; }
+    running() { pgrep -f 'Input Methods/TapCorrect.app' | head -1; }
+    # A new process of the input method looks after a minute.
+    restart() { kill "$(running)"; sleep 2; }
+    : > "$out/typed.txt"
+    open -a TextEdit "$out/typed.txt"
+    sleep 6
+    use_tapcorrect
+    clear_textedit
+    keys "I saw teh "
+    check "Before the update: Space corrects" "$(textedit)" "I saw the "
+
+    bash "$here/make_test_update.sh" "$app" 2000.1.2 "$updates"
+    # The signature of something else: the version is not the signed one.
+    cp "$updates/update-mac.txt" "$out/update-good.txt"
+    sed -i '' '1s/.*/2000.1.3/' "$updates/update-mac.txt"
+    restart
+    clear_textedit
+    keys "I saw teh "
+    check "The input method ended: the system starts it again, nothing is lost" "$(textedit)" "I saw the "
+    sleep 75
+    check "An update with a wrong signature is left alone" "$(version "$place") $(version /Applications/TapCorrect.app)" "2000.1.1 2000.1.1"
+
+    cp "$out/update-good.txt" "$updates/update-mac.txt"
+    restart
+    clear_textedit
+    keys "I saw teh "
+    old="$(running)"
+    started=$SECONDS
+    until [ "$(running)" != "$old" ] || [ $((SECONDS - started)) -ge 240 ]; do sleep 1; done
+    echo "the old input method ended after $((SECONDS - started)) s"
+    check "The input method updated itself" "$(version "$place")" "2000.1.2"
+    check "The app was updated with it" "$(version /Applications/TapCorrect.app)" "2000.1.2"
+    clear_textedit
+    keys "I saw teh "
+    check "After the update: Space corrects, in the app that stayed open" "$(textedit)" "I saw the "
+    check "The new input method runs" "$([ -n "$(running)" ] && [ "$(running)" != "$old" ] && echo yes)" "yes"
+    picture updated
+    pkill -x TextEdit || true
+    logs
+fi
 
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]

@@ -91,6 +91,9 @@ typedef NS_ENUM(NSInteger, TCProblem) { TCProblemNone, TCProblemText, TCProblemH
 
 // Looks through this Mac's apps; the excluded ones go first.
 - (void)findApps;
+// The same beside the main thread: the first look at every app's name
+// takes seconds on a Mac that has just started.
+- (void)findAppsThen:(void (^)(void))done NS_SWIFT_NAME(findApps(then:));
 - (NSArray<TCApp *> *)appsMatching:(NSString *)search;
 - (void)setApp:(TCApp *)app excluded:(BOOL)excluded NS_SWIFT_NAME(setApp(_:excluded:));
 

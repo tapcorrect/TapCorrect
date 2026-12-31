@@ -49,6 +49,8 @@ add_executable(PredictiveInputTray WIN32
     ../common/update_key.h
     ../common/update_manifest.h
     ../common/update_manifest.cpp
+    ../common/update_crypto.h
+    ../common/update_crypto_windows.cpp
 )
 
 # The installer's version, from scripts\package.ps1. Empty in a dev build,

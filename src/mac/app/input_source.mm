@@ -3,14 +3,14 @@
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
 
+#include "installed_app.h"
+
 namespace
 {
-    NSString *const kIdentifier = @"com.tapcorrect.inputmethod.TapCorrect";
-
     // The caller releases it; null while the system doesn't know it.
     TISInputSourceRef CopySource()
     {
-        NSDictionary *wanted = @{ (__bridge NSString *)kTISPropertyInputSourceID : kIdentifier };
+        NSDictionary *wanted = @{ (__bridge NSString *)kTISPropertyInputSourceID : InstalledApp::kInputMethodId };
         NSArray *found = CFBridgingRelease(TISCreateInputSourceList((__bridge CFDictionaryRef)wanted, true));
         return found.count != 0 ? (TISInputSourceRef)CFBridgingRetain(found.firstObject) : nullptr;
     }
@@ -25,22 +25,6 @@ namespace
         CFRelease(source);
         return is;
     }
-
-    NSURL *Inside()
-    {
-        return [NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Library/Input Methods/TapCorrect.app"];
-    }
-    NSURL *Place()
-    {
-        NSURL *library = [NSFileManager.defaultManager URLsForDirectory:NSLibraryDirectory inDomains:NSUserDomainMask].firstObject;
-        return [library URLByAppendingPathComponent:@"Input Methods/TapCorrect.app"];
-    }
-    // Read from the file: NSBundle keeps what it once read.
-    NSString *VersionOf(NSURL *app)
-    {
-        NSDictionary *info = [NSDictionary dictionaryWithContentsOfURL:[app URLByAppendingPathComponent:@"Contents/Info.plist"] error:nil];
-        return info[@"CFBundleVersion"];
-    }
 }
 
 @implementation TCInputSource
@@ -48,36 +32,7 @@ namespace
 + (BOOL)allowed { return Is(kTISPropertyInputSourceIsEnabled); }
 + (BOOL)chosen { return Is(kTISPropertyInputSourceIsSelected); }
 
-+ (BOOL)install
-{
-    NSFileManager *files = NSFileManager.defaultManager;
-    NSString *version = VersionOf(Inside());
-    if (version == nil)
-        return NO;
-    if (![version isEqualToString:VersionOf(Place())])
-    {
-        // Copied beside it first, so that a copy cut short leaves the old one.
-        NSURL *fresh = [Place().URLByDeletingLastPathComponent URLByAppendingPathComponent:@".TapCorrect-new.app"];
-        [files createDirectoryAtURL:fresh.URLByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil];
-        [files removeItemAtURL:fresh error:nil];
-        NSError *error = nil;
-        if (![files copyItemAtURL:Inside() toURL:fresh error:&error])
-        {
-            NSLog(@"TapCorrect: the input method couldn't be copied: %@", error);
-            return NO;
-        }
-        [files removeItemAtURL:Place() error:nil];
-        if (![files moveItemAtURL:fresh toURL:Place() error:&error])
-        {
-            NSLog(@"TapCorrect: the input method couldn't be moved to its place: %@", error);
-            return NO;
-        }
-        // The system starts the new one with the next field.
-        for (NSRunningApplication *old in [NSRunningApplication runningApplicationsWithBundleIdentifier:kIdentifier])
-            [old terminate];
-    }
-    return TISRegisterInputSource((__bridge CFURLRef)Place()) == noErr;
-}
++ (BOOL)install { return InstalledApp::PutInputMethod(NSBundle.mainBundle.bundleURL); }
 
 + (void)ask
 {

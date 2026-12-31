@@ -3,7 +3,7 @@
 import SwiftUI
 
 enum Page: String, CaseIterable, Identifiable {
-    case general, language, appearance, apps, shortcuts, words
+    case general, language, appearance, apps, shortcuts, words, updates
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .apps: return T("Excluded apps", "Ausgeschlossene Apps")
         case .shortcuts: return T("Shortcuts", "K\u{fc}rzel")
         case .words: return T("Learned words", "Gelernte W\u{f6}rter")
+        case .updates: return T("Updates", "Updates")
         }
     }
 
@@ -26,6 +27,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .apps: return "nosign"
         case .shortcuts: return "command"
         case .words: return "checkmark"
+        case .updates: return "arrow.triangle.2.circlepath"
         }
     }
 
@@ -37,6 +39,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .apps: return .red
         case .shortcuts: return .green
         case .words: return .orange
+        case .updates: return .indigo
         }
     }
 }
@@ -46,6 +49,7 @@ final class SettingsModel: ObservableObject {
     let settings = TCSettings()
     @Published var page = Page.general
     @Published var settingUp: Bool
+    @Published var updateState = TCUpdateState.idle
 
     init() {
         let arguments = CommandLine.arguments
@@ -71,6 +75,17 @@ final class SettingsModel: ObservableObject {
 
     func binding<Value>(_ path: ReferenceWritableKeyPath<TCSettings, Value>) -> Binding<Value> {
         Binding(get: { self.settings[keyPath: path] }, set: { value in self.change { $0[keyPath: path] = value } })
+    }
+
+    func updateNow() {
+        updateState = .checking
+        TCUpdates.check { state in
+            self.updateState = state
+            if state == .installed {
+                TCUpdates.reopen(at: Page.updates.rawValue)
+                exit(0)
+            }
+        }
     }
 
     func color(_ part: TCPart) -> Binding<Color> {

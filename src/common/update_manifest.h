@@ -43,5 +43,7 @@ namespace UpdateManifest
     // signed manifest of one channel, served in place of the other's, would
     // install the other build.
     bool IsForChannel(const Info &info, bool diagnosticsBuild);
+    // The same for the Mac, whose manifest names "TapCorrect-Mac-*.zip".
+    bool IsForMac(const Info &info);
     std::string Sha256Hex(const void *data, size_t size);
 }

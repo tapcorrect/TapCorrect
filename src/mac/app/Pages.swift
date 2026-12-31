@@ -100,6 +100,7 @@ struct AppsPage: View {
     @EnvironmentObject private var model: SettingsModel
     @State private var search = ""
     @State private var showsMissing = false
+    @State private var looking = true
 
     var body: some View {
         let found = model.settings.apps(matching: search)
@@ -121,10 +122,22 @@ struct AppsPage: View {
                         ForEach(missing, id: \.identifiers) { AppRow(app: $0) }
                     }
                 }
-                if found.isEmpty { NoneFound(text: T("No app found.", "Keine App gefunden.")) }
+                if looking {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        NoneFound(text: T("Looking for your apps...", "Suche deine Apps..."))
+                    }
+                } else if found.isEmpty {
+                    NoneFound(text: T("No app found.", "Keine App gefunden."))
+                }
             }
         }
-        .onAppear { model.change { $0.findApps() } }
+        .onAppear {
+            model.settings.findApps {
+                looking = false
+                model.objectWillChange.send()
+            }
+        }
     }
 }
 
@@ -259,6 +272,50 @@ struct WordsPage: View {
         } message: {
             Text(T("They'll be corrected again like any word the dictionary doesn't know.",
                    "Sie werden dann wieder korrigiert wie jedes Wort, das das W\u{f6}rterbuch nicht kennt."))
+        }
+    }
+}
+
+struct UpdatesPage: View {
+    @EnvironmentObject private var model: SettingsModel
+
+    var body: some View {
+        Form {
+            if TCUpdates.available {
+                Section {
+                    Toggle(isOn: Binding(get: { TCUpdates.automatic }, set: { value in model.change { _ in TCUpdates.automatic = value } })) {
+                        Explained(title: T("Update automatically", "Automatisch aktualisieren"),
+                                  explanation: T("In the background, without notifications.", "Im Hintergrund, ohne Meldung."))
+                    }
+                }
+                Section {
+                    HStack {
+                        Button(T("Update now", "Jetzt aktualisieren")) { model.updateNow() }.disabled(model.updateState == .checking)
+                        Text(found).foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(T("Installed: version \(TCUpdates.version)", "Installiert: Version \(TCUpdates.version)"))
+                        Text(TCUpdates.lastChecked)
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                NoneFound(text: T("Development build", "Entwicklungsversion"))
+            }
+        }
+    }
+
+    // What "Update now" found: a gray line, never a notification.
+    private var found: String {
+        switch model.updateState {
+        case .checking: return T("Checking...", "Suche...")
+        case .upToDate: return T("Up to date.", "Ist aktuell.")
+        case .checkFailed: return T("Couldn't check. Is the Mac online?", "Suche hat nicht geklappt. Ist der Mac online?")
+        case .cantInstall: return T("Couldn't install. Tried again later.", "Installieren hat nicht geklappt. Neuer Versuch sp\u{e4}ter.")
+        default: return ""
         }
     }
 }

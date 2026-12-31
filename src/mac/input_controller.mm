@@ -14,6 +14,7 @@
 #include "mac_host.h"
 #include "mac_keyboard.h"
 #include "mac_session.h"
+#include "mac_updater.h"
 #include "star_hint_file.h"
 #include "system_accent_mac.h"
 
@@ -46,6 +47,7 @@ namespace
         TypingSession session{ host };
         BarWindow bar;
         MacField *focused = nullptr;
+        NSTimeInterval lastKey = 0; // since the Mac started
         // The clicks and scrolls in other apps.
         id mouse = nil;
     };
@@ -310,6 +312,7 @@ void StartTyping()
             TheShared().focused->UseKeyboard();
     });
     TheShared().session.EnsureDictionariesLoaded();
+    MacUpdater::StartChecking(^{ return NSProcessInfo.processInfo.systemUptime - TheShared().lastKey; });
 }
 
 @implementation TapCorrectInputController
@@ -400,6 +403,7 @@ void StartTyping()
 {
     if (!_field || event == nil)
         return NO;
+    TheShared().lastKey = NSProcessInfo.processInfo.systemUptime;
     if (event.type == NSEventTypeFlagsChanged)
     {
         const NSEventModifierFlags held = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;

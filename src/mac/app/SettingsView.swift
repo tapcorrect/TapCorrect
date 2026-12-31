@@ -29,6 +29,7 @@ struct SettingsView: View {
                 case .apps: AppsPage()
                 case .shortcuts: ShortcutsPage()
                 case .words: WordsPage()
+                case .updates: UpdatesPage()
                 }
             }
             .formStyle(.grouped)

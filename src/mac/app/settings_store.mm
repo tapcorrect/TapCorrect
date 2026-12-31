@@ -318,7 +318,20 @@ namespace
 
 - (void)makeReadable { [self setColor:ToNSColor(BarLook::ReadableOn(_settings.look.ownBackground)) of:TCPartText]; }
 
-- (void)findApps
+- (void)findApps { _apps = FoundApps(); }
+
+- (void)findAppsThen:(void (^)())done
+{
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSArray<TCApp *> *apps = FoundApps();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_apps = apps;
+            done();
+        });
+    });
+}
+
+static NSArray<TCApp *> *FoundApps()
 {
     const ExcludedApps excluded = ExcludedApps::Load(LinuxPaths::ExcludedAppsFile());
     NSMutableArray<TCApp *> *apps = [NSMutableArray array];
@@ -367,7 +380,7 @@ namespace
             return a.excluded ? NSOrderedAscending : NSOrderedDescending;
         return [a.name localizedStandardCompare:b.name];
     }];
-    _apps = apps;
+    return apps;
 }
 
 - (NSArray<TCApp *> *)appsMatching:(NSString *)search
