@@ -1,7 +1,7 @@
 #!/bin/bash
-# Checks a signed app as macOS does: every program in it, for both kinds of
+# Checks a signed app, or the disk image with it, as macOS does: every program in it, for both kinds of
 # processor, signed by Apple's rules for apps outside the App Store.
-# Usage: packaging/mac/check_signature.sh <TapCorrect.app> [team id]
+# Usage: packaging/mac/check_signature.sh <TapCorrect.app or .dmg> [team id]
 set -uo pipefail
 app="$1"
 team="${2:-7H7SM8ULK9}"
@@ -11,6 +11,20 @@ check() { # what, result of the command before
 }
 # 1.2.840.113635.100.6.1.13 marks a "Developer ID Application" certificate.
 wanted="=anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$team\""
+if [ "${app##*.}" == dmg ]; then
+    codesign --verify --strict -R "$wanted" "$app" 2> /dev/null
+    check "the disk image: signed with our Developer ID" $?
+    xcrun stapler validate -q "$app" > /dev/null 2>&1
+    check "the disk image: Apple's ticket is attached" $?
+    spctl --assess --type open --context context:primary-signature "$app" 2> /dev/null
+    check "the disk image: Gatekeeper lets it open" $?
+    place="$(mktemp -d)"
+    hdiutil attach -quiet -nobrowse -mountpoint "$place" "$app"
+    spctl --assess --type execute "$place/TapCorrect.app" 2> /dev/null
+    check "the app in it: Gatekeeper lets it open" $?
+    hdiutil detach -quiet -force "$place"
+    exit $failed
+fi
 for bundle in "$app" "$app/Contents/Library/Input Methods/TapCorrect.app"; do
     name="${bundle#"$app"}"
     name="${name:-the app}"

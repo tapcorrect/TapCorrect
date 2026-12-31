@@ -75,6 +75,7 @@ namespace
             [files removeItemAtURL:fresh error:nil];
             if (![files copyItemAtURL:own toURL:fresh error:nil])
                 continue;
+            InstalledApp::ClearDownloadMark(fresh);
             [files removeItemAtURL:place error:nil];
             if (![files moveItemAtURL:fresh toURL:place error:nil])
             {

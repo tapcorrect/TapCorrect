@@ -6,11 +6,14 @@
 #include <string>
 
 #include "excluded_apps.h"
+#include "installed_app.h"
 #include "learned_words.h"
 #include "linux_settings.h"
 #include "mac_session.h"
 #include "settings_store.h"
 #include "text_shortcuts.h"
+
+#include <sys/xattr.h>
 
 namespace
 {
@@ -121,6 +124,20 @@ int main()
         Check("a word is forgotten in every casing", [[settings learnedWordsMatching:@"" alphabetical:YES] isEqualToArray:@[ @"Apfel" ]]);
         [settings forgetAll];
         Check("all are forgotten", settings.learnedCount == 0);
+
+        NSURL *copy = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:@"download-mark/Contents"];
+        [NSFileManager.defaultManager createDirectoryAtURL:copy withIntermediateDirectories:YES attributes:nil error:nil];
+        NSURL *file = [copy URLByAppendingPathComponent:@"file"];
+        [NSData.data writeToURL:file atomically:NO];
+        copy = copy.URLByDeletingLastPathComponent;
+        auto marked = [](NSURL *place) { return getxattr(place.fileSystemRepresentation, "com.apple.quarantine", nullptr, 0, 0, 0) > 0; };
+        const std::string mark = "0081;00000000;Safari;";
+        for (NSURL *place in @[ copy, file ])
+            setxattr(place.fileSystemRepresentation, "com.apple.quarantine", mark.data(), mark.size(), 0, 0);
+        Check("a download is marked", marked(copy) && marked(file));
+        InstalledApp::ClearDownloadMark(copy);
+        Check("the mark is taken off everything in a copy", !marked(copy) && !marked(file));
+        [NSFileManager.defaultManager removeItemAtURL:copy error:nil];
         std::printf("Settings: %d passed, %d failed\n", g_passed, g_failed);
     }
     return g_failed == 0 ? 0 : 1;

@@ -97,6 +97,8 @@ perl -e 'alarm 30; exec @ARGV' open /Volumes/TapCorrect/TapCorrect.app
 sleep 12
 check "Opened from the disk image, the app runs from Applications" \
     "$(ps -axo comm= | grep 'TapCorrect.app/Contents/MacOS/TapCorrect$')" "/Applications/TapCorrect.app/Contents/MacOS/TapCorrect"
+not_marked() { check "$1 doesn't count as a download" "$(xattr -r "$2" 2>&1 | grep -c 'quarantine\|No such')" "0"; }
+not_marked "The app's copy in Applications" /Applications/TapCorrect.app
 hdiutil detach -quiet -force /Volumes/TapCorrect
 rm "$out/TapCorrect.dmg"
 oldest() { xcrun vtool -show-build "$1/Contents/MacOS/TapCorrect" | awk '$1 == "minos" { print $2; exit }'; }
@@ -125,6 +127,7 @@ sleep 6
 picture setup-2
 check "Set-up: the input method is allowed" \
     "$(perl -e 'alarm 40; exec @ARGV' "$out/select_source" - "$id" enable | grep -c 'enabled already')" "1"
+not_marked "The input method" "$HOME/Library/Input Methods/TapCorrect.app"
 check "Set-up: the Mac's languages are ticked" "$(grep '^languages=' "$settings")" "languages=en"
 press 36
 sleep 2

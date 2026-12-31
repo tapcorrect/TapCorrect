@@ -47,19 +47,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download mac-check --pattern 'TapCorrect-Mac-*.zip' --dir signed
+          gh release download mac-check --pattern 'TapCorrect-Mac-*' --dir signed
           ditto -x -k signed/TapCorrect-Mac-*.zip signed
       - name: Signature
         run: bash packaging/mac/check_signature.sh signed/TapCorrect.app
-      - name: Marked as downloaded
-        # As after a download that its user agreed to open.
-        run: xattr -r -w com.apple.quarantine "00c1;$(printf '%x' "$(date +%s)");Safari;" signed/TapCorrect.app
-      - name: Typing in real apps
-        # Only the results: the log names who signed it.
-        run: bash tests/mac_e2e/run.sh "$PWD/signed/TapCorrect.app" "$RUNNER_TEMP/mac-e2e" 2> /dev/null | grep -a '^PASS\|^FAIL\|passed,'
-      - name: What was installed
-        if: always()
+      # Made here once, then signed like the app and put beside it.
+      - name: Disk image
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          for app in /Applications/TapCorrect.app "$HOME/Library/Input Methods/TapCorrect.app"; do
-              echo "$app: $(xattr "$app" 2>&1 | tr '\n' ' '), $(spctl --assess --type execute "$app" 2> /dev/null && echo accepted || echo rejected)"
-          done
+          image="$(echo signed/TapCorrect-Mac-*.zip | sed 's/zip$/dmg/')"
+          if [ -f "$image" ]; then
+              bash packaging/mac/check_signature.sh "$image"
+          else
+              bash packaging/mac/build_dmg.sh signed/TapCorrect.app "$image"
+              gh release upload mac-check "$image"
+          fi
+      - name: Typing in real apps
+        # Marked as after a download that its user agreed to open. Only the
+        # results: the log names who signed it.
+        run: |
+          set -o pipefail
+          xattr -r -w com.apple.quarantine "00c1;$(printf '%x' "$(date +%s)");Safari;" signed/TapCorrect.app
+          bash tests/mac_e2e/run.sh "$PWD/signed/TapCorrect.app" "$RUNNER_TEMP/mac-e2e" 2> /dev/null | grep -a '^PASS\|^FAIL\|passed,'

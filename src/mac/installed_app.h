@@ -24,6 +24,11 @@ namespace InstalledApp
     NSURL *App();
     bool IsKept(NSURL *app);
 
+    // Takes the "downloaded" mark off a copy this program made of itself. The
+    // user agreed to open it already; with the mark the system would ask
+    // again, or not start the input method at all.
+    void ClearDownloadMark(NSURL *copy);
+
     // Copies the input method out of an app unless the one in its place is as
     // new, and makes it known to the system. The old one, if it runs in
     // another process, is asked to end; the system starts the new one.

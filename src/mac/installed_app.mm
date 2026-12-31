@@ -5,6 +5,8 @@
 
 #include "../common/update_manifest.h"
 
+#include <sys/xattr.h>
+
 NSString *const InstalledApp::kInputMethodId = @"com.tapcorrect.inputmethod.TapCorrect";
 NSString *const InstalledApp::kAppId = @"com.tapcorrect.TapCorrect";
 
@@ -32,6 +34,14 @@ bool InstalledApp::IsKept(NSURL *app)
 {
     NSString *path = app.path;
     return path != nil && ![path hasPrefix:@"/Volumes/"] && ![path containsString:@"/AppTranslocation/"];
+}
+
+void InstalledApp::ClearDownloadMark(NSURL *copy)
+{
+    auto clear = [](NSString *path) { removexattr(path.fileSystemRepresentation, "com.apple.quarantine", XATTR_NOFOLLOW); };
+    clear(copy.path);
+    for (NSString *inside in [NSFileManager.defaultManager enumeratorAtPath:copy.path])
+        clear([copy.path stringByAppendingPathComponent:inside]);
 }
 
 NSURL *InstalledApp::App()
@@ -63,6 +73,7 @@ bool InstalledApp::PutInputMethod(NSURL *app)
             NSLog(@"TapCorrect: the input method couldn't be copied: %@", error);
             return false;
         }
+        ClearDownloadMark(fresh);
         [files removeItemAtURL:place error:nil];
         if (![files moveItemAtURL:fresh toURL:place error:&error])
         {
