@@ -1,6 +1,7 @@
 // Registers an input method and makes it the current input source, as a user
 // does in System Settings > Keyboard > Input Sources.
-// Usage: select_source <path of the .app> <input source id>
+// Usage: select_source <path of the .app> <input source id> [enable]
+// With "enable" it only asks the system to allow it.
 #import <Carbon/Carbon.h>
 #import <Foundation/Foundation.h>
 
@@ -40,12 +41,20 @@ int main(int argc, char **argv)
             printf("not found: %s\n", identifier.UTF8String);
             return 1;
         }
-        printf("enable: %d\n", (int)TISEnableInputSource(source));
-        // The system asks the user first; until then selecting it fails.
+        // Asked for only once: the system puts its question to the user again
+        // for an input source that is allowed already.
+        auto enabled = (CFBooleanRef)TISGetInputSourceProperty(source, kTISPropertyInputSourceIsEnabled);
+        if (enabled != nullptr && CFBooleanGetValue(enabled))
+            printf("enabled already\n");
+        else
+            printf("enable: %d\n", (int)TISEnableInputSource(source));
+        if (argc > 3 && strcmp(argv[3], "enable") == 0)
+            return 0;
         OSStatus selected = paramErr;
         for (int i = 0; i < 40 && selected != noErr; ++i)
         {
-            selected = TISSelectInputSource(source);
+            source = Find(identifier);
+            selected = source != nullptr ? TISSelectInputSource(source) : paramErr;
             if (selected != noErr)
                 [NSThread sleepForTimeInterval:0.5];
         }

@@ -27,6 +27,7 @@ check() { # what, got, wanted
 }
 # A script that waits for an answer nobody gives ends after half a minute.
 script() { perl -e 'alarm 30; exec @ARGV' osascript "$@"; }
+use_tapcorrect() { perl -e 'alarm 40; exec @ARGV' "$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" 2> /dev/null; }
 picture() { screencapture -x "$out/$1.png" || true; }
 
 # One key after the other, as somebody types; "<" is Backspace.
@@ -61,16 +62,19 @@ for key in NSAutomaticSpellingCorrectionEnabled NSAutomaticCapitalizationEnabled
     defaults write -g "$key" -bool false
 done
 xcrun clang++ -std=c++20 -fobjc-arc "$here/select_source.mm" -framework Carbon -framework Foundation -o "$out/select_source" || exit 1
-"$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" &
-selecting=$!
+"$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" enable &
+enabling=$!
 # "Allow ... to enable TapCorrect?": the system's question about any new
 # input method. Return presses its default button, Allow.
 sleep 6
 picture question
 script -e 'tell application "System Events" to key code 36'
-wait "$selecting"
-selected=$?
+sleep 2
+kill "$enabling" 2> /dev/null
 pkill -x "System Settings" || true
+sleep 1
+use_tapcorrect
+selected=$?
 check "TapCorrect is the input source" "$selected" "0"
 picture selected
 
@@ -82,7 +86,7 @@ defaults write com.apple.TextEdit NSShowAppCentricOpenPanelInsteadOfUntitledFile
 : > "$out/typed.txt"
 open -a TextEdit "$out/typed.txt"
 sleep 6
-"$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" > /dev/null
+use_tapcorrect
 pgrep -fl "Input Methods/TapCorrect.app" || echo "(the input method isn't running yet)"
 textedit() { script -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"'; }
 clear_textedit() { script -e 'tell application "System Events"' -e 'keystroke "a" using command down' -e 'delay 0.3' -e 'key code 51' -e 'end tell' -e 'delay 0.5'; }
@@ -100,12 +104,18 @@ keys "This is a plain sentence "
 check "TextEdit: right words stay" "$(textedit)" "This is a plain sentence "
 pkill -x TextEdit || true
 
+logs() {
+    perl -e 'alarm 90; exec @ARGV' log show --last 5m --style compact --predicate 'process == "TapCorrect"' > "$out/tapcorrect.log" 2>/dev/null || true
+    cp "$HOME"/Library/Logs/DiagnosticReports/TapCorrect* "$out/" 2>/dev/null || true
+}
+logs
+
 browser() { # app name, process arguments
     echo "== $1"
     open -na "$1" --args --user-data-dir="$(mktemp -d)" --no-first-run --no-default-browser-check \
         --disable-search-engine-choice-screen "file://$here/field.html"
     sleep 12
-    "$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" > /dev/null
+    use_tapcorrect
     # "[text] - Google Chrome": the page's title in the window's.
     title() { script -e "tell application \"System Events\" to get name of window 1 of process \"$1\"" | sed 's/\].*/]/'; }
     picture "$2-start"
@@ -119,8 +129,7 @@ browser() { # app name, process arguments
     pkill -x "$1" || true
 }
 browser "Google Chrome" chrome
+logs
 
-log show --last 5m --style compact --predicate 'process == "TapCorrect"' > "$out/tapcorrect.log" 2>/dev/null || true
-cp "$HOME"/Library/Logs/DiagnosticReports/TapCorrect* "$out/" 2>/dev/null || true
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]
