@@ -5,7 +5,6 @@
 #import <InputMethodKit/InputMethodKit.h>
 
 #include "input_controller.h"
-#include "mac_keyboard.h"
 
 int main()
 {
@@ -20,8 +19,7 @@ int main()
             NSLog(@"TapCorrect: the input method server didn't start");
             return 1;
         }
-        MacKeyboard::Watch();
-        LoadWordLists();
+        StartTyping();
         [app run];
     }
     return 0;

@@ -120,9 +120,7 @@ namespace
             TheShared().focused = this;
             NSString *app = client.bundleIdentifier;
             _app = app != nil ? app.UTF8String : "";
-            if (NSString *layout = MacKeyboard::Identifier())
-                [client overrideKeyboardWithKeyboardNamed:layout];
-            TheShared().session.SetKeyboardLayout(MacKeyboard::Rows());
+            UseKeyboard(client);
             _keys.OnFocusChanged();
         }
         void Leave()
@@ -133,6 +131,9 @@ namespace
             TheShared().bar.Hide();
             TheShared().focused = nullptr;
         }
+
+        // The layout the user types with, in this field.
+        void UseKeyboard() { UseKeyboard(Client()); }
 
         // The mouse went down somewhere outside the bar: the caret may stand
         // elsewhere now, and the bar's word is no longer the one typed.
@@ -188,29 +189,6 @@ namespace
             }
             id<IMKTextInput> client = Client();
             const NSRect caret = CaretRect(client);
-            if (_app == "org.mozilla.firefox") // PROBE
-            {
-                static int probe = 0;
-                const int n = ++probe;
-                for (int ms : { 0, 40, 200 })
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                        const NSRange sel = client.selectedRange;
-                        os_log_info(OS_LOG_DEFAULT, "probe %d +%d: selection %lu+%lu length %ld", n, ms, (unsigned long)sel.location, (unsigned long)sel.length, (long)client.length);
-                        for (NSInteger at : { (NSInteger)0, (NSInteger)sel.location - 2, (NSInteger)sel.location - 1, (NSInteger)sel.location })
-                        {
-                            if (at < 0) continue;
-                            for (NSUInteger len : { 0, 1 })
-                            {
-                                NSRange actual = NSMakeRange(NSNotFound, 0);
-                                NSRect r = [client firstRectForCharacterRange:NSMakeRange(at, len) actualRange:&actual];
-                                os_log_info(OS_LOG_DEFAULT, "probe %d +%d: first %ld+%lu = %.0f %.0f %.0f %.0f actual %lu+%lu", n, ms, (long)at, (unsigned long)len, r.origin.x, r.origin.y, r.size.width, r.size.height, (unsigned long)actual.location, (unsigned long)actual.length);
-                            }
-                            NSRect l = NSZeroRect;
-                            NSDictionary *d = [client attributesForCharacterIndex:at lineHeightRectangle:&l];
-                            os_log_info(OS_LOG_DEFAULT, "probe %d +%d: line %ld = %.0f %.0f %.0f %.0f keys %lu", n, ms, (long)at, l.origin.x, l.origin.y, l.size.width, l.size.height, (unsigned long)d.count);
-                        }
-                    });
-            }
             if (!OnScreen(caret))
             {
                 HideBar();
@@ -221,6 +199,13 @@ namespace
         void HideBar() override { TheShared().bar.Hide(); }
 
     private:
+        static void UseKeyboard(id<IMKTextInput> client)
+        {
+            if (NSString *layout = MacKeyboard::Identifier())
+                [client overrideKeyboardWithKeyboardNamed:layout];
+            TheShared().session.SetKeyboardLayout(MacKeyboard::Rows());
+        }
+
         // Whether an app's answer is a place at all: as high as a line can be,
         // and on a screen. Chromium says "nowhere" with the screen's corner
         // and a height just above zero.
@@ -270,6 +255,10 @@ namespace
             if (OnScreen(caret))
                 return NSMakeRect(NSMaxX(caret), NSMinY(caret), 0, NSHeight(caret));
             caret = lineOf(selection.location - 1);
+            if (OnScreen(caret))
+                return caret;
+            // Firefox counts from the caret: its 0 is where the caret stands.
+            caret = lineOf(0);
             return OnScreen(caret) ? caret : NSZeroRect;
         }
 
@@ -309,8 +298,13 @@ namespace
     }
 }
 
-void LoadWordLists()
+void StartTyping()
 {
+    // Chosen while a field has the focus, a layout counts there at once.
+    MacKeyboard::Watch([] {
+        if (TheShared().focused != nullptr)
+            TheShared().focused->UseKeyboard();
+    });
     TheShared().session.EnsureDictionariesLoaded();
 }
 

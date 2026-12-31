@@ -9,6 +9,6 @@
 @interface TapCorrectInputController : IMKInputController
 @end
 
-// Reads the word lists of the languages written, so that the first word
-// doesn't wait for them.
-void LoadWordLists();
+// Once at the start: watches the keyboard layout and reads the word lists of
+// the languages written, so that the first word doesn't wait for them.
+void StartTyping();

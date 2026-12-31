@@ -44,13 +44,16 @@ namespace
     }
 }
 
-void MacKeyboard::Watch()
+void MacKeyboard::Watch(void (*changed)())
 {
     Remember();
     [NSDistributedNotificationCenter.defaultCenter addObserverForName:(__bridge NSString *)kTISNotifySelectedKeyboardInputSourceChanged
                                                                object:nil
                                                                 queue:NSOperationQueue.mainQueue
-                                                           usingBlock:^(NSNotification *) { Remember(); }];
+                                                           usingBlock:^(NSNotification *) {
+                                                               Remember();
+                                                               changed();
+                                                           }];
 }
 
 NSString *MacKeyboard::Identifier()

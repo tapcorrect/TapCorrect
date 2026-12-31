@@ -83,7 +83,6 @@ end run
 A
 }
 settings="$HOME/Library/Application Support/TapCorrect/settings.conf"
-learned="$HOME/Library/Application Support/TapCorrect/learned_words.txt"
 excluded="$HOME/Library/Application Support/TapCorrect/excluded_apps.txt"
 language() { sed -i '' "s/^language=.*/language=$1/" "$settings"; }
 
@@ -183,25 +182,24 @@ logs() {
 logs
 
 # What a browser's text field does. The program is running already.
-browser_checks() { # app name, its process, name for the pictures
+# A word of its own for each: typed and kept three times, it would be learned.
+browser_checks() { # app name, its process, name for the pictures, the word typed, the right one
     sleep 12
     script -e "tell application \"System Events\" to set frontmost of process \"$2\" to true"
-    # Kept three times, "teh" would be a word of the user's own.
-    rm -f "$learned"
     use_tapcorrect
     # "[text] - Google Chrome": the page's title in the window's.
     title() { script -e "tell application \"System Events\" to get name of window 1 of process \"$1\"" | sed 's/\].*/]/'; }
     picture "$3-start"
-    keys "I saw teh"
+    keys "I saw $4"
     picture "$3-bar"
     # The field begins somewhat above the middle of the screen.
     check_bar "$1" 150 380
     keys " "
-    check "$1: Space corrects" "$(title "$2")" "[I saw the ]"
+    check "$1: Space corrects" "$(title "$2")" "[I saw $5 ]"
     keys "<"
-    check "$1: Backspace brings the word back" "$(title "$2")" "[I saw teh]"
-    keys " and teh, yes"
-    check "$1: a comma corrects, the word given back stays" "$(title "$2")" "[I saw teh and the, yes]"
+    check "$1: Backspace brings the word back" "$(title "$2")" "[I saw $4]"
+    keys " and $4, yes"
+    check "$1: a comma corrects, the word given back stays" "$(title "$2")" "[I saw $4 and $5, yes]"
     picture "$3-end"
 }
 password_checks() {
@@ -222,7 +220,7 @@ for page in "" "?password"; do
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --user-data-dir="$(mktemp -d)" --no-first-run \
         --no-default-browser-check --use-mock-keychain --disable-search-engine-choice-screen "file://$here/field.html$page" \
         > "$out/chrome.log" 2>&1 &
-    $checks "Google Chrome" "Google Chrome" chrome
+    $checks "Google Chrome" "Google Chrome" chrome teh the
     pkill -x "Google Chrome" || true
     sleep 2
 
@@ -236,13 +234,13 @@ user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
 user_pref("termsofuse.bypassNotification", true);
 U
     /Applications/Firefox.app/Contents/MacOS/firefox -no-remote -profile "$profile" "file://$here/field.html$page" > "$out/firefox.log" 2>&1 &
-    $checks Firefox firefox firefox
+    $checks Firefox firefox firefox becuase because
     pkill -x firefox || true
     sleep 2
 
     echo "== Safari $page"
     perl -e 'alarm 30; exec @ARGV' open -a Safari "file://$here/field.html$page"
-    $checks Safari Safari safari
+    $checks Safari Safari safari recieve receive
     pkill -x Safari || true
     sleep 2
 done

@@ -9,8 +9,9 @@
 
 namespace MacKeyboard
 {
-    // From now on, notices which layout the user chooses.
-    void Watch();
+    // From now on, notices which layout the user chooses, and calls this after
+    // each change of the input source.
+    void Watch(void (*changed)());
     // For the client's overrideKeyboardWithKeyboardNamed; nil if unknown.
     NSString *Identifier();
     // Its letter rows, for which keys are neighbors.
