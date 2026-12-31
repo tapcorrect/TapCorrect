@@ -135,9 +135,14 @@ for look in en de; do
         [ "$page" == setup ] && how="--welcome"
         /Applications/TapCorrect.app/Contents/MacOS/TapCorrect $how -AppleLanguages "($look)" > "$out/window.log" 2>&1 &
         window=$!
-        sleep 4
+        started=$SECONDS
+        until "$out/bar_window" | grep -q '^[0-9]' || [ $((SECONDS - started)) -ge 20 ]; do sleep 0.2; done
+        took=$((SECONDS - started))
+        script -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $window) to true"
+        sleep 2
+        echo "its windows (x y width height): $("$out/bar_window" | tr '\n' ';')"
         screencapture -x "$out/window-$page-$look.png"
-        check "Settings window ($look): $page is open" "$(kill -0 "$window" 2> /dev/null && echo yes)" "yes"
+        check "Settings window ($look): $page is open soon" "$([ "$took" -lt 4 ] && echo yes || echo "after $took s")" "yes"
         kill "$window"
         wait "$window" 2> /dev/null
     done
@@ -304,7 +309,10 @@ U
     sleep 2
 
     echo "== Safari $page"
-    perl -e 'alarm 30; exec @ARGV' open -a Safari "file://$here/field.html$page"
+    # "open" leaves out what stands after a file's question mark.
+    cp "$here/field.html" "$out/field.html"
+    [ -n "$page" ] && cp "$here/field.html" "$out/field-password.html"
+    perl -e 'alarm 30; exec @ARGV' open -a Safari "$out/field${page/\?/-}.html"
     $checks Safari Safari safari recieve receive
     # Closed, or Safari opens the page again the next time.
     script -e 'tell application "System Events" to keystroke "w" using command down'
