@@ -31,7 +31,8 @@ app_file code "Visual Studio Code" text-x-script Code "Development;IDE;"
 app_file firefox_firefox Firefox web-browser firefox "Network;WebBrowser;"
 
 display=:$((90 + RANDOM % 100))
-Xvfb "$display" -screen 0 1600x1000x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
+# It must not start anew when the last program leaves: the next would find none.
+Xvfb "$display" -screen 0 1600x1000x24 -nolisten tcp -noreset >"$work/xvfb.log" 2>&1 &
 export DISPLAY=$display
 for _ in $(seq 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
 

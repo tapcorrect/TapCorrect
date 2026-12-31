@@ -294,6 +294,7 @@ public:
         _filling = true;
         adw_switch_row_set_active(_enabled, _settings.enabled);
         adw_switch_row_set_active(_bar, _settings.bar);
+        adw_switch_row_set_active(_sentenceStarts, _settings.sentenceStarts);
         for (auto &[language, check] : _written)
             gtk_check_button_set_active(check, (_settings.languages & Languages::Bit(language)) != 0);
         adw_switch_row_set_active(_autoDetect, _settings.autoDetect);
@@ -320,6 +321,7 @@ public:
     bool opensPages = true;
     std::vector<std::string> opened;
     AdwSwitchRow *EnabledRow() const { return _enabled; }
+    AdwSwitchRow *SentenceStartsRow() const { return _sentenceStarts; }
     GtkCheckButton *WrittenCheck(Languages::Language language) const
     {
         for (const auto &[one, check] : _written)
@@ -689,6 +691,10 @@ private:
             "Korrigiert beim Tippen in jeder App."), &LinuxSettings::enabled);
         _bar = SwitchRow(group, T("Show the bar", "Leiste anzeigen"), T("The three words above the cursor. Without it, Space still corrects.",
             "Die drei W\xC3\xB6rter \xC3\xBC" "ber dem Cursor. Ohne Leiste korrigiert die Leertaste trotzdem."), &LinuxSettings::bar);
+
+        _sentenceStarts = SwitchRow(group, T("Capitalize sentence starts", "Satzanf\xC3\xA4nge gro\xC3\x9F" "schreiben"),
+            T("Off: only names still get a capital letter.",
+                "Aus: Nur Nomen und Namen bekommen noch einen Gro\xC3\x9F" "buchstaben."), &LinuxSettings::sentenceStarts);
 
         AdwPreferencesGroup *guideGroup = Group(kGeneral, nullptr, nullptr);
         GtkWidget *guide = gtk_button_new_with_label(T("Open the quick guide", "Kurzanleitung \xC3\xB6" "ffnen"));
@@ -1351,8 +1357,8 @@ private:
         std::wstring expansion = Utf8ToWide(gtk_editable_get_text(GTK_EDITABLE(_shortcutExpansion)));
         if (!IsValidShortcutTyped(typed))
         {
-            gtk_label_set_text(_shortcutMessage, T("A shortcut is 2 to 20 letters, no digits or spaces.",
-                "Ein K\xC3\xBCrzel hat 2 bis 20 Buchstaben, keine Ziffern oder Leerzeichen."));
+            gtk_label_set_text(_shortcutMessage, T("A shortcut is 1 to 20 letters, no digits or spaces.",
+                "Ein K\xC3\xBCrzel hat 1 bis 20 Buchstaben, keine Ziffern oder Leerzeichen."));
             return;
         }
         if (!IsValidShortcutExpansion(expansion))
@@ -1551,6 +1557,7 @@ private:
 
     AdwSwitchRow *_enabled = nullptr;
     AdwSwitchRow *_bar = nullptr;
+    AdwSwitchRow *_sentenceStarts = nullptr;
     GtkWidget *_coffee = nullptr;
     GtkWidget *_star = nullptr;
     std::vector<std::pair<Languages::Language, GtkCheckButton *>> _written;
@@ -1667,6 +1674,10 @@ namespace
         adw_switch_row_set_active(window.EnabledRow(), FALSE);
         Check("off writes enabled=0", SettingsText().find("enabled=0") != std::string::npos, SettingsText());
         adw_switch_row_set_active(window.EnabledRow(), TRUE);
+        adw_switch_row_set_active(window.SentenceStartsRow(), FALSE);
+        Check("sentence starts off writes sentencestarts=0", SettingsText().find("sentencestarts=0") != std::string::npos, SettingsText());
+        Check("the engine reads that", !LinuxSettings::Load(LinuxPaths::SettingsFile()).sentenceStarts);
+        adw_switch_row_set_active(window.SentenceStartsRow(), TRUE);
         Check("on writes enabled=1", SettingsText().find("enabled=1") != std::string::npos, SettingsText());
 
         GtkCheckButton *spanish = window.WrittenCheck(Languages::Language::Spanish);

@@ -21,6 +21,8 @@ namespace TrayCommands
     constexpr UINT kMenuIdGuide = 1015;
     constexpr UINT kMenuIdAutoDetect = 1016;
     constexpr UINT kMenuIdSettings = 1017;
+    // Capitals at the start of a sentence (settings window only).
+    constexpr UINT kMenuIdSentenceStarts = 1065;
     // Words of Hindi in Latin letters left as typed (settings window only).
     constexpr UINT kMenuIdHinglish = 1060;
     // The spelling offered: kMenuIdSpellingBase + Languages::Spelling

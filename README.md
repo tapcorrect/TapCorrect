@@ -23,7 +23,7 @@ and web editors.
 ![TapCorrect fixing typos as they are typed](docs/demo-en.gif)
 
 - **Corrects while you type:** slips, swapped and missing letters, noun
-  capitals in German, sentence starts, contractions (`dont` -> `don't`,
+  capitals in German, sentence starts (can be turned off), contractions (`dont` -> `don't`,
   `gehts` -> `geht's`).
 - **Learns your words:** a word you keep three times after undoing its
   correction is learned. The settings window lists them; check the ones to

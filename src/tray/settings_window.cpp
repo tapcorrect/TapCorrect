@@ -96,6 +96,8 @@ namespace
         kIdSetupGuide,
         kIdSetupAgain,
         kIdWordsOpacitySlider,
+        // New ones go here: the sandbox test finds the controls by number.
+        kIdSentenceStarts,
         kIdDesignBase = 200,
         kIdColorBase = 220,
         kIdKeyFieldBase = 300,
@@ -230,7 +232,7 @@ namespace
         HWND sub;
         HWND control;
     };
-    Row g_rowEnabled, g_rowAutoStart, g_rowShowPopup, g_rowAutoDetect, g_rowLanguage, g_rowOpacity, g_rowCompact, g_rowCheckUpdates, g_rowDiagnostics, g_rowShortcuts;
+    Row g_rowEnabled, g_rowAutoStart, g_rowShowPopup, g_rowSentenceStarts, g_rowAutoDetect, g_rowLanguage, g_rowOpacity, g_rowCompact, g_rowCheckUpdates, g_rowDiagnostics, g_rowShortcuts;
 
     // The Keys page: a field per key (KeyFieldProc), the first one Space's,
     // which can't be changed (action Count). Clicked, a field records the
@@ -512,6 +514,9 @@ namespace
         g_rowShowPopup = MakeRow(kGeneral, kIdShowPopup, Pick(L"Show the bar", L"Leiste anzeigen"),
             Pick(L"The three words above the cursor. Without it, Space still corrects.",
                 L"Die drei W\x00F6rter \x00FC" L"ber dem Cursor. Ohne Leiste korrigiert die Leertaste trotzdem."));
+        g_rowSentenceStarts = MakeRow(kGeneral, kIdSentenceStarts, Pick(L"Capitalize sentence starts", L"Satzanf\x00E4nge gro\x00DFschreiben"),
+            Pick(L"Off: only names still get a capital letter.",
+                L"Aus: Nur Nomen und Namen bekommen noch einen Gro\x00DF" L"buchstaben."));
         g_guide = Button(kGeneral, kIdGuide, Pick(L"Open the quick guide", L"Kurzanleitung \x00F6" L"ffnen"));
         g_setupLink = Add(kGeneral, L"BUTTON", Pick(L"Open the setup again", L"Einrichtung noch einmal \x00F6" L"ffnen"),
             BS_OWNERDRAW | WS_TABSTOP, kIdSetupAgain);
@@ -800,7 +805,8 @@ namespace
         PlaceRow(g_rowEnabled, top);
         PlaceRow(g_rowAutoStart, top + kRowHeight);
         PlaceRow(g_rowShowPopup, top + 2 * kRowHeight);
-        Place(g_guide, kContentLeft, top + 3 * kRowHeight + 20, 200, 32);
+        PlaceRow(g_rowSentenceStarts, top + 3 * kRowHeight);
+        Place(g_guide, kContentLeft, top + 4 * kRowHeight + 20, 200, 32);
         Place(g_setupLink, kContentLeft, kClientHeight - 24 - 24, 260, 24);
 
         Place(g_writtenLabel, kContentLeft, top + 8, 200, 20);
@@ -1139,8 +1145,8 @@ namespace
         expansion = trim(expansion);
         if (!IsValidShortcutTyped(typed))
         {
-            SetShortcutMessage(Pick(L"A shortcut is 2 to 20 letters, no digits or spaces.",
-                L"Ein K\x00FCrzel hat 2 bis 20 Buchstaben, keine Ziffern oder Leerzeichen."));
+            SetShortcutMessage(Pick(L"A shortcut is 1 to 20 letters, no digits or spaces.",
+                L"Ein K\x00FCrzel hat 1 bis 20 Buchstaben, keine Ziffern oder Leerzeichen."));
             SetFocus(g_shortcutTyped);
             return;
         }
@@ -1234,6 +1240,7 @@ namespace
         SetToggle(g_rowEnabled.control, LanguageState::IsEnabledSetting());
         SetToggle(g_rowAutoStart.control, LanguageState::IsAutoStartEnabled());
         SetToggle(g_rowShowPopup.control, LanguageState::IsShowPopupSetting());
+        SetToggle(g_rowSentenceStarts.control, LanguageState::IsSentenceStartsSetting());
         SetToggle(g_rowShortcuts.control, LanguageState::IsShortcutsSetting());
 
         bool detect = LanguageState::IsAutoDetectSetting();
@@ -2000,6 +2007,7 @@ namespace
         case kIdCoffee: Send(kMenuIdCoffee); break;
         case kIdAutoStart: Send(kMenuIdAutoStart); break;
         case kIdShowPopup: Send(kMenuIdShowPopup); break;
+        case kIdSentenceStarts: Send(kMenuIdSentenceStarts); break;
         case kIdGuide: Send(kMenuIdGuide); break;
         case kIdSetupAgain:
             // One window at a time: this one closes, the tray opens the other.

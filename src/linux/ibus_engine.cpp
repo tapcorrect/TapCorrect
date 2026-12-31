@@ -88,6 +88,7 @@ namespace
             choice.chosen = settings.language;
             choice.languages = settings.languages;
             choice.autoDetect = settings.autoDetect;
+            choice.sentenceStarts = settings.sentenceStarts;
             choice.hinglish = settings.hinglish;
             choice.spelling = settings.spelling;
             return choice;

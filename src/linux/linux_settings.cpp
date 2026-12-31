@@ -161,6 +161,8 @@ LinuxSettings LinuxSettings::Load(const std::filesystem::path &file)
             settings.enabled = on;
         else if (key == "autodetect")
             settings.autoDetect = on;
+        else if (key == "sentencestarts")
+            settings.sentenceStarts = on;
         else if (key == "hinglish")
             settings.hinglish = on;
         else if (key == "spelling")
@@ -243,6 +245,7 @@ bool LinuxSettings::Save(const std::filesystem::path &file) const
     }
     text += "languages=" + codes + "\n";
     text += "autodetect=" + std::string(autoDetect ? "1" : "0") + "\n";
+    text += "sentencestarts=" + std::string(sentenceStarts ? "1" : "0") + "\n";
     text += "hinglish=" + std::string(hinglish ? "1" : "0") + "\n";
     text += "spelling=" + std::string(spelling == Languages::Spelling::American ? "american"
         : spelling == Languages::Spelling::British ? "british" : "both") + "\n";

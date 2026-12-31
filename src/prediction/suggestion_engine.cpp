@@ -1212,7 +1212,8 @@ std::optional<Suggestions> SuggestionEngine::SuggestElided(std::wstring_view tex
     result.wordStart = wordStart;
     result.word = typed;
     // The sentence starts at the elided word.
-    if (!typed.empty() && CharClasses::IsLower(typed[0]) && IsSentenceStart(textBeforeCaret, wordStart, atDocumentStart))
+    if (_capitalizesSentenceStarts && !typed.empty() && CharClasses::IsLower(typed[0]) &&
+        IsSentenceStart(textBeforeCaret, wordStart, atDocumentStart))
     {
         if (result.middleIsActive)
         {
@@ -1365,7 +1366,14 @@ Suggestions SuggestionEngine::Decide(std::wstring_view textBeforeCaret, bool atD
     // Written out as listed, whatever the typed casing ("MFG" isn't
     // shouting a greeting); at a sentence start its first letter becomes a
     // capital, unless its first word looks like an address ("name@host").
-    if (_shortcutsOn && !attachedToken && !_keptShortcuts.contains(lowerWord))
+    // A single letter is a shortcut only where it stands alone and isn't
+    // meant as that letter: not in "x-y" or "R&B", and not as a capital
+    // inside a sentence ("Plan B"). See also AppliesOnPunctuation.
+    bool letterItself = word.size() == 1 &&
+        ((result.wordStart > 0 && !CharClasses::IsSpace(textBeforeCaret[result.wordStart - 1]) &&
+          !IsQuoteOrBracket(textBeforeCaret[result.wordStart - 1])) ||
+         (CharClasses::IsUpper(word[0]) && !atSentenceStart));
+    if (_shortcutsOn && !attachedToken && !letterItself && !_keptShortcuts.contains(lowerWord))
     {
         if (const std::wstring *expansion = ShortcutFor(lowerWord))
         {
@@ -1373,7 +1381,7 @@ Suggestions SuggestionEngine::Decide(std::wstring_view textBeforeCaret, bool atD
             std::wstring_view firstWord = std::wstring_view(middle).substr(0, middle.find(L' '));
             bool addressLike = std::any_of(firstWord.begin(), firstWord.end(),
                 [](wchar_t c) { return c == L'@' || c == L'/' || c == L':' || c == L'.' || CharClasses::IsDigit(c); });
-            if (atSentenceStart && !addressLike && CharClasses::IsLower(middle[0]))
+            if (atSentenceStart && _capitalizesSentenceStarts && !addressLike && CharClasses::IsLower(middle[0]))
                 middle = Capitalize(std::move(middle));
             result.middle = std::move(middle);
             result.middleIsActive = true;
@@ -1442,6 +1450,14 @@ Suggestions SuggestionEngine::Decide(std::wstring_view textBeforeCaret, bool atD
         !dictionary.IsValidCasing(lowerWord) && _otherLanguage->IsValidCasing(lowerWord) &&
         static_cast<int64_t>(_otherLanguage->FrequencyOf(lowerWord)) >=
             static_cast<int64_t>(dictionary.FrequencyOf(lowerWord)) * kOtherLanguageCasingRatio)
+    {
+        isAbbreviation = true;
+    }
+    // A letter on its own that the list has only as a capital ("U") is typed
+    // small on purpose: "how are u". A letter that is a very common word is
+    // that word: English "i" is "I".
+    if (word.size() == 1 && word == lowerWord && dictionary.Contains(lowerWord) && !dictionary.IsValidCasing(lowerWord) &&
+        dictionary.FrequencyOf(lowerWord) < kCommonWordFrequencyThreshold)
     {
         isAbbreviation = true;
     }
@@ -2252,7 +2268,7 @@ Suggestions SuggestionEngine::Decide(std::wstring_view textBeforeCaret, bool atD
     // offer, or only a passive completion of an already-complete word
     // - the capitalized word itself becomes the live correction, and
     // that completion moves to the right slot.
-    if (atSentenceStart && CharClasses::IsLower(word[0]) && !HasInnerCapital(middleIsActive ? middle : word))
+    if (atSentenceStart && _capitalizesSentenceStarts && CharClasses::IsLower(word[0]) && !HasInnerCapital(middleIsActive ? middle : word))
     {
         if (middleIsActive)
         {

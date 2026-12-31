@@ -33,6 +33,8 @@ public:
         bool autoDetect = true;
         // Words of Hindi in Latin letters are left as typed.
         bool hinglish = false;
+        // A word typed small at the start of a sentence gets a capital.
+        bool sentenceStarts = true;
         // The spelling offered in the languages that have two.
         Languages::Spelling spelling = Languages::Spelling::Both;
     };
@@ -300,6 +302,9 @@ private:
     long _learnedWordsVersion = -1;
     UserShortcuts _userShortcuts;
     bool _shortcutsOn = false;
+    // LanguageChoice::sentenceStarts as the engines have it.
+    void CapitalizeSentenceStarts(bool on);
+    bool _sentenceStarts = true;
     // LanguageChoice::hinglish as the engines have it, and its words, read
     // the first time it's on.
     void KeepHinglish(bool on);
