@@ -1,6 +1,6 @@
 #include "registration.h"
-#include "guids.h"
-#include "dllmain.h"
+#include "../tip/guids.h"
+#include "loader_module.h"
 #include "../common/product.h"
 
 #include <msctf.h>

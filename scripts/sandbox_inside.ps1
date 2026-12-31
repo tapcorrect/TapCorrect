@@ -88,18 +88,20 @@ Start-Transcript -Path (Join-Path $results "inside.log") | Out-Null
 $clsidKey = "HKLM:\SOFTWARE\Classes\CLSID\{E5007226-A15A-4617-8A76-10D3A5C06A99}"
 $runKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run"
 $installerLog = Join-Path $results "installer.log"
-Add-Type -Namespace PI -Name Win32Focus -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);'
+Add-Type -Namespace PI -Name Win32Focus -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint process);'
 
 # An Edge window (Chromium), started and focused until
 # its browser process has the text service loaded; that process, or $null
 # after 20 s. Each call gets a fresh profile, so it's a new process. With
 # -WindowOnly, done as soon as its window is there (before an install).
-function StartWithTextService([switch]$WindowOnly) {
+function StartWithTextService([switch]$WindowOnly, [string]$Page = "about:blank") {
     $edge = Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\Application\msedge.exe"
     $profileDir = Join-Path $env:TEMP ("stale-edge-" + [guid]::NewGuid().ToString("N"))
     $before = @(Get-Process msedge -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
     Start-Process -FilePath $edge -ArgumentList "--user-data-dir=`"$profileDir`"", "--no-first-run", "--no-default-browser-check",
-        "--disable-features=msEdgeWelcomePage,msEdgeFRE", "--new-window", "about:blank"
+        "--disable-features=msEdgeWelcomePage,msEdgeFRE", "--new-window", $Page
     # Long: on a busy PC the window comes to the front late.
     for ($i = 0; $i -lt 360; $i++) {
         Start-Sleep -Milliseconds 500
@@ -111,6 +113,51 @@ function StartWithTextService([switch]$WindowOnly) {
         if ($window.Modules | Where-Object { $_.ModuleName -eq "PredictiveInputTIP.dll" }) { return $window }
     }
     return $null
+}
+
+# A page with one text field whose text is also the window's title, so an app
+# can be typed in across an update and read without touching it otherwise.
+$typingPage = "C:\typing-page.html"
+Set-Content -Path $typingPage -Encoding ASCII -Value ('<!DOCTYPE html><title>T:</title><textarea autofocus rows=8 cols=60 ' +
+    'oninput="document.title=''T:''+this.value"></textarea><script>onfocus=()=>document.querySelector("textarea").focus()</script>')
+
+# The versions of the text service (PredictiveInputText-<version>.dll) that
+# process has loaded, in the order they came.
+function TextServicesIn($process) {
+    @((Get-Process -Id $process.Id -ErrorAction SilentlyContinue).Modules | ForEach-Object { $_.ModuleName } |
+        Where-Object { $_ -like "PredictiveInputText-*.dll" } | ForEach-Object { $_ -replace '^PredictiveInputText-|\.dll$', '' })
+}
+
+# Which window has the keyboard, for a check that got no keys.
+function InFront() {
+    $id = [uint32]0
+    [void][PI.Win32Focus]::GetWindowThreadProcessId([PI.Win32Focus]::GetForegroundWindow(), [ref]$id)
+    $p = Get-Process -Id $id -ErrorAction SilentlyContinue
+    return "$($p.ProcessName) $id '$($p.MainWindowTitle)'"
+}
+
+# Types into that page like a person, and what its field holds then.
+function TypeIntoPage($process, [string]$text) {
+    Add-Type -AssemblyName System.Windows.Forms
+    # The text service is there before the page is.
+    for ($i = 0; $i -lt 60 -and (Get-Process -Id $process.Id).MainWindowTitle -notlike "T:*"; $i++) { Start-Sleep -Milliseconds 500 }
+    # Only a process that sent the last input may bring a window to the front,
+    # or the keys go to the desktop: a key first that nothing uses.
+    [System.Windows.Forms.SendKeys]::SendWait("{F15}")
+    for ($i = 0; $i -lt 20; $i++) {
+        [void][PI.Win32Focus]::SetForegroundWindow((Get-Process -Id $process.Id).MainWindowHandle)
+        Start-Sleep -Milliseconds 700
+        if ((InFront) -like "* $($process.Id) *") { break }
+    }
+    Start-Sleep -Milliseconds 800
+    $front = InFront
+    foreach ($c in $text.ToCharArray()) {
+        [System.Windows.Forms.SendKeys]::SendWait([string]$c)
+        Start-Sleep -Milliseconds 80
+    }
+    Write-Host "typed '$text' into $($process.Id): in front before $front, after $(InFront)"
+    Start-Sleep -Milliseconds 1200
+    return ((Get-Process -Id $process.Id).MainWindowTitle -replace '^T:', '' -replace ' - .*$', '')
 }
 
 # What the tray says about open apps (PredictiveInputTray.exe --stale-apps):
@@ -481,7 +528,7 @@ try {
         $install = if ($NoShutdown) { "C:\PredictiveInput-" + (Get-Date -Format "yyyyMMddHHmmss") } else { "C:\PredictiveInput" }
         if ($NoShutdown) { Get-Process PredictiveInputTray -ErrorAction SilentlyContinue | Stop-Process -Force }
         New-Item -ItemType Directory -Force -Path $install | Out-Null
-        Copy-Item "$Build\bin\PredictiveInputTIP.dll", "$Build\bin\PredictiveInputTray.exe" $install
+        Copy-Item "$Build\bin\PredictiveInputTIP.dll", "$Build\bin\PredictiveInputText.dll", "$Build\bin\PredictiveInputTray.exe" $install
         Copy-Item "$Build\bin\dictionaries" $install -Recurse -Force
         $dll = Join-Path $install "PredictiveInputTIP.dll"
         if ($DebugLog) {
@@ -545,8 +592,19 @@ try {
         $watcher = StartNoticeWatcher $notices
         Start-Process -FilePath $tray
         $trayStarted = Get-Date
-        $openAcross = StartWithTextService
+        $openAcross = StartWithTextService -Page "file:///$($typingPage.Replace('\', '/'))"
         Report "silent update: an app has the old text service" ($null -ne $openAcross)
+        # Whether the older version already comes with the loader (src/loader):
+        # then the open app changes over by itself, without a restart.
+        $installedText = @(Get-ChildItem $install -Filter "PredictiveInputText-*.dll" | ForEach-Object { $_.Name })
+        $changesOver = $installedText.Count -gt 0
+        if ($changesOver) {
+            $typed = TypeIntoPage $openAcross "ich weiss es vieleicht "
+            ScreenShot "change-over-before.png"
+            Report "change over: the old version corrects" ($typed -match "vielleicht") "$typed; loaded: $((TextServicesIn $openAcross) -join ', ')"
+        }
+
+        $starBefore = (Get-ItemProperty "HKCU:\Software\PredictiveInput" -ErrorAction SilentlyContinue).StarHintSince
 
         # The tray's first check, the task, the download and the install.
         $installed = ""
@@ -607,7 +665,36 @@ try {
         $colorIs = "$($settings.HighlightColor),$($settings.HighlightStrong)"
         Report "silent update: the color stays as it was" ($colorIs -eq $colorBefore) "before $colorBefore, now $colorIs"
         $older = @(StaleApps $tray | Where-Object { $_ -like "older*" })
-        Report "silent update: the open app is named as old" (($older -join " ") -like "*msedge.exe*") ($older -join "; ")
+        if (-not $changesOver) {
+            Report "silent update: the open app is named as old" (($older -join " ") -like "*msedge.exe*") ($older -join "; ")
+        }
+        else {
+            # The same window, never closed: it goes on typing, and between two
+            # words the new version takes over.
+            Report "change over: the open app is not named as old" (($older -join " ") -notlike "*msedge.exe*") ($older -join "; ")
+            $current = (Get-Content (Join-Path $install "current.txt") -Raw).Trim()
+            Report "change over: the new version is the installed one" ($current -like "$newVersion*" -and (Test-Path (Join-Path $install "PredictiveInputText-$current.dll"))) $current
+            $left = @(Get-ChildItem $install -Filter "PredictiveInputText-*.dll" | ForEach-Object { $_.Name })
+            Report "change over: no older text service is left" ($left.Count -eq 1) ($left -join ", ")
+            $before = TextServicesIn $openAcross
+            # Without a pause: whichever version is there, every slip is
+            # corrected, once, and no key is lost.
+            $typed = TypeIntoPage $openAcross "und das ist vieleicht gut und das ist vieleicht neu und das ist vieleicht alt "
+            Report "change over: typing on across it" ($typed -match "und das ist vielleicht gut und das ist vielleicht neu und das ist vielleicht alt ?$") $typed
+            for ($i = 0; $i -lt 20 -and (TextServicesIn $openAcross) -notcontains $current; $i++) { Start-Sleep -Milliseconds 500 }
+            $loaded = TextServicesIn $openAcross
+            Report "change over: the open app has the new version" ($loaded -contains $current) "before: $($before -join ', '); now: $($loaded -join ', '); $typed"
+            Start-Sleep -Seconds 1
+            # Exactly one of the two at work: twice corrected would show.
+            $typed = TypeIntoPage $openAcross "es ist vieleicht gut "
+            Report "change over: the new version corrects, once" ($typed -cmatch "alt es ist vielleicht gut ?$") $typed
+            $typed = TypeIntoPage $openAcross "und vieleicht "
+            [System.Windows.Forms.SendKeys]::SendWait("{BACKSPACE}")
+            Start-Sleep -Milliseconds 1200
+            $undone = (Get-Process -Id $openAcross.Id).MainWindowTitle
+            Report "change over: Backspace takes it back" ($typed -cmatch "und vielleicht ?$" -and $undone -cmatch "und vieleicht") "$typed -> $undone"
+            Report "change over: the app is still the same process" (-not (Get-Process -Id $openAcross.Id).HasExited -and @(Get-ChildItem $dumps -Filter "*.dmp").Count -eq 0)
+        }
         $autostart = (Get-ItemProperty -Path $runKey -Name PredictiveInputTray -ErrorAction SilentlyContinue).PredictiveInputTray
         Report "silent update: autostart left as it was" ($autostart -eq $autostartBefore) "$autostart"
         Start-Sleep -Seconds 12
@@ -646,7 +733,11 @@ try {
         }
         $off = [int64]$values.StarHintSince - [Math]::Floor([decimal][int64]$values.InstalledAt / 10000000 - 11644473600)
         $ago = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [int64]$values.StarHintSince
-        Report "star hint: an update doesn't start the week again" ([int64]$values.InstalledAt -gt 0 -and [Math]::Abs($off) -le 10 -and $ago -gt 30) "off by $off s, started $ago s ago"
+        # The time from the registration to the tray's start is the rest of the
+        # installation, longer on a busy PC: with the value from before the
+        # update at hand, that is what counts.
+        $same = if ($starBefore) { $values.StarHintSince -eq $starBefore } else { [Math]::Abs($off) -le 10 }
+        Report "star hint: an update doesn't start the week again" ([int64]$values.InstalledAt -gt 0 -and $same -and $ago -gt 30) "off by $off s, started $ago s ago"
         Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 2
     }

@@ -35,6 +35,11 @@
   #define Suffix ""
 #endif
 
+; The text service's own file, one per version: the registered
+; PredictiveInputTIP.dll only loads it (src/loader).
+#define TextVersion AppVersion + Suffix
+#define TextFile "PredictiveInputText-" + TextVersion + ".dll"
+
 [Setup]
 AppId={{36ABD995-0287-4300-A3EF-2D60D7EECFA9}
 ; Shown as "TapCorrect"; the AppId, the file names and the data folder keep
@@ -110,6 +115,7 @@ Name: "shortcuts"; Description: "{cm:Shortcuts}"; Flags: unchecked
 ; regserver: registered after copying, unregistered before uninstalling.
 Source: "{#SourceDir}\PredictiveInputTIP.dll"; DestDir: "{app}"; Flags: ignoreversion regserver uninsrestartdelete
 Source: "{#SourceDir}\PredictiveInputTray.exe"; DestDir: "{app}"; Flags: ignoreversion uninsrestartdelete
+Source: "{#SourceDir}\PredictiveInputText.dll"; DestDir: "{app}"; DestName: "{#TextFile}"; Flags: ignoreversion uninsrestartdelete
 Source: "{#SourceDir}\dictionaries\*"; DestDir: "{app}\dictionaries"; Flags: ignoreversion recursesubdirs
 Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
@@ -149,6 +155,8 @@ Filename: "{app}\PredictiveInputTray.exe"; Parameters: "--unregister-update-task
 [UninstallDelete]
 ; Copies an update moved aside (see MoveAside), if still there.
 Type: files; Name: "{app}\*.old"
+Type: files; Name: "{app}\current.txt"
+Type: files; Name: "{app}\PredictiveInputText-*.dll"
 ; The update task's downloads, if any are left.
 Type: filesandordirs; Name: "{app}\updates"
 ; The learned words - personal data, removed with the app.
@@ -280,6 +288,48 @@ begin
     RestartReplace(Aside, '');
 end;
 
+// Which text service is the installed one: written once its file is there.
+// Under another name first, so nobody reads half of it.
+procedure SetCurrentVersion();
+var
+  Path: String;
+begin
+  Path := ExpandConstant('{app}\current.txt');
+  if not SaveStringToFile(Path + '.new', '{#TextVersion}', False) then
+    RaiseException('current.txt could not be written.');
+  DeleteFile(Path);
+  if not RenameFile(Path + '.new', Path) then
+    RaiseException('current.txt could not be written.');
+end;
+
+// The text services of versions before this one. An app in use of one goes on
+// with the renamed file until it has changed over.
+procedure RemoveOtherTextServices();
+var
+  Found: TFindRec;
+  Names: TArrayOfString;
+  I, Count: Integer;
+begin
+  Count := 0;
+  if FindFirst(ExpandConstant('{app}\PredictiveInputText-*.dll'), Found) then
+  begin
+    try
+      repeat
+        if CompareText(Found.Name, '{#TextFile}') <> 0 then
+        begin
+          Count := Count + 1;
+          SetArrayLength(Names, Count);
+          Names[Count - 1] := Found.Name;
+        end;
+      until not FindNext(Found);
+    finally
+      FindClose(Found);
+    end;
+  end;
+  for I := 0 to Count - 1 do
+    MoveAside(Names[I]);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
@@ -290,6 +340,13 @@ begin
       StopTray();
     MoveAside('PredictiveInputTIP.dll');
     MoveAside('PredictiveInputTray.exe');
+    // The same version once more.
+    MoveAside('{#TextFile}');
+  end;
+  if CurStep = ssPostInstall then
+  begin
+    SetCurrentVersion();
+    RemoveOtherTextServices();
   end;
   if (CurStep = ssPostInstall) and not IsSystemUpdate() then
     RemoveOtherAutoStart();

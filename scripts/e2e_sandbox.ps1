@@ -87,6 +87,9 @@ param(
     # second, newer installer (see above). Builds both unless -SkipBuild;
     # with -SkipBuild the two newest installers of this kind in dist\.
     [switch]$SilentUpdate,
+    # With -SilentUpdate -SkipBuild: the version to update from, instead of the
+    # second newest installer.
+    [string]$From = "",
     # The release signing key (the private half), for the test manifest.
     [string]$SigningKey = (Join-Path $env:USERPROFILE ".predictiveinput\update_signing_key.bin"),
     # Run in a sandbox that stays open for the next -Keep run (see above).
@@ -209,7 +212,8 @@ if ($Installer) {
         # The newest is the update; the one before it is installed first.
         $update = $setup
         $setup = Get-ChildItem (Join-Path $repo "dist") -Filter "TapCorrect-Setup-*.exe" |
-            Where-Object { $_.Name -match ('^TapCorrect-Setup-[0-9.]+' + $suffix + '\.exe$') -and $_.FullName -ne $update.FullName } |
+            Where-Object { $_.Name -match ('^TapCorrect-Setup-[0-9.]+' + $suffix + '\.exe$') -and $_.FullName -ne $update.FullName -and
+                (-not $From -or $_.Name -eq "TapCorrect-Setup-$From$suffix.exe") } |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
         if (-not $setup) { throw "-SilentUpdate needs two installers of this kind in dist\." }
     }

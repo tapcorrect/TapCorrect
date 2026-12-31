@@ -1,6 +1,6 @@
 #include "class_factory.h"
-#include "dllmain.h"
-#include "text_service.h"
+#include "loader_module.h"
+#include "loader_service.h"
 
 #include <new>
 
@@ -45,7 +45,7 @@ STDMETHODIMP_(ULONG) ClassFactory::Release()
     return count;
 }
 
-// No exception from TextService's construction may reach COM's caller.
+// No exception from the service's construction may reach COM's caller.
 STDMETHODIMP ClassFactory::CreateInstance(IUnknown *pUnkOuter, REFIID riid, void **ppvObj)
 try
 {
@@ -56,7 +56,7 @@ try
     if (pUnkOuter != nullptr)
         return CLASS_E_NOAGGREGATION;
 
-    TextService *service = new (std::nothrow) TextService();
+    LoaderService *service = new (std::nothrow) LoaderService();
     if (service == nullptr)
         return E_OUTOFMEMORY;
 

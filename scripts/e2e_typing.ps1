@@ -1103,8 +1103,10 @@ try {
     # This repo's own build: the mapped path is "\Device\...\<path without
     # the drive>" (a copy in another folder counts as old).
     $ownDll = "*" + $tipDll.Substring(2)
-    $current = $mapped | Where-Object { $_ -like $ownDll }
-    $old = $mapped | Where-Object { $_ -notlike $ownDll }
+    # The text service it loads lies next to it.
+    $ownText = "*" + (Split-Path $tipDll).Substring(2) + "\PredictiveInputText*.dll"
+    $current = $mapped | Where-Object { $_ -like $ownText }
+    $old = $mapped | Where-Object { $_ -notlike $ownDll -and $_ -notlike $ownText }
     $build = if ($current -and -not $old) { "current build" }
              elseif ($current) { "current build (plus old copies loaded: $(($old | ForEach-Object { Split-Path -Leaf $_ }) -join ', '))" }
              elseif ($old) { "OLD build only ($(($old | ForEach-Object { Split-Path -Leaf $_ }) -join ', ')) - restart $expectedProcess first" }

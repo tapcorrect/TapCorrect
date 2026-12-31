@@ -126,6 +126,11 @@ namespace Brake
             tell(minutes);
     }
 
+    bool InCall()
+    {
+        return t_depth > 0;
+    }
+
     void ExcuseCurrent()
     {
         t_excused = true;

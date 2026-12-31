@@ -20,8 +20,12 @@ public:
 
     STDMETHODIMP DoEditSession(TfEditCookie ec) override;
 
+    // Whether one made on this thread still lives: under way, or queued by
+    // an app that hasn't run it yet.
+    static bool AnyOnThisThread();
+
 private:
-    ~CallbackEditSession() = default;
+    ~CallbackEditSession();
 
     LONG _refCount;
     Callback _callback;

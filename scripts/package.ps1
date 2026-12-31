@@ -42,7 +42,7 @@ Write-Host "Configuring (Release, static runtime)..." -ForegroundColor Cyan
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed." }
 
 Write-Host "Building..." -ForegroundColor Cyan
-& $cmake --build $buildDir --target PredictiveInputTIP PredictiveInputTray prediction_tests
+& $cmake --build $buildDir --target PredictiveInputTIP PredictiveInputText PredictiveInputTray prediction_tests
 if ($LASTEXITCODE -ne 0) { throw "Build failed." }
 
 $bin = Join-Path $buildDir "bin"
@@ -52,7 +52,7 @@ if ($LASTEXITCODE -ne 0) { throw "Unit tests failed - not packaging." }
 
 # Nothing but Windows' own DLLs: no vcruntime140/msvcp140 (or their debug
 # versions) that a PC without Visual Studio might lack.
-foreach ($binary in "PredictiveInputTIP.dll", "PredictiveInputTray.exe") {
+foreach ($binary in "PredictiveInputTIP.dll", "PredictiveInputText.dll", "PredictiveInputTray.exe") {
     $imports = & dumpbin.exe /nologo /dependents (Join-Path $bin $binary) | Where-Object { $_ -match '\.dll\s*$' -and $_ -notmatch 'Dump of file' } | ForEach-Object { $_.Trim() }
     $runtime = $imports | Where-Object { $_ -match "^(vcruntime|msvcp|concrt|api-ms-win-crt)" }
     if ($runtime) { throw "$binary still needs the C++ runtime: $($runtime -join ', ')" }
@@ -61,7 +61,7 @@ foreach ($binary in "PredictiveInputTIP.dll", "PredictiveInputTray.exe") {
 
 if (Test-Path $stageDir) { Remove-Item -LiteralPath $stageDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
-Copy-Item (Join-Path $bin "PredictiveInputTIP.dll"), (Join-Path $bin "PredictiveInputTray.exe") $stageDir
+Copy-Item (Join-Path $bin "PredictiveInputTIP.dll"), (Join-Path $bin "PredictiveInputText.dll"), (Join-Path $bin "PredictiveInputTray.exe") $stageDir
 Copy-Item (Join-Path $bin "dictionaries") $stageDir -Recurse
 Copy-Item (Join-Path $repoRoot "THIRD_PARTY_NOTICES.md") $stageDir
 Copy-Item (Join-Path $repoRoot "LICENSE") (Join-Path $stageDir "LICENSE.txt")

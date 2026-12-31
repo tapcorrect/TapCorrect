@@ -79,6 +79,8 @@ namespace
         LONG barOwnHighlight;
         // As barClear, for the words and the highlight.
         LONG barWordsClear;
+        // The installed text service (TextServiceNumber).
+        LONG textService;
     };
 
     HANDLE g_mappingHandle = nullptr;
@@ -770,5 +772,28 @@ namespace LanguageState
         g_mappedState->keyHints = 0;
         g_mappedState->takeRightKey = static_cast<LONG>(Shortcuts::Pack(Shortcuts::Read(Shortcuts::Action::TakeRight)));
         g_mappedState->keepKey = static_cast<LONG>(Shortcuts::Pack(Shortcuts::Read(Shortcuts::Action::Keep)));
+    }
+
+    long TextServiceNumber()
+    {
+        HANDLE mapping = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
+        if (mapping == nullptr)
+            return 0;
+        LONG number = 0;
+        LPVOID view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedState));
+        if (view != nullptr)
+        {
+            number = static_cast<const SharedState *>(view)->textService;
+            UnmapViewOfFile(view);
+        }
+        CloseHandle(mapping);
+        return number;
+    }
+
+    void PublishTextServiceNumber(long number)
+    {
+        EnsureMappingOpenForWrite();
+        if (g_mappedState != nullptr)
+            g_mappedState->textService = number;
     }
 }

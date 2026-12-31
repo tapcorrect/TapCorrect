@@ -15,7 +15,8 @@ Only want to install it for someone?
   language does differently sits in `languages/`, never as a check for a
   language in the engine.
 - `src/typing/`: what a key does, shared by Windows and Linux.
-- `src/tip/`: the Windows text service. `src/linux/`: the Linux one.
+- `src/tip/`: the Windows text service; `src/loader/`: the small registered DLL that
+  loads it and exchanges it after an update. `src/linux/`: the Linux text service.
 - `src/ui/`: the bar. `src/tray/`: the Windows tray app and its settings.
 - `resources/dictionaries/`: the word lists, built by `tools/dictionaries/`.
 - `tests/`: unit tests, `suggestion_cases.txt` ("type this, press Space, get

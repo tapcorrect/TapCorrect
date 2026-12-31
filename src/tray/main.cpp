@@ -9,6 +9,7 @@
 // LanguageState/AppExclusions for every TIP instance to read.
 #include "../common/app_exclusions.h"
 #include "../common/language_state.h"
+#include "../common/installed_module.h"
 #include "tray_languages.h"
 #include "../common/product.h"
 #include "../common/star_hint.h"
@@ -59,6 +60,11 @@ namespace
     // seconds for the installer to finish, then the tray restarts on it.
     constexpr UINT_PTR kTimerRestartAfterUpdate = 1;
     constexpr UINT kRestartAfterUpdateDelayMs = 5000;
+    // An installer not done yet: looked at again, for a while.
+    constexpr UINT_PTR kTimerTextService = 2;
+    constexpr UINT kTextServiceRetryMs = 1000;
+    constexpr int kTextServiceRetries = 120;
+    int g_textServiceRetries = 0;
     constexpr wchar_t kSettingsKey[] = L"Software\\PredictiveInput";
     // When the text service was first installed for this user (FILETIME
     // ticks, REG_QWORD); 0 for a user from before it was kept, who then
@@ -165,6 +171,25 @@ namespace
         if (Diagnostics::IsAvailableInThisBuild())
             text += Pick(L" (diagnostics)", L" (Diagnose)");
         return text;
+    }
+
+    // Tells open apps to change over to the text service installed with this
+    // tray. Only once current.txt names it: an app that looks earlier finds
+    // the old one and wouldn't look again. False: not there yet.
+    bool PublishTextService()
+    {
+        const std::string own = ModuleVersion::Own();
+        // A development build: its text service has no version.
+        if (own.empty())
+            return true;
+        wchar_t path[MAX_PATH];
+        DWORD length = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
+        std::wstring folder(path, length);
+        folder.resize(folder.find_last_of(L'\\') + 1);
+        if (ModuleVersion::Installed(folder) != own)
+            return false;
+        LanguageState::PublishTextServiceNumber(ModuleVersion::Number(own));
+        return true;
     }
 
     VOID CALLBACK PostExclusionsChanged(PVOID window, BOOLEAN)
@@ -585,8 +610,7 @@ namespace
         std::vector<HBITMAP> symbols = AppendSupportLines(menu);
         // Apps that still run an older text service, for as long as they do.
         auto stale = StaleApps::Find();
-        // One quiet gray line each, only here (never a notification): an
-        // app keeps the text service it loaded until it restarts.
+        // One quiet gray line each, only here (never a notification).
         if (!stale.empty())
         {
             AppendMenuW(menu, MF_STRING | MF_GRAYED, 0,
@@ -711,6 +735,8 @@ namespace
             return 0;
 
         case WM_TIMER:
+            if (wParam == kTimerTextService && (PublishTextService() || ++g_textServiceRetries >= kTextServiceRetries))
+                KillTimer(hwnd, kTimerTextService);
             if (wParam == kTimerRestartAfterUpdate)
             {
                 KillTimer(hwnd, kTimerRestartAfterUpdate);
@@ -1027,6 +1053,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, LPWSTR, int)
     // instances treat "tray not running" as inactive regardless of what
     // was last published before the tray exited).
     LanguageState::PublishBarKeys();
+    if (!PublishTextService())
+        SetTimer(hwnd, kTimerTextService, kTextServiceRetryMs, nullptr);
     LanguageState::RemoveDoubleAutoStart();
     StarHintStore::NoteStart(StarHintStore::Now());
     NoteInstallTime();

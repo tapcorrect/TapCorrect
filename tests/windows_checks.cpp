@@ -12,6 +12,7 @@
 #include "../src/common/diagnostics.h"
 #include "../src/common/highlight_colors.h"
 #include "../src/common/logging.h"
+#include "../src/common/installed_module.h"
 #include "../src/common/process_security.h"
 #include "../src/common/shortcuts.h"
 #include "../src/common/update_key.h"
@@ -698,6 +699,45 @@ static void CheckSeeThroughLetters()
     }
 }
 
+// The name of the installed text service's file (current.txt): from a file on
+// disk into a path, so nothing but a version may come through.
+static void TestModuleVersion()
+{
+    Check(L"module version: a version", ModuleVersion::Parse("2026.1.2.345") == "2026.1.2.345");
+    Check(L"module version: the diagnostics build's", ModuleVersion::Parse("2026.1.2.345-diagnostics") == "2026.1.2.345-diagnostics");
+    Check(L"module version: a line break at the end", ModuleVersion::Parse("2026.1.2.345\r\n") == "2026.1.2.345");
+    for (const char *wrong : { "", ".", "..", "1..2", "..\\evil", "a/b", "c:evil", "1.2 3", "-1", ".1", "1\n2", "V1", "1%2" })
+        Check(L"module version: refused", ModuleVersion::Parse(wrong).empty());
+    Check(L"module version: too long is refused", ModuleVersion::Parse(std::string(65, '1')).empty());
+    Check(L"module version: the file", ModuleVersion::FileName("1.2") == L"PredictiveInputText-1.2.dll");
+    Check(L"module version: the file of a development build", ModuleVersion::FileName("") == L"PredictiveInputText.dll");
+    Check(L"module version: no version is number 0", ModuleVersion::Number("") == 0);
+    Check(L"module version: another version, another number",
+        ModuleVersion::Number("2026.1.2.345") > 0 && ModuleVersion::Number("2026.1.2.345") != ModuleVersion::Number("2026.1.2.346"));
+    Check(L"module version: another channel, another number",
+        ModuleVersion::Number("2026.1.2.345") != ModuleVersion::Number("2026.1.2.345-diagnostics"));
+
+    wchar_t folder[MAX_PATH];
+    GetTempPathW(MAX_PATH, folder);
+    const std::wstring own = std::wstring(folder) + L"tapcorrect-version-" + std::to_wstring(GetCurrentProcessId()) + L"\\";
+    CreateDirectoryW(own.c_str(), nullptr);
+    const std::wstring current = own + ModuleVersion::kCurrentFile;
+    Check(L"installed version: none without the file", ModuleVersion::Installed(own).empty());
+    auto write = [&](const char *text)
+    {
+        HANDLE file = CreateFileW(current.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        DWORD written = 0;
+        WriteFile(file, text, static_cast<DWORD>(strlen(text)), &written, nullptr);
+        CloseHandle(file);
+    };
+    write("");
+    Check(L"installed version: none while the file is empty", ModuleVersion::Installed(own).empty());
+    write("2026.1.2.345-diagnostics");
+    Check(L"installed version: the one in the file", ModuleVersion::Installed(own) == "2026.1.2.345-diagnostics");
+    DeleteFileW(current.c_str());
+    RemoveDirectoryW(own.c_str());
+}
+
 void RunWindowsChecks()
 {
     CheckSeeThroughLetters();
@@ -719,4 +759,5 @@ void RunWindowsChecks()
     TestTypedKeys();
     TestBrakePauses();
     TestBrake();
+    TestModuleVersion();
 }

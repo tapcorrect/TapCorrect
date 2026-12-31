@@ -1,5 +1,6 @@
 #include "stale_apps.h"
 #include "open_apps.h"
+#include "../common/module_version.h"
 
 #include <windows.h>
 #include <psapi.h>
@@ -89,22 +90,27 @@ namespace
         if (EnumProcessModulesEx(process, modules, sizeof(modules), &needed, LIST_MODULES_64BIT))
         {
             result = Holds::Absent;
+            // With the loader (src/loader) the app changes over by itself.
+            const size_t prefixLength = std::size(ModuleVersion::kFilePrefix) - 1;
             DWORD count = std::min<DWORD>(needed / sizeof(HMODULE), static_cast<DWORD>(std::size(modules)));
             for (DWORD i = 0; i < count; ++i)
             {
                 wchar_t name[MAX_PATH];
-                if (GetModuleBaseNameW(process, modules[i], name, MAX_PATH) == 0 || _wcsicmp(name, kTipFileName) != 0)
+                if (GetModuleBaseNameW(process, modules[i], name, MAX_PATH) == 0)
+                    continue;
+                if (_wcsnicmp(name, ModuleVersion::kFilePrefix, prefixLength) == 0)
+                    return Holds::Current;
+                if (_wcsicmp(name, kTipFileName) != 0 || result != Holds::Absent)
                     continue;
                 BYTE header[4096];
                 SIZE_T read = 0;
                 if (!ReadProcessMemory(process, modules[i], header, sizeof(header), &read))
                 {
                     result = Holds::Nothing;
-                    break;
+                    continue;
                 }
                 auto loaded = ParseHeaders(header, read);
                 result = !loaded ? Holds::Nothing : *loaded == current ? Holds::Current : Holds::Older;
-                break;
             }
         }
         return result;

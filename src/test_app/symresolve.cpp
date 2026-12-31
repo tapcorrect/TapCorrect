@@ -181,8 +181,11 @@ namespace
         for (Module &module : g_modules)
         {
             std::wstring where;
+            // An installed text service has its version in the name.
             if (_wcsicmp(module.name.c_str(), L"PredictiveInputTIP.dll") == 0 && ourFolder != nullptr)
                 where = std::wstring(ourFolder) + L"\\" + module.name;
+            else if (_wcsnicmp(module.name.c_str(), L"PredictiveInputText", 19) == 0 && ourFolder != nullptr)
+                where = std::wstring(ourFolder) + L"\\PredictiveInputText.dll";
             else if (_wcsnicmp(module.path.c_str(), L"C:\\Windows\\", 11) == 0)
                 where = module.path;
             else
@@ -272,7 +275,7 @@ int wmain(int argc, wchar_t **argv)
 
     if (argc < 3)
     {
-        wprintf(L"usage: symresolve <dllpath> <hexOffset>\n       symresolve --dump <file.dmp> [<folder with PredictiveInputTIP.dll and .pdb>]\n");
+        wprintf(L"usage: symresolve <dllpath> <hexOffset>\n       symresolve --dump <file.dmp> [<folder with our .dll and .pdb files>]\n");
         return 1;
     }
 

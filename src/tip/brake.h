@@ -64,6 +64,9 @@ namespace Brake
         bool _outermost;
     };
 
+    // Whether a timed call is under way on this thread.
+    bool InCall();
+
     // The call under way did a one-time job that isn't typing (loading the
     // word lists on the first key in an app): it isn't counted.
     void ExcuseCurrent();

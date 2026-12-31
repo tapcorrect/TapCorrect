@@ -111,6 +111,17 @@ namespace
         return dpiX;
     }
 
+    // The class belongs to the module this code is in, never to the app: two
+    // versions of the text service can be in one app, and the second would
+    // otherwise get windows run by the first one's code.
+    HINSTANCE OwnModule()
+    {
+        HMODULE self = nullptr;
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            reinterpret_cast<LPCWSTR>(&CandidateWindow::WndProc), &self);
+        return self;
+    }
+
     void RegisterWindowClassOnce()
     {
         static bool registered = false;
@@ -121,7 +132,7 @@ namespace
         wc.cbSize = sizeof(wc);
         wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
         wc.lpfnWndProc = CandidateWindow::WndProc;
-        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.hInstance = OwnModule();
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         wc.lpszClassName = kWindowClassName;
         RegisterClassExW(&wc);
@@ -179,7 +190,7 @@ void CandidateWindow::EnsureWindow()
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         kWindowClassName, L"", WS_POPUP,
         0, 0, 0, 0,
-        nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        nullptr, nullptr, OwnModule(), nullptr);
 
     if (_hwnd != nullptr)
         SetWindowLongPtrW(_hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));

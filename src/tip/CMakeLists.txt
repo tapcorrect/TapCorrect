@@ -1,18 +1,18 @@
-add_library(PredictiveInputTIP SHARED
+# The text service itself. The installer names the file after the version;
+# the loader (src/loader) is what Windows loads.
+add_library(PredictiveInputText SHARED
     dllmain.cpp
     dllmain.h
-    class_factory.cpp
-    class_factory.h
     text_service.cpp
     text_service.h
-    registration.cpp
-    registration.h
     edit_session.cpp
     edit_session.h
     brake.cpp
     brake.h
     guids.h
-    PredictiveInputTIP.def
+    PredictiveInputText.def
+    ../common/module_contract.h
+    ../common/module_version.h
     ../common/product.h
     ../common/logging.h
     ../common/logging.cpp
@@ -38,16 +38,16 @@ add_library(PredictiveInputTIP SHARED
 # The installer's version, for the diagnostics file (common/diagnostics.h);
 # empty in a dev build. Declared by src/tray/CMakeLists.txt.
 if(PI_VERSION)
-    target_compile_definitions(PredictiveInputTIP PRIVATE PI_VERSION="${PI_VERSION}")
+    target_compile_definitions(PredictiveInputText PRIVATE PI_VERSION="${PI_VERSION}")
 endif()
 
-target_include_directories(PredictiveInputTIP PRIVATE
+target_include_directories(PredictiveInputText PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/../common
     ${CMAKE_CURRENT_SOURCE_DIR}/../ui
 )
 
-target_link_libraries(PredictiveInputTIP PRIVATE
+target_link_libraries(PredictiveInputText PRIVATE
     PredictiveInputBarGeometry
     PredictiveInputTyping
     ole32
@@ -61,6 +61,6 @@ target_link_libraries(PredictiveInputTIP PRIVATE
     shell32
 )
 
-set_target_properties(PredictiveInputTIP PROPERTIES
-    OUTPUT_NAME "PredictiveInputTIP"
+set_target_properties(PredictiveInputText PROPERTIES
+    OUTPUT_NAME "PredictiveInputText"
 )

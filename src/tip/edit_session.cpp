@@ -1,9 +1,26 @@
 #include "edit_session.h"
 
+namespace
+{
+    // TSF runs and releases a session on the thread that asked for it.
+    thread_local int t_alive = 0;
+}
+
 CallbackEditSession::CallbackEditSession(Callback callback)
     : _refCount(1)
     , _callback(std::move(callback))
 {
+    ++t_alive;
+}
+
+CallbackEditSession::~CallbackEditSession()
+{
+    --t_alive;
+}
+
+bool CallbackEditSession::AnyOnThisThread()
+{
+    return t_alive > 0;
 }
 
 STDMETHODIMP CallbackEditSession::QueryInterface(REFIID riid, void **ppvObj)

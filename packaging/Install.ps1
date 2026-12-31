@@ -31,12 +31,15 @@ try {
     Get-ChildItem $target -Filter "*.old" -ErrorAction SilentlyContinue | ForEach-Object {
         try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } catch {}
     }
-    if (Test-Path $dll) {
-        $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-        Rename-Item -LiteralPath $dll -NewName "PredictiveInputTIP.$stamp.dll.old"
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    foreach ($name in "PredictiveInputTIP", "PredictiveInputText") {
+        $inUse = Join-Path $target "$name.dll"
+        if (Test-Path $inUse) { Rename-Item -LiteralPath $inUse -NewName "$name.$stamp.dll.old" }
     }
+    # An installer's: without it the loader takes PredictiveInputText.dll.
+    Remove-Item -LiteralPath (Join-Path $target "current.txt") -Force -ErrorAction SilentlyContinue
 
-    foreach ($item in "PredictiveInputTIP.dll", "PredictiveInputTray.exe", "dictionaries", "THIRD_PARTY_NOTICES.md", "Uninstall.ps1", "README.txt") {
+    foreach ($item in "PredictiveInputTIP.dll", "PredictiveInputText.dll", "PredictiveInputTray.exe", "dictionaries", "THIRD_PARTY_NOTICES.md", "Uninstall.ps1", "README.txt") {
         Copy-Item -LiteralPath (Join-Path $source $item) -Destination $target -Recurse -Force
     }
     # Files from a downloaded zip carry "from the internet" marks.

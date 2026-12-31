@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../common/module_contract.h"
 #include "../ui/candidate_window.h"
 #include "../typing/typing_session.h"
 #include "../typing/app_lag.h"
@@ -41,7 +42,12 @@ class TextService
     , public ITfKeyEventSink
 {
 public:
-    TextService();
+    // host: the loader (common/module_contract.h), for as long as this lives.
+    explicit TextService(const ModuleContract::Host *host);
+
+    // Whether another version may take over right now: no word under way, no
+    // edit pending, nothing to undo, no call of ours on this thread's stack.
+    bool IsQuiet() const;
 
     // IUnknown
     STDMETHODIMP QueryInterface(REFIID riid, void **ppvObj) override;
@@ -81,6 +87,10 @@ public:
 
 private:
     ~TextService();
+
+    // Tells the loader when the tray says another version is installed.
+    void NoticeOtherVersion();
+    const ModuleContract::Host *_loader;
 
     void AdviseThreadMgrSink();
     void UnadviseThreadMgrSink();

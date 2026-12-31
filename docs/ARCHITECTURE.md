@@ -4,7 +4,8 @@
 
 | Folder | What it is |
 |---|---|
-| `src/tip/` | `PredictiveInputTIP.dll`, the text service: a COM in-process server that Windows loads into every GUI app. It reads the text before the caret, shows the bar, and replaces the word. |
+| `src/loader/` | `PredictiveInputTIP.dll`, the registered DLL: a small COM in-process server that Windows loads into every GUI app. It loads the installed version of the text service and, after an update, exchanges it between two words, so open apps need no restart. |
+| `src/tip/` | `PredictiveInputText-<version>.dll`, the text service itself. It reads the text before the caret, shows the bar, and replaces the word. |
 | `src/ui/` | The bar (`CandidateWindow`): three segments, GDI, per-monitor DPI aware. |
 | `src/prediction/` | The suggestion engine, a static library with no Windows UI or COM in it: word lists, autocorrect, completions, casing, contractions, language detection, learned words, text shortcuts. The unit tests and tools link it directly. |
 | `src/typing/` | What a key does, on every system: `TypingSession` (state and decisions), `TypingHost` (what it needs from the system), `KeyHandler` (the key flow for input methods). |

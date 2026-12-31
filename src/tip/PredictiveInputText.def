@@ -1,0 +1,4 @@
+LIBRARY
+EXPORTS
+    TapCorrectCreate    PRIVATE
+    TapCorrectIsQuiet   PRIVATE

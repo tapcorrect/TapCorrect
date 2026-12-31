@@ -6,10 +6,10 @@
 
 // Apps that still run an older text service than the one installed.
 //
-// The text service is a DLL loaded into every app; an update can only rename
-// the file in use, so an app that was already open keeps the old code until
-// it restarts - such an app can keep an old version for days across several
-// updates. The tray finds them by comparing the PE header of the
+// An app that started with the loader (src/loader) changes over by itself
+// after an update and is never one of them. One that started before there was
+// a loader has the whole text service in its PredictiveInputTIP.dll and keeps
+// it until it restarts. The tray finds those by comparing the PE header of the
 // PredictiveInputTIP.dll each app has loaded (read from that app's memory)
 // with the header of the registered file on disk: another build has another
 // link time stamp / image size / checksum. That works for every version ever

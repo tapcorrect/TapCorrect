@@ -11,6 +11,7 @@
 #include "../common/logging.h"
 #include "../common/language_state.h"
 #include "../common/highlight_colors.h"
+#include "../common/module_version.h"
 #include "../common/learned_words_file.h"
 #include "../common/diagnostics.h"
 #include "../common/process_security.h"
@@ -410,8 +411,9 @@ struct TextService::Host : TypingHost
     TextService &_service;
 };
 
-TextService::TextService()
-    : _refCount(1)
+TextService::TextService(const ModuleContract::Host *host)
+    : _loader(host)
+    , _refCount(1)
     , _threadMgr(nullptr)
     , _clientId(TF_CLIENTID_NULL)
     , _threadMgrEventSinkCookie(TF_INVALID_COOKIE)
@@ -426,8 +428,6 @@ TextService::TextService()
     , _host(std::make_unique<Host>(*this))
     , _session(*_host)
 {
-    DllAddRef();
-
     _caretOverlay.SetClickHandler([this](int index)
     {
         // With no word behind it any more, a click at least closes the bar.
@@ -503,10 +503,7 @@ STDMETHODIMP_(ULONG) TextService::Release()
 {
     LONG count = InterlockedDecrement(&_refCount);
     if (count == 0)
-    {
-        DllRelease();
         delete this;
-    }
     return count;
 }
 
@@ -614,6 +611,23 @@ try
 catch (...)
 {
     return E_FAIL;
+}
+
+bool TextService::IsQuiet() const
+{
+    // The end of what was typed, also where no bar shows for it.
+    bool inWord = !_typedTail.empty() && !_clickedSinceKey && CharClasses::IsLetterOrDigit(_typedTail.back());
+    return !inWord && !Brake::InCall() && !CallbackEditSession::AnyOnThisThread() && !_caretOverlay.IsVisible() &&
+        !_session.CurrentBar().Shown() && !_session.LastCorrection().active && _lateKeys.empty() && !OwnEditWindowOpen() &&
+        !_keyFollows && _pendingEatenVk == 0 && !_tap.down;
+}
+
+void TextService::NoticeOtherVersion()
+{
+    static const long own = ModuleVersion::Number(ModuleVersion::Own());
+    long installed = LanguageState::TextServiceNumber();
+    if (installed != 0 && installed != own && _loader != nullptr && _threadMgr != nullptr)
+        _loader->otherVersion(_loader->context, installed);
 }
 
 void TextService::AdviseThreadMgrSink()
@@ -809,6 +823,8 @@ try
     ForgetTyping();
 
     SetFocusedContext(context);
+    if (context != nullptr)
+        NoticeOtherVersion();
 
     Logging::Debug(context != nullptr
         ? L"OnSetFocus: acquired a text context"
@@ -853,6 +869,7 @@ STDMETHODIMP TextService::OnEndEdit(ITfContext *pic, TfEditCookie ecReadOnly, IT
 try
 {
     Brake::Timer timer(L"text change");
+    NoticeOtherVersion();
     // Stepped aside in this app (Brake): nothing shown, nothing read.
     if (SteppedAside())
         return S_OK;
@@ -2695,12 +2712,14 @@ try
         bool deactivated = cwp->message == WM_ACTIVATE && LOWORD(cwp->wParam) == WA_INACTIVE;
         if (cwp->message == WM_WINDOWPOSCHANGED || deactivated)
         {
-            TextService *self = nullptr;
+            // Held: its own thread may be letting go of it (another version
+            // takes over).
+            std::shared_ptr<TextService> self;
             {
                 std::lock_guard<std::mutex> lock(g_hookMapMutex);
                 auto it = g_hookedByThread.find(GetCurrentThreadId());
                 if (it != g_hookedByThread.end())
-                    self = it->second;
+                    self = HoldRef(it->second);
             }
             if (self != nullptr && cwp->hwnd == self->_watchedHwnd)
             {

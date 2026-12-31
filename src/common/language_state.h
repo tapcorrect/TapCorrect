@@ -171,4 +171,10 @@ namespace LanguageState
     BarKeys ReadBarKeys();
     // Tray-app-only: publishes the saved bar keys.
     void PublishBarKeys();
+
+    // Which text service is installed (ModuleVersion::Number); 0 without the
+    // tray or under one built before the field. The tray publishes its own:
+    // both are installed together.
+    long TextServiceNumber();
+    void PublishTextServiceNumber(long number);
 }

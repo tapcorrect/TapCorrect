@@ -11,7 +11,7 @@
     without it.
 .PARAMETER Target
     Optional CMake target name(s) to build instead of everything, e.g.
-    -Target PredictiveInputTIP,tsf_diag.
+    -Target PredictiveInputText,tsf_diag.
 #>
 param(
     [ValidateSet("Debug", "Release")]
@@ -94,11 +94,13 @@ function Move-Aside([string]$binaryFile) {
 # treatment (restart it to run the new build). Only binaries this build
 # actually produces are moved: with -Target, a locked file whose target
 # isn't being built would otherwise just go missing from its path.
-$lockableBinaries = @{ "PredictiveInputTIP.dll" = "PredictiveInputTIP"; "PredictiveInputTray.exe" = "PredictiveInputTray" }
+$lockableBinaries = @{ "PredictiveInputTIP.dll" = "PredictiveInputTIP"; "PredictiveInputText.dll" = "PredictiveInputText"; "PredictiveInputTray.exe" = "PredictiveInputTray" }
 foreach ($binaryName in $lockableBinaries.Keys) {
     $binaryFile = Join-Path $binDir $binaryName
     if (-not (Test-Path $binaryFile)) { continue }
-    if ($Target.Count -gt 0 -and $Target -notcontains $lockableBinaries[$binaryName]) { continue }
+    # The loader's target builds the text service too.
+    if ($Target.Count -gt 0 -and $Target -notcontains $lockableBinaries[$binaryName] -and
+        -not ($binaryName -eq "PredictiveInputText.dll" -and $Target -contains "PredictiveInputTIP")) { continue }
     try {
         $stream = [System.IO.File]::Open($binaryFile, "Open", "ReadWrite", "None")
         $stream.Close()
