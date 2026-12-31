@@ -25,7 +25,7 @@ namespace
 + (BOOL)available { return MacUpdater::Available(); }
 + (BOOL)automatic { return MacUpdater::Automatic(); }
 + (void)setAutomatic:(BOOL)automatic { MacUpdater::SetAutomatic(automatic); }
-+ (NSString *)version { return @(InstalledApp::OwnVersion().c_str()); }
++ (NSString *)installedVersion { return @(InstalledApp::OwnVersion().c_str()); }
 
 + (NSString *)lastChecked
 {

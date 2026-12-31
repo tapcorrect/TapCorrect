@@ -295,7 +295,7 @@ struct UpdatesPage: View {
                     }
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(T("Installed: version \(TCUpdates.version)", "Installiert: Version \(TCUpdates.version)"))
+                        Text(T("Installed: version \(TCUpdates.installedVersion)", "Installiert: Version \(TCUpdates.installedVersion)"))
                         Text(TCUpdates.lastChecked)
                     }
                     .font(.callout)

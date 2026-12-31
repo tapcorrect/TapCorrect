@@ -14,7 +14,7 @@ typedef NS_ENUM(NSInteger, TCUpdateState) {
 // Off in a build without a version.
 @property(class, nonatomic, readonly) BOOL available;
 @property(class, nonatomic) BOOL automatic;
-@property(class, nonatomic, readonly) NSString *version;
+@property(class, nonatomic, readonly) NSString *installedVersion; // ("version" is NSObject's own)
 // "Last checked: today, 14:32"
 @property(class, nonatomic, readonly) NSString *lastChecked;
 
