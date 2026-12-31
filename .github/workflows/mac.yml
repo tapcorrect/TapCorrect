@@ -1,0 +1,35 @@
+# The Mac front end, an experiment: builds it with the engine's unit tests
+# on a Mac and types into real apps there. The pictures and logs are kept.
+name: Mac
+
+on:
+  push:
+    branches: [mac]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+      - name: Unit tests
+        run: ./build/bin/prediction_tests
+      - name: Typing in real apps
+        if: ${{ !cancelled() }}
+        run: bash tests/mac_e2e/run.sh build/bin/TapCorrect.app mac-e2e
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mac-e2e
+          path: mac-e2e
+          if-no-files-found: ignore

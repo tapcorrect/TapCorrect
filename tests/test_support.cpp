@@ -13,6 +13,10 @@
 #include <filesystem>
 #include <fstream>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#include <mach/mach.h>
+#endif
 #endif
 
 namespace
@@ -117,7 +121,15 @@ std::optional<std::wstring> Env(const wchar_t *name)
 
 std::wstring ExecutableFolder()
 {
+#ifdef __APPLE__
+    char file[4096];
+    uint32_t size = sizeof(file);
+    if (_NSGetExecutablePath(file, &size) != 0)
+        return L"";
+    std::wstring path = Utf8ToWide(std::filesystem::canonical(file).string());
+#else
     std::wstring path = Utf8ToWide(std::filesystem::read_symlink("/proc/self/exe").string());
+#endif
     path.resize(path.find_last_of(L'/') + 1);
     return path;
 }
@@ -140,6 +152,19 @@ unsigned long ProcessId()
     return static_cast<unsigned long>(getpid());
 }
 
+#ifdef __APPLE__
+
+MemoryUse ProcessMemory()
+{
+    mach_task_basic_info info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS)
+        return {};
+    return { info.resident_size / (1024.0 * 1024.0), info.resident_size_max / (1024.0 * 1024.0) };
+}
+
+#else
+
 MemoryUse ProcessMemory()
 {
     // VmRSS and VmHWM in /proc/self/status, in kB: what the working set
@@ -157,6 +182,7 @@ MemoryUse ProcessMemory()
     return use;
 }
 
+#endif
 #endif
 
 std::optional<CaseLanguage> ParseCaseLanguage(const std::wstring &field)

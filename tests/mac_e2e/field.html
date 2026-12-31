@@ -1,0 +1,10 @@
+<!doctype html>
+<!-- A text field whose content is the page's title, which the test reads. -->
+<meta charset="utf-8">
+<title>[]</title>
+<textarea id="field" autofocus spellcheck="false" style="width: 90%; height: 200px; margin-top: 120px; font-size: 18px"></textarea>
+<script>
+    const field = document.getElementById("field");
+    field.addEventListener("input", () => { document.title = "[" + field.value + "]"; });
+    field.focus();
+</script>
