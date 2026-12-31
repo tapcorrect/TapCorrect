@@ -12,6 +12,8 @@ permissions:
 
 jobs:
   build:
+    # Only in the public repository, where the machines are free.
+    if: github.repository == 'tapcorrect/TapCorrect'
     runs-on: macos-26
     timeout-minutes: 45
     steps:

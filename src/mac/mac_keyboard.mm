@@ -18,14 +18,20 @@ namespace
         return CFEqual(TISGetInputSourceProperty(source, kTISPropertyInputSourceType), kTISTypeKeyboardLayout);
     }
 
-    void Remember()
+    // Whether another input source is chosen than the last time.
+    bool Remember()
     {
+        static NSString *last = nil;
         TISInputSourceRef source = TISCopyCurrentKeyboardInputSource();
         if (source == nullptr)
-            return;
+            return false;
+        NSString *now = [IdentifierOf(source) copy];
         if (IsLayout(source))
-            [NSUserDefaults.standardUserDefaults setObject:IdentifierOf(source) forKey:kRemembered];
+            [NSUserDefaults.standardUserDefaults setObject:now forKey:kRemembered];
         CFRelease(source);
+        const bool changed = ![now isEqualToString:last];
+        last = now;
+        return changed;
     }
 
     // The remembered layout while the user still has it, otherwise the one the
@@ -51,8 +57,11 @@ void MacKeyboard::Watch(void (*changed)())
                                                                object:nil
                                                                 queue:NSOperationQueue.mainQueue
                                                            usingBlock:^(NSNotification *) {
-                                                               Remember();
-                                                               changed();
+                                                               // Giving a field its layout can bring this
+                                                               // notification too: answering each would
+                                                               // never end.
+                                                               if (Remember())
+                                                                   changed();
                                                            }];
 }
 

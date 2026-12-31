@@ -181,6 +181,11 @@ echo "== TextEdit with a German keyboard"
 perl -e 'alarm 40; exec @ARGV' "$out/select_source" - com.apple.keylayout.German
 use_tapcorrect
 sleep 1
+# The input method answers a change of the keyboard once and rests again.
+spent() { ps -o time= -p "$(pgrep -f 'Input Methods/TapCorrect.app' | head -1)" | awk -F: '{ print ($1 * 60 + $2) * 100 }'; }
+before="$(spent)"
+sleep 4
+check "German keyboard: the input method rests" "$([ $(($(spent) - before)) -lt 50 ] && echo yes || echo no)" "yes"
 codes 16 13 14 34 49
 check "German keyboard: Z and Y are where they belong" "$(textedit)" "zwei "
 clear_textedit
