@@ -41,7 +41,15 @@ int main(int argc, char **argv)
             return 1;
         }
         printf("enable: %d\n", (int)TISEnableInputSource(source));
-        printf("select: %d\n", (int)TISSelectInputSource(source));
+        // The system asks the user first; until then selecting it fails.
+        OSStatus selected = paramErr;
+        for (int i = 0; i < 40 && selected != noErr; ++i)
+        {
+            selected = TISSelectInputSource(source);
+            if (selected != noErr)
+                [NSThread sleepForTimeInterval:0.5];
+        }
+        printf("select: %d\n", (int)selected);
         [NSThread sleepForTimeInterval:1];
         TISInputSourceRef current = TISCopyCurrentKeyboardInputSource();
         NSString *now = (__bridge NSString *)TISGetInputSourceProperty(current, kTISPropertyInputSourceID);
