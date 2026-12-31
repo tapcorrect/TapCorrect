@@ -9,6 +9,7 @@ add_executable(TapCorrectMac MACOSX_BUNDLE
     input_controller.h input_controller.mm
     bar_window.h bar_window.mm
     mac_host.h mac_host.mm
+    mac_keyboard.h mac_keyboard.mm
     excluded_defaults.cpp
     # The files with the settings and the excluded apps are as on Linux.
     ../linux/linux_settings.h ../linux/linux_settings.cpp

@@ -11,6 +11,7 @@
 #include "bar_window.h"
 #include "key_handler.h"
 #include "mac_host.h"
+#include "mac_keyboard.h"
 #include "system_accent_mac.h"
 
 namespace
@@ -119,7 +120,9 @@ namespace
             TheShared().focused = this;
             NSString *app = client.bundleIdentifier;
             _app = app != nil ? app.UTF8String : "";
-            TheShared().session.SetKeyboardLayout(CurrentKeyboardRows());
+            if (NSString *layout = MacKeyboard::Identifier())
+                [client overrideKeyboardWithKeyboardNamed:layout];
+            TheShared().session.SetKeyboardLayout(MacKeyboard::Rows());
             _keys.OnFocusChanged();
         }
         void Leave()
@@ -185,6 +188,29 @@ namespace
             }
             id<IMKTextInput> client = Client();
             const NSRect caret = CaretRect(client);
+            if (_app == "org.mozilla.firefox") // PROBE
+            {
+                static int probe = 0;
+                const int n = ++probe;
+                for (int ms : { 0, 40, 200 })
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ms * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+                        const NSRange sel = client.selectedRange;
+                        os_log_info(OS_LOG_DEFAULT, "probe %d +%d: selection %lu+%lu length %ld", n, ms, (unsigned long)sel.location, (unsigned long)sel.length, (long)client.length);
+                        for (NSInteger at : { (NSInteger)0, (NSInteger)sel.location - 2, (NSInteger)sel.location - 1, (NSInteger)sel.location })
+                        {
+                            if (at < 0) continue;
+                            for (NSUInteger len : { 0, 1 })
+                            {
+                                NSRange actual = NSMakeRange(NSNotFound, 0);
+                                NSRect r = [client firstRectForCharacterRange:NSMakeRange(at, len) actualRange:&actual];
+                                os_log_info(OS_LOG_DEFAULT, "probe %d +%d: first %ld+%lu = %.0f %.0f %.0f %.0f actual %lu+%lu", n, ms, (long)at, (unsigned long)len, r.origin.x, r.origin.y, r.size.width, r.size.height, (unsigned long)actual.location, (unsigned long)actual.length);
+                            }
+                            NSRect l = NSZeroRect;
+                            NSDictionary *d = [client attributesForCharacterIndex:at lineHeightRectangle:&l];
+                            os_log_info(OS_LOG_DEFAULT, "probe %d +%d: line %ld = %.0f %.0f %.0f %.0f keys %lu", n, ms, (long)at, l.origin.x, l.origin.y, l.size.width, l.size.height, (unsigned long)d.count);
+                        }
+                    });
+            }
             if (!OnScreen(caret))
             {
                 HideBar();

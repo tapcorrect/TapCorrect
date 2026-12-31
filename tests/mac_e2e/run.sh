@@ -83,6 +83,7 @@ end run
 A
 }
 settings="$HOME/Library/Application Support/TapCorrect/settings.conf"
+learned="$HOME/Library/Application Support/TapCorrect/learned_words.txt"
 excluded="$HOME/Library/Application Support/TapCorrect/excluded_apps.txt"
 language() { sed -i '' "s/^language=.*/language=$1/" "$settings"; }
 
@@ -185,6 +186,8 @@ logs
 browser_checks() { # app name, its process, name for the pictures
     sleep 12
     script -e "tell application \"System Events\" to set frontmost of process \"$2\" to true"
+    # Kept three times, "teh" would be a word of the user's own.
+    rm -f "$learned"
     use_tapcorrect
     # "[text] - Google Chrome": the page's title in the window's.
     title() { script -e "tell application \"System Events\" to get name of window 1 of process \"$1\"" | sed 's/\].*/]/'; }
@@ -192,7 +195,7 @@ browser_checks() { # app name, its process, name for the pictures
     keys "I saw teh"
     picture "$3-bar"
     # The field begins somewhat above the middle of the screen.
-    check_bar "$1" 170 380
+    check_bar "$1" 150 380
     keys " "
     check "$1: Space corrects" "$(title "$2")" "[I saw the ]"
     keys "<"

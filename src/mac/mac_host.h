@@ -1,5 +1,5 @@
 // What TypingSession asks of the Mac: the settings file, the files in the
-// data folder, the keyboard's letter rows.
+// data folder.
 //
 //   ~/Library/Application Support/TapCorrect/settings.conf, learned_words.txt,
 //   shortcuts.txt, excluded_apps.txt
@@ -8,7 +8,6 @@
 #include <string>
 
 #include "excluded_apps.h"
-#include "keyboard_layout.h"
 #include "linux_settings.h"
 #include "typing_session.h"
 
@@ -35,6 +34,3 @@ private:
     ExcludedApps _excluded;
     long long _excludedStamp = -1;
 };
-
-// The letter rows of the keyboard layout the user types with.
-KeyboardLayout CurrentKeyboardRows();
