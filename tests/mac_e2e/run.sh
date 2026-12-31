@@ -25,11 +25,13 @@ check() { # what, got, wanted
         failed=$((failed + 1)); echo "FAIL  $1: '$2', wanted '$3'"
     fi
 }
+# A script that waits for an answer nobody gives ends after half a minute.
+script() { perl -e 'alarm 30; exec @ARGV' osascript "$@"; }
 picture() { screencapture -x "$out/$1.png" || true; }
 
 # One key after the other, as somebody types; "<" is Backspace.
 keys() {
-    osascript - "$1" <<'A'
+    script - "$1" <<'A'
 on run argv
     tell application "System Events"
         repeat with c in characters of (item 1 of argv)
@@ -59,8 +61,16 @@ for key in NSAutomaticSpellingCorrectionEnabled NSAutomaticCapitalizationEnabled
     defaults write -g "$key" -bool false
 done
 xcrun clang++ -std=c++20 -fobjc-arc "$here/select_source.mm" -framework Carbon -framework Foundation -o "$out/select_source" || exit 1
-"$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id"
+"$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" &
+selecting=$!
+# "Allow ... to enable TapCorrect?": the system's question about any new
+# input method. Return presses its default button, Allow.
+sleep 6
+picture question
+script -e 'tell application "System Events" to key code 36'
+wait "$selecting"
 selected=$?
+pkill -x "System Settings" || true
 check "TapCorrect is the input source" "$selected" "0"
 picture selected
 
@@ -74,8 +84,8 @@ open -a TextEdit "$out/typed.txt"
 sleep 6
 "$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" > /dev/null
 pgrep -fl "Input Methods/TapCorrect.app" || echo "(the input method isn't running yet)"
-textedit() { osascript -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"'; }
-clear_textedit() { osascript -e 'tell application "System Events"' -e 'keystroke "a" using command down' -e 'delay 0.3' -e 'key code 51' -e 'end tell' -e 'delay 0.5'; }
+textedit() { script -e 'tell application "System Events" to get value of text area 1 of scroll area 1 of window 1 of process "TextEdit"'; }
+clear_textedit() { script -e 'tell application "System Events"' -e 'keystroke "a" using command down' -e 'delay 0.3' -e 'key code 51' -e 'end tell' -e 'delay 0.5'; }
 keys "I saw teh"
 picture textedit-bar
 keys " "
@@ -97,7 +107,7 @@ browser() { # app name, process arguments
     sleep 12
     "$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" > /dev/null
     # "[text] - Google Chrome": the page's title in the window's.
-    title() { osascript -e "tell application \"System Events\" to get name of window 1 of process \"$1\"" | sed 's/\].*/]/'; }
+    title() { script -e "tell application \"System Events\" to get name of window 1 of process \"$1\"" | sed 's/\].*/]/'; }
     picture "$2-start"
     keys "I saw teh"
     picture "$2-bar"
