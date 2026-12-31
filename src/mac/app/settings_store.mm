@@ -139,6 +139,8 @@ namespace
 }
 @end
 
+static NSArray<TCApp *> *FoundApps();
+
 @implementation TCSettings
 {
     LinuxSettings _settings;
