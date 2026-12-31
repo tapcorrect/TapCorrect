@@ -31,6 +31,10 @@ for bundle in "$app" "$app/Contents/Library/Input Methods/TapCorrect.app"; do
 done
 codesign --verify --deep --strict "$app" 2> /dev/null
 check "everything inside is covered" $?
-# Without Apple's own check ("notarizing") the last answer is "Unnotarized".
+# Apple's own check ("notarizing"), its answer inside the app: works offline.
+xcrun stapler validate -q "$app" > /dev/null 2>&1
+check "Apple's ticket is attached" $?
+spctl --assess --type execute "$app" 2> /dev/null
+check "Gatekeeper lets it open" $?
 echo "Gatekeeper: $(spctl --assess --type execute --verbose=2 "$app" 2>&1 | grep '^source=\|: accepted\|: rejected' | sed 's|.*/||' | tr '\n' ' ')"
 exit $failed

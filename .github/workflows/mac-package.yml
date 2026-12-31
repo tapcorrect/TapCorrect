@@ -51,6 +51,15 @@ jobs:
           ditto -x -k signed/TapCorrect-Mac-*.zip signed
       - name: Signature
         run: bash packaging/mac/check_signature.sh signed/TapCorrect.app
+      - name: Marked as downloaded
+        # As after a download that its user agreed to open.
+        run: xattr -r -w com.apple.quarantine "00c1;$(printf '%x' "$(date +%s)");Safari;" signed/TapCorrect.app
       - name: Typing in real apps
         # Only the results: the log names who signed it.
         run: bash tests/mac_e2e/run.sh "$PWD/signed/TapCorrect.app" "$RUNNER_TEMP/mac-e2e" 2> /dev/null | grep -a '^PASS\|^FAIL\|passed,'
+      - name: What was installed
+        if: always()
+        run: |
+          for app in /Applications/TapCorrect.app "$HOME/Library/Input Methods/TapCorrect.app"; do
+              echo "$app: $(xattr "$app" 2>&1 | tr '\n' ' '), $(spctl --assess --type execute "$app" 2> /dev/null && echo accepted || echo rejected)"
+          done
