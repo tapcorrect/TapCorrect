@@ -1,4 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
+# The oldest macOS supported; no other system reads this.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "")
 project(PredictiveInput LANGUAGES CXX)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -28,7 +30,8 @@ else()
     # GCC and Clang (the engine and its tests on Linux and the Mac). No fused
     # multiply-add: MSVC never fuses on its own, and a fused one rounds
     # differently, which can tip a score that sits on a threshold.
-    add_compile_options(-Wall -Wextra -ffp-contract=off)
+    # (Not for the Swift code of the Mac app.)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-Wall;-Wextra;-ffp-contract=off>")
 endif()
 
 # The diagnostics build (common/diagnostics.h): the tray's "Diagnostics"

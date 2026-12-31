@@ -15,7 +15,10 @@ namespace
         std::u16string units(text.begin(), text.end());
         return [NSString stringWithCharacters:reinterpret_cast<const unichar *>(units.data()) length:units.size()];
     }
-    NSColor *ToNSColor(Bar::Color c) { return [NSColor colorWithSRGBRed:c.r / 255.0 green:c.g / 255.0 blue:c.b / 255.0 alpha:1]; }
+    NSColor *ToNSColor(Bar::Color c, int percent)
+    {
+        return [NSColor colorWithSRGBRed:c.r / 255.0 green:c.g / 255.0 blue:c.b / 255.0 alpha:percent / 100.0];
+    }
     NSRect ToNSRect(const Bar::Rect &r) { return NSMakeRect(r.left, r.top, r.right - r.left, r.bottom - r.top); }
 }
 
@@ -24,6 +27,7 @@ namespace
 @public
     Bar::Layout _layout;
     BarLook::Look _look;
+    BarLook::Opacity _opacity;
     std::function<void(int)> _clicked;
 }
 @property(nonatomic, copy) NSArray<NSString *> *words;
@@ -40,24 +44,24 @@ namespace
 {
     const NSRect outline = NSInsetRect(self.bounds, 0.5, 0.5);
     NSBezierPath *shape = [NSBezierPath bezierPathWithRoundedRect:outline xRadius:Bar::kCornerRadius yRadius:Bar::kCornerRadius];
-    [ToNSColor(_look.palette.background) setFill];
+    [ToNSColor(_look.palette.background, _opacity.background) setFill];
     [shape fill];
-    [ToNSColor(_look.palette.border) setStroke];
+    [ToNSColor(_look.palette.border, _opacity.background) setStroke];
     [shape stroke];
-    [ToNSColor(_look.palette.divider) setFill];
+    [ToNSColor(_look.palette.divider, _opacity.background) setFill];
     for (int x : _layout.dividers)
-        NSRectFill(NSMakeRect(x, 8, 1, std::max(0.0, self.bounds.size.height - 16)));
+        NSRectFillUsingOperation(NSMakeRect(x, 8, 1, std::max(0.0, self.bounds.size.height - 16)), NSCompositingOperationSourceOver);
     for (NSUInteger i = 0; i < self.words.count && i < _layout.segments.size(); ++i)
     {
         const bool active = i == 1 && self.middleActive;
         if (active)
         {
-            [ToNSColor(_look.active.fill) setFill];
+            [ToNSColor(_look.active.fill, _opacity.words) setFill];
             [[NSBezierPath bezierPathWithRoundedRect:ToNSRect(Bar::Highlight(_layout.segments[i], kDpi))
                                              xRadius:Bar::kHighlightRadius yRadius:Bar::kHighlightRadius] fill];
         }
         NSDictionary *style = @{ NSFontAttributeName : self.font,
-            NSForegroundColorAttributeName : ToNSColor(active ? _look.active.text : _look.palette.text) };
+            NSForegroundColorAttributeName : ToNSColor(active ? _look.active.text : _look.palette.text, _opacity.words) };
         const NSSize size = [self.words[i] sizeWithAttributes:style];
         const NSRect box = ToNSRect(_layout.segments[i]);
         [self.words[i] drawAtPoint:NSMakePoint(NSMidX(box) - size.width / 2, NSMidY(box) - size.height / 2) withAttributes:style];
@@ -92,13 +96,17 @@ BarWindow::BarWindow(std::function<void(int)> clicked)
     _panel.contentView = view;
 }
 
-void BarWindow::Show(const TypingSession::Bar &bar, const BarLook::Look &look, bool compact, NSRect caret)
+void BarWindow::Show(const TypingSession::Bar &bar, const BarLook::Look &look, BarLook::Opacity opacity, bool compact, NSRect caret)
 {
     TapCorrectBarView *view = static_cast<TapCorrectBarView *>(_panel.contentView);
     view.font = [NSFont systemFontOfSize:Bar::FontPixels(kDpi, compact)];
     view.words = @[ ToNSString(L"\"" + bar.word + L"\""), ToNSString(bar.middle), ToNSString(bar.right) ];
     view.middleActive = bar.middleActive;
     view->_look = look;
+    view->_opacity = opacity;
+    // The system draws a shadow after what is opaque: letters on nothing
+    // would get one each.
+    _panel.hasShadow = !opacity.SeeThrough();
     std::array<Bar::Size, 3> sizes;
     for (NSUInteger i = 0; i < 3; ++i)
     {

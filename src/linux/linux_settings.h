@@ -15,7 +15,8 @@
 //   ~/.config/tapcorrect/excluded_apps.txt (see excluded_apps.h)
 //   ~/.local/share/tapcorrect/learned_words.txt, shortcuts.txt
 //
-// (XDG_CONFIG_HOME and XDG_DATA_HOME are followed.)
+// (XDG_CONFIG_HOME and XDG_DATA_HOME are followed.) The Mac has the same
+// files, all in ~/Library/Application Support/TapCorrect.
 struct LinuxSettings
 {
     bool enabled = true;

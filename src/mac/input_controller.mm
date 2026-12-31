@@ -8,10 +8,13 @@
 #include <memory>
 #include <string>
 
+#include "../common/star_hint.h"
 #include "bar_window.h"
 #include "key_handler.h"
 #include "mac_host.h"
 #include "mac_keyboard.h"
+#include "mac_session.h"
+#include "star_hint_file.h"
 #include "system_accent_mac.h"
 
 namespace
@@ -194,7 +197,7 @@ namespace
                 HideBar();
                 return;
             }
-            TheShared().bar.Show(bar, BarLook::Resolve(settings.look, SystemIsDark(), SystemAccent()), settings.compact, caret);
+            TheShared().bar.Show(bar, BarLook::Resolve(settings.look, SystemIsDark(), SystemAccent()), settings.opacity, settings.compact, caret);
         }
         void HideBar() override { TheShared().bar.Hide(); }
 
@@ -300,6 +303,7 @@ namespace
 
 void StartTyping()
 {
+    MacSession::AdoptLanguage();
     // Chosen while a field has the focus, a layout counts there at once.
     MacKeyboard::Watch([] {
         if (TheShared().focused != nullptr)
@@ -334,6 +338,56 @@ void StartTyping()
     if (_field)
         _field->Leave();
     [super deactivateServer:sender];
+}
+
+// The menu of the input source: on or off, and the settings window. The
+// lines of the star hint come after a week (common/star_hint.h).
+- (NSMenu *)menu
+{
+    const bool german = MacSession::German();
+    NSMenu *menu = [[NSMenu alloc] init];
+    NSMenuItem *enabled = [menu addItemWithTitle:german ? @"Aktiviert" : @"Enabled" action:@selector(toggleEnabled:) keyEquivalent:@""];
+    enabled.state = TheShared().host.Settings().enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    [menu addItemWithTitle:german ? @"Einstellungen..." : @"Settings..." action:@selector(showPreferences:) keyEquivalent:@""];
+    const long long now = StarHintFile::Now();
+    StarHintFile::NoteStart(now);
+    if (StarHintFile::IsWeekOver(now))
+    {
+        [menu addItem:NSMenuItem.separatorItem];
+        [menu addItemWithTitle:german ? @"Kaffee spendieren" : @"Buy me a coffee" action:@selector(openCoffee:) keyEquivalent:@""];
+        if (StarHintFile::IsDue(now))
+            [menu addItemWithTitle:german ? @"Stern auf GitHub" : @"Star on GitHub" action:@selector(openStar:) keyEquivalent:@""];
+    }
+    return menu;
+}
+
+- (void)toggleEnabled:(id)sender
+{
+    LinuxSettings settings = TheShared().host.Settings();
+    settings.enabled = !settings.enabled;
+    settings.Save(LinuxPaths::SettingsFile());
+    TheShared().bar.Hide();
+}
+
+// The name InputMethodKit has for it.
+- (void)showPreferences:(id)sender
+{
+    NSURL *app = [NSWorkspace.sharedWorkspace URLForApplicationWithBundleIdentifier:@"com.tapcorrect.TapCorrect"];
+    if (app != nil)
+        [NSWorkspace.sharedWorkspace openApplicationAtURL:app
+                                            configuration:[NSWorkspaceOpenConfiguration configuration]
+                                        completionHandler:nil];
+}
+
+- (void)openCoffee:(id)sender
+{
+    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@(StarHint::CoffeeUrl(MacSession::German()))]];
+}
+
+- (void)openStar:(id)sender
+{
+    StarHintFile::SetAnswered();
+    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@(StarHint::kUrl)]];
 }
 
 - (NSUInteger)recognizedEvents:(id)sender

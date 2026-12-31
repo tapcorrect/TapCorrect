@@ -87,10 +87,8 @@ excluded="$HOME/Library/Application Support/TapCorrect/excluded_apps.txt"
 language() { sed -i '' "s/^language=.*/language=$1/" "$settings"; }
 
 echo "== Install and select"
-mkdir -p "$HOME/Library/Input Methods" "$HOME/Library/Application Support/TapCorrect"
-rm -rf "$HOME/Library/Input Methods/TapCorrect.app"
-ditto "$app" "$HOME/Library/Input Methods/TapCorrect.app"
-printf 'enabled=1\nlanguage=en\nlanguages=en,de\n' > "$HOME/Library/Application Support/TapCorrect/settings.conf"
+rm -rf "$HOME/Library/Input Methods/TapCorrect.app" "$HOME/Library/Application Support/TapCorrect" /Applications/TapCorrect.app
+ditto "$app" /Applications/TapCorrect.app
 # The Mac's own corrections would hide what ours do.
 for key in NSAutomaticSpellingCorrectionEnabled NSAutomaticCapitalizationEnabled NSAutomaticPeriodSubstitutionEnabled \
     NSAutomaticQuoteSubstitutionEnabled NSAutomaticDashSubstitutionEnabled NSAutomaticInlinePredictionEnabled; do
@@ -98,16 +96,39 @@ for key in NSAutomaticSpellingCorrectionEnabled NSAutomaticCapitalizationEnabled
 done
 xcrun clang++ -std=c++20 -fobjc-arc "$here/bar_window.mm" -framework CoreGraphics -framework Foundation -o "$out/bar_window" || exit 1
 xcrun clang++ -std=c++20 -fobjc-arc "$here/select_source.mm" -framework Carbon -framework Foundation -o "$out/select_source" || exit 1
-"$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" enable &
-enabling=$!
+press() { script -e "tell application \"System Events\" to key code $1"; }
+quit_app() { script -e 'tell application "System Events" to keystroke "q" using command down'; sleep 2; }
+# As a new user: the app opens with its set-up, Return is "Next".
+perl -e 'alarm 30; exec @ARGV' open /Applications/TapCorrect.app
+sleep 8
+picture setup-1
+press 36
 # "Allow ... to enable TapCorrect?": the system's question about any new
 # input method. Return presses its default button, Allow.
-sleep 6
+sleep 8
 picture question
-script -e 'tell application "System Events" to key code 36'
+press 36
+sleep 6
+picture setup-2
+check "Set-up: the input method is allowed" \
+    "$(perl -e 'alarm 40; exec @ARGV' "$out/select_source" - "$id" enable | grep -c 'enabled already')" "1"
+check "Set-up: the Mac's languages are ticked" "$(grep '^languages=' "$settings")" "languages=en"
+press 36
 sleep 2
-kill "$enabling" 2> /dev/null
+picture setup-3
+quit_app
 pkill -x "System Settings" || true
+for look in en de; do
+    mkdir -p "$out/window-$look"
+    perl -e 'alarm 60; exec @ARGV' /Applications/TapCorrect.app/Contents/MacOS/TapCorrect --shots "$out/window-$look" -AppleLanguages "($look)" \
+        > "$out/window-$look.log" 2>&1
+    check "Settings window: a picture of every page ($look)" "$(ls "$out/window-$look" | wc -l | tr -d ' ')" "7"
+done
+perl -e 'alarm 30; exec @ARGV' open /Applications/TapCorrect.app --args --page appearance
+sleep 5
+picture settings-window
+quit_app
+printf 'enabled=1\nlanguage=en\nlanguages=en,de\n' > "$settings"
 sleep 1
 use_tapcorrect
 selected=$?

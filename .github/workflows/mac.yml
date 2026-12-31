@@ -24,11 +24,13 @@ jobs:
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build -- -k 0
       - name: Unit tests
-        run: ./build/bin/prediction_tests
+        run: |
+          ./build/bin/prediction_tests
+          HOME="$(mktemp -d)" ./build/bin/mac_settings_tests
       - name: Typing in real apps
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 25
-        run: bash tests/mac_e2e/run.sh build/bin/TapCorrect.app mac-e2e
+        run: bash tests/mac_e2e/run.sh build/bin/app/TapCorrect.app mac-e2e
       - uses: actions/upload-artifact@v7
         if: always()
         with:
