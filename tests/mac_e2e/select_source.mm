@@ -1,6 +1,7 @@
 // Registers an input method and makes it the current input source, as a user
 // does in System Settings > Keyboard > Input Sources.
-// Usage: select_source <path of the .app> <input source id> [enable]
+// Usage: select_source (says which one is chosen)
+//    or: select_source <path of the .app> <input source id> [enable]
 // With "enable" it only asks the system to allow it. "-" for the path: an
 // input source of the system's own, such as com.apple.keylayout.German.
 #import <Carbon/Carbon.h>
@@ -25,6 +26,13 @@ int main(int argc, char **argv)
 {
     @autoreleasepool
     {
+        // Without arguments: only says what is chosen now.
+        if (argc == 1)
+        {
+            TISInputSourceRef chosen = TISCopyCurrentKeyboardInputSource();
+            printf("%s\n", ((__bridge NSString *)TISGetInputSourceProperty(chosen, kTISPropertyInputSourceID)).UTF8String);
+            return 0;
+        }
         if (argc < 3)
             return 2;
         NSURL *app = [NSURL fileURLWithPath:@(argv[1])];

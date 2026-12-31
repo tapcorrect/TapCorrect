@@ -297,6 +297,7 @@ browser_checks() { # app name, its process, name for the pictures, the word type
 password_checks() {
     sleep 12
     script -e "tell application \"System Events\" to set frontmost of process \"$2\" to true"
+    echo "the input source before: $("$out/select_source")"
     use_tapcorrect
     keys "I saw teh "
     echo "who protects the keyboard: $(ioreg -l -w 0 | grep -o '"kCGSSessionSecureInputPID"=[0-9]*' | head -1), $2 is $(pgrep -x "$2" | head -1)"
@@ -304,6 +305,7 @@ password_checks() {
         grep -c '\] password')" "1"
     check "$1: a password stays as typed" "$(title "$2")" "[I saw teh ]"
     picture "$3-password"
+    echo "the input source in it: $("$out/select_source")"
 }
 
 for page in "" "?password"; do
@@ -345,6 +347,18 @@ U
     pkill -x Safari || true
     sleep 2
 done
+
+echo "== After the password fields"
+# Nobody chooses TapCorrect again after a password: the system has to.
+: > "$out/typed.txt"
+open -a TextEdit "$out/typed.txt"
+sleep 6
+echo "the input source: $("$out/select_source")"
+clear_textedit
+keys "I saw teh "
+check "TextEdit after a password field elsewhere: Space corrects" "$(textedit)" "I saw the "
+pkill -x TextEdit || true
+sleep 2
 logs
 
 if [ -n "$updates" ]; then
