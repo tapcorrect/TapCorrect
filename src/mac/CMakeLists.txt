@@ -68,6 +68,8 @@ set_target_properties(TapCorrectMacApp PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/app/Info.plist)
 add_dependencies(TapCorrectMacApp TapCorrectMac)
 add_custom_command(TARGET TapCorrectMacApp POST_BUILD
+    # The Swift compiler's list of sources, which can't be signed.
+    COMMAND ${CMAKE_COMMAND} -E rm -f $<TARGET_FILE:TapCorrectMacApp>.d
     COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_BUNDLE_CONTENT_DIR:TapCorrectMacApp>/Resources
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/resources/icons/TapCorrect.icns
         $<TARGET_BUNDLE_CONTENT_DIR:TapCorrectMacApp>/Resources/TapCorrect.icns
