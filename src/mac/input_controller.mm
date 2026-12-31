@@ -2,6 +2,7 @@
 
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
+#import <os/log.h>
 
 #include <algorithm>
 #include <memory>
@@ -156,6 +157,8 @@ namespace
             return true;
         }
 
+        bool BackspaceReachesApp() override { return true; }
+
         void ShowBar(const TypingSession::Bar &bar) override
         {
             const LinuxSettings &settings = TheShared().host.Settings();
@@ -166,7 +169,7 @@ namespace
             }
             id<IMKTextInput> client = Client();
             const NSRect caret = CaretRect(client);
-            if (caret.size.height <= 0)
+            if (!OnScreen(caret))
             {
                 HideBar();
                 return;
@@ -176,24 +179,63 @@ namespace
         void HideBar() override { TheShared().bar.Hide(); }
 
     private:
-        // Where the caret is on the screen; no height when the app doesn't say.
-        // At the end of the text there is no character to ask for, and apps
-        // differ in what they answer then.
+        // Whether an app's answer is a place at all: one with a height, on a
+        // screen (Chromium answers some questions with a corner outside it).
+        static bool OnScreen(NSRect rect)
+        {
+            if (rect.size.height <= 0)
+                return false;
+            const NSPoint middle = NSMakePoint(NSMinX(rect), NSMidY(rect));
+            for (NSScreen *screen in NSScreen.screens)
+                if (NSPointInRect(middle, screen.frame))
+                    return true;
+            return false;
+        }
+
+        // Where the caret is on the screen; an empty rect when the app doesn't
+        // say. At the end of the text there is no character to ask for, and apps
+        // differ in what they answer then: the caret itself, the character
+        // after it, then the end of the one before it.
         static NSRect CaretRect(id<IMKTextInput> client)
         {
             const NSRange selection = client != nil ? client.selectedRange : NSMakeRange(NSNotFound, 0);
             if (selection.location == NSNotFound)
                 return NSZeroRect;
-            NSRange actual = NSMakeRange(NSNotFound, 0);
-            NSRect caret = [client firstRectForCharacterRange:NSMakeRange(selection.location, 0) actualRange:&actual];
-            if (caret.size.height > 0)
+            const auto placeOf = [client](NSUInteger location, NSUInteger length)
+            {
+                NSRange actual = NSMakeRange(NSNotFound, 0);
+                const NSRect rect = [client firstRectForCharacterRange:NSMakeRange(location, length) actualRange:&actual];
+                NoteAnswer("first rect", location, length, rect);
+                return rect;
+            };
+            const auto lineOf = [client](NSUInteger location)
+            {
+                NSRect rect = NSZeroRect;
+                [client attributesForCharacterIndex:location lineHeightRectangle:&rect];
+                NoteAnswer("line height", location, 0, rect);
+                return rect;
+            };
+            NSRect caret = placeOf(selection.location, 0);
+            if (OnScreen(caret))
                 return caret;
-            caret = NSZeroRect;
-            [client attributesForCharacterIndex:selection.location lineHeightRectangle:&caret];
-            if (caret.size.height > 0 || selection.location == 0)
+            caret = lineOf(selection.location);
+            if (OnScreen(caret))
                 return caret;
-            caret = [client firstRectForCharacterRange:NSMakeRange(selection.location - 1, 1) actualRange:&actual];
-            return NSMakeRect(NSMaxX(caret), NSMinY(caret), 0, NSHeight(caret));
+            if (selection.location == 0)
+                return NSZeroRect;
+            caret = placeOf(selection.location - 1, 1);
+            if (OnScreen(caret))
+                return NSMakeRect(NSMaxX(caret), NSMinY(caret), 0, NSHeight(caret));
+            caret = lineOf(selection.location - 1);
+            return OnScreen(caret) ? caret : NSZeroRect;
+        }
+
+        // For the system log, at the level that is only kept in memory:
+        // numbers, never any text.
+        static void NoteAnswer(const char *asked, NSUInteger location, NSUInteger length, NSRect rect)
+        {
+            os_log_info(OS_LOG_DEFAULT, "caret: %{public}s of %lu+%lu is %.0f %.0f %.0f %.0f", asked, (unsigned long)location,
+                (unsigned long)length, rect.origin.x, rect.origin.y, rect.size.width, rect.size.height);
         }
 
         id<IMKTextInput> Client() const { return (id<IMKTextInput>)[_controller client]; }

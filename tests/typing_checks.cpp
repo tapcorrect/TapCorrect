@@ -76,11 +76,13 @@ namespace
             text += with + rest;
             return true;
         }
+        bool BackspaceReachesApp() override { return backspaceReachesApp; }
         void ShowBar(const TypingSession::Bar &shown) override { bar = shown; barShown = true; }
         void HideBar() override { bar = TypingSession::Bar{}; barShown = false; }
 
         bool active = true;
         bool hidesTrailingBlanks = false;
+        bool backspaceReachesApp = false;
         std::wstring text;
         TypingSession::Bar bar;
         bool barShown = false;
@@ -95,7 +97,7 @@ namespace
         bool Press(KeyEvent key)
         {
             bool eaten = keys.OnKey(key);
-            if (eaten)
+            if (eaten && !(field.backspaceReachesApp && key.kind == KeyEvent::Kind::Backspace))
                 return true;
             switch (key.kind)
             {
@@ -288,6 +290,25 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
     t.Type(L"teh ,");
     CheckText(L"blanks not reported: \"teh\" + Space + comma", t, L"1 the,");
     t.field.hidesTrailingBlanks = false;
+
+    // An app that deletes on Backspace whatever we say (Chromium on the
+    // Mac): the word comes back whole, after a space and after a mark.
+    {
+        auto fresh = std::make_unique<Typist>(dictionaryFolder);
+        Typist &own = *fresh;
+        own.Language(Languages::Language::English);
+        own.field.backspaceReachesApp = true;
+        own.Start(L"1 ");
+        own.Type(L"teh \b");
+        CheckText(L"Backspace reaches the app: right after a correction", own, L"1 teh");
+        own.Type(L" ");
+        CheckText(L"Backspace reaches the app: Space after the undo keeps the word", own, L"1 teh ");
+        own.Start(L"1 ");
+        own.Type(L"teh,\b");
+        CheckText(L"Backspace reaches the app: after a comma", own, L"1 teh");
+        own.Type(L"\b");
+        CheckText(L"Backspace reaches the app: a plain one deletes once", own, L"1 te");
+    }
 
     // The plan for a Space on a text that lags behind the keys: fewer
     // letters at the caret than typed in a row, or a text the front end

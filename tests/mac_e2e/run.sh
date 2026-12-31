@@ -30,12 +30,15 @@ script() { perl -e 'alarm 30; exec @ARGV' osascript "$@"; }
 use_tapcorrect() { perl -e 'alarm 40; exec @ARGV' "$out/select_source" "$HOME/Library/Input Methods/TapCorrect.app" "$id" 2> /dev/null; }
 picture() { screencapture -x "$out/$1.png" || true; }
 
-# The bar is on the screen, one window with a size.
+# The bar is on the screen, one window, its top between these two heights:
+# next to the line that is typed.
 check_bar() {
     local bar
     bar="$("$out/bar_window")"
     echo "the bar (x y width height): $bar"
     check "$1: the bar is shown while typing" "$(echo "$bar" | grep -c '^[0-9]')" "1"
+    check "$1: the bar is next to the text" \
+        "$(echo "$bar" | awk -v from="$2" -v to="$3" 'NR == 1 { print ($2 >= from && $2 <= to) ? "yes" : "no" }')" "yes"
 }
 
 # One key after the other, as somebody types; "<" is Backspace.
@@ -101,7 +104,7 @@ textedit() { script -e 'tell application "System Events" to get value of text ar
 clear_textedit() { script -e 'tell application "System Events"' -e 'keystroke "a" using command down' -e 'delay 0.3' -e 'key code 51' -e 'end tell' -e 'delay 0.5'; }
 keys "I saw teh"
 picture textedit-bar
-check_bar TextEdit
+check_bar TextEdit 40 160
 keys " "
 check "TextEdit: Space corrects" "$(textedit)" "I saw the "
 keys "<"
@@ -121,7 +124,7 @@ sed -i '' 's/^language=de$/language=en/' "$HOME/Library/Application Support/TapC
 pkill -x TextEdit || true
 
 logs() {
-    perl -e 'alarm 90; exec @ARGV' log show --last 5m --style compact --predicate 'process == "TapCorrect"' > "$out/tapcorrect.log" 2>/dev/null || true
+    perl -e 'alarm 90; exec @ARGV' log show --debug --info --last 5m --style compact --predicate 'process == "TapCorrect"' > "$out/tapcorrect.log" 2>/dev/null || true
     cp "$HOME"/Library/Logs/DiagnosticReports/TapCorrect* "$out/" 2>/dev/null || true
 }
 logs
@@ -141,7 +144,8 @@ browser() { # app name, process arguments
     picture "$2-start"
     keys "I saw teh"
     picture "$2-bar"
-    check_bar "$1"
+    # The field begins about 270 points down.
+    check_bar "$1" 190 340
     keys " "
     check "$1: Space corrects" "$(title "$1")" "[I saw the ]"
     keys "<"

@@ -27,6 +27,10 @@ public:
     // paragraph out of the text it reports, the caret before them); only
     // when nothing is reported after the caret.
     virtual bool ReplaceBeforeCaret(size_t count, const std::wstring &text, size_t hidden = 0) = 0;
+    // Whether the app deletes a character on Backspace even when the key was
+    // eaten (Chromium on the Mac passes it on to the page). Giving back a
+    // word then writes one character more and leaves the key to the app.
+    virtual bool BackspaceReachesApp() { return false; }
     // The bar with these words (TypingSession::Bar), or none.
     virtual void ShowBar(const TypingSession::Bar &bar) = 0;
     virtual void HideBar() = 0;
