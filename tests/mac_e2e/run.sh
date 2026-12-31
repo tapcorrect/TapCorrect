@@ -218,6 +218,17 @@ script -e 'tell application "System Events" to get position of text area 1 of sc
 sleep 1
 check "TextEdit: a click elsewhere closes the bar" "$("$out/bar_window" | grep -c '^[0-9]')" "0"
 clear_textedit
+keys "the house "
+check "TextEdit: a sentence start gets its capital" "$(textedit)" "The house "
+clear_textedit
+echo "sentencestarts=0" >> "$settings"
+keys "the house "
+check "TextEdit: not with that switched off" "$(textedit)" "the house "
+sed -i '' "/^sentencestarts=/d" "$settings"
+clear_textedit
+keys "I saw u "
+check "TextEdit: a single small letter stays" "$(textedit)" "I saw u "
+clear_textedit
 printf '+com.apple.textedit\tTextEdit\n' > "$excluded"
 keys "I saw teh "
 check "TextEdit: left alone as an excluded app" "$(textedit)" "I saw teh "

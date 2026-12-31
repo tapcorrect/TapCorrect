@@ -62,6 +62,7 @@ typedef NS_ENUM(NSInteger, TCProblem) { TCProblemNone, TCProblemText, TCProblemH
 
 @property(nonatomic) BOOL enabled;
 @property(nonatomic) BOOL bar;
+@property(nonatomic) BOOL sentenceStarts;
 @property(nonatomic) BOOL autoDetect;
 @property(nonatomic) BOOL hinglish;
 @property(nonatomic) BOOL writesShortcuts;

@@ -53,10 +53,12 @@ int main()
         settings.enabled = NO;
         settings.bar = NO;
         settings.compact = YES;
+        Check("sentence starts get their capital at first", settings.sentenceStarts);
+        settings.sentenceStarts = NO;
         settings.backgroundOpacity = 40;
         settings.wordsOpacity = 5;
         settings.spelling = 2;
-        Check("switches are saved", !Saved().enabled && !Saved().bar && Saved().compact);
+        Check("switches are saved", !Saved().enabled && !Saved().bar && Saved().compact && !Saved().sentenceStarts);
         Check("opacity is saved, words never fade out", Saved().opacity == (BarLook::Opacity{ 40, BarLook::kLeastWords }));
         Check("the spelling is saved", Saved().spelling == Languages::Spelling::British);
 
@@ -103,6 +105,7 @@ int main()
 
         Check("a shortcut with a digit isn't taken", [settings addShortcut:@"a1" expansion:@"x"] != nil);
         Check("nor one that becomes nothing", [settings addShortcut:@"abc" expansion:@"  "] != nil);
+        Check("a shortcut may have a single letter", [settings addShortcut:@"u" expansion:@"you"] == nil);
         Check("a shortcut is added", [settings addShortcut:@"ABC" expansion:@"alphabet"] == nil);
         NSArray<TCShortcut *> *found = [settings shortcutsMatching:@"alphabet"];
         Check("and listed", found.count == 1 && [found.firstObject.typed isEqualToString:@"abc"] && !found.firstObject.shipped);

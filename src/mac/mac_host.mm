@@ -37,6 +37,7 @@ TypingHost::LanguageChoice MacHost::ReadLanguageChoice()
     choice.languages = settings.languages;
     choice.autoDetect = settings.autoDetect;
     choice.hinglish = settings.hinglish;
+    choice.sentenceStarts = settings.sentenceStarts;
     choice.spelling = settings.spelling;
     return choice;
 }

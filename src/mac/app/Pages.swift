@@ -18,6 +18,11 @@ struct GeneralPage: View {
                               explanation: T("The three words above the cursor. Without it, Space still corrects.",
                                              "Die drei W\u{f6}rter \u{fc}ber dem Cursor. Ohne Leiste korrigiert die Leertaste trotzdem."))
                 }
+                Toggle(isOn: model.binding(\.sentenceStarts)) {
+                    Explained(title: T("Capitalize sentence starts", "Satzanf\u{e4}nge gro\u{df}schreiben"),
+                              explanation: T("Off: only names still get a capital letter.",
+                                             "Aus: Nur Nomen und Namen bekommen noch einen Gro\u{df}buchstaben."))
+                }
             }
             Section {
                 Button(T("Open the quick guide", "Kurzanleitung \u{f6}ffnen")) { openURL(model.settings.guideAddress) }

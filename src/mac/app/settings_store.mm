@@ -185,6 +185,8 @@ static NSArray<TCApp *> *FoundApps();
 - (void)setEnabled:(BOOL)on { _settings.enabled = on; [self save]; }
 - (BOOL)bar { return _settings.bar; }
 - (void)setBar:(BOOL)on { _settings.bar = on; [self save]; }
+- (BOOL)sentenceStarts { return _settings.sentenceStarts; }
+- (void)setSentenceStarts:(BOOL)on { _settings.sentenceStarts = on; [self save]; }
 - (BOOL)autoDetect { return _settings.autoDetect; }
 - (void)setAutoDetect:(BOOL)on { _settings.autoDetect = on; [self save]; }
 - (BOOL)hinglish { return _settings.hinglish; }
@@ -440,8 +442,8 @@ static NSArray<TCApp *> *FoundApps()
 {
     const std::wstring lower = LowerShortcut(Wide(typed));
     if (!IsValidShortcutTyped(lower))
-        return MacSession::German() ? @"Ein K\u00fcrzel hat 2 bis 20 Buchstaben, keine Ziffern oder Leerzeichen."
-                                    : @"A shortcut is 2 to 20 letters, no digits or spaces.";
+        return MacSession::German() ? @"Ein K\u00fcrzel hat 1 bis 20 Buchstaben, keine Ziffern oder Leerzeichen."
+                                    : @"A shortcut is 1 to 20 letters, no digits or spaces.";
     if (!IsValidShortcutExpansion(Wide(expansion)))
         return MacSession::German() ? @"Gib ein, was daraus werden soll." : @"Enter what it becomes.";
     UserShortcuts user = ReadShortcuts();
