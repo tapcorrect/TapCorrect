@@ -63,6 +63,8 @@ set_target_properties(TapCorrectMacApp PROPERTIES
     OUTPUT_NAME TapCorrect
     # Beside the input method, which has the same name.
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin/app
+    RUNTIME_OUTPUT_DIRECTORY_DEBUG ${CMAKE_BINARY_DIR}/bin/app
+    RUNTIME_OUTPUT_DIRECTORY_RELEASE ${CMAKE_BINARY_DIR}/bin/app
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/app/Info.plist)
 add_dependencies(TapCorrectMacApp TapCorrectMac)
 add_custom_command(TARGET TapCorrectMacApp POST_BUILD
