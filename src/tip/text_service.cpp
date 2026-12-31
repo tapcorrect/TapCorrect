@@ -348,6 +348,7 @@ struct TextService::Host : TypingHost
         choice.chosen = LanguageState::Read();
         choice.languages = LanguageState::ReadLanguages();
         choice.autoDetect = LanguageState::IsAutoDetectOn();
+        choice.sentenceStarts = LanguageState::IsSentenceStartsOn();
         choice.hinglish = LanguageState::IsHinglishOn();
         choice.spelling = LanguageState::ReadSpelling();
         return choice;

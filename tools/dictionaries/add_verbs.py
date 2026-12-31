@@ -35,7 +35,7 @@ def main():
             last[int(count)] = i
     missing = {}
     for word in sorted(forms):
-        if word not in known:
+        if word.lower() not in known:
             missing.setdefault(forms[word], []).append(word)
     print("%d forms added" % sum(len(words) for words in missing.values()))
     if "--dry-run" in sys.argv:

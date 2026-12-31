@@ -127,6 +127,12 @@ namespace LanguageState
     bool IsAutoDetectSetting();
     void WriteAutoDetect(bool on);
 
+    // Whether a word typed small at the start of a sentence gets a capital.
+    // Same pattern; default on, also under a tray built before the field.
+    bool IsSentenceStartsOn();
+    bool IsSentenceStartsSetting();
+    void WriteSentenceStarts(bool on);
+
     // Whether shortcuts are written out on Space ("mfg" -> "Mit
     // freundlichen Gruessen", text_shortcuts.h). Shared memory only; off
     // without the tray (nothing works then anyway) and by default. The

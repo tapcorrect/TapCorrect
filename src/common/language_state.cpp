@@ -81,6 +81,9 @@ namespace
         LONG barWordsClear;
         // The installed text service (TextServiceNumber).
         LONG textService;
+        // 1: sentence starts stay as typed (IsSentenceStartsOn) - 0, a new
+        // section's value, capitalizes them.
+        LONG sentenceStartsOff;
     };
 
     HANDLE g_mappingHandle = nullptr;
@@ -266,6 +269,7 @@ namespace
             g_mappedState->learnedWordsVersion = 1;
             g_mappedState->diagnostics = static_cast<LONG>(ReadDwordFromRegistry(L"Diagnostics", 0));
             g_mappedState->autoDetectOff = ReadDwordFromRegistry(L"AutoDetectLanguage", 1) == 0 ? 1 : 0;
+            g_mappedState->sentenceStartsOff = LanguageState::IsSentenceStartsSetting() ? 0 : 1;
             g_mappedState->expandShortcuts = ReadDwordFromRegistry(L"ExpandShortcuts", 0) != 0 ? 1 : 0;
             g_mappedState->languages = static_cast<LONG>(LanguageState::LanguagesSetting());
             g_mappedState->hinglish = LanguageState::IsHinglishSetting() ? 1 : 0;
@@ -449,6 +453,22 @@ namespace LanguageState
         return result;
     }
 
+    bool IsSentenceStartsOn()
+    {
+        HANDLE mapping = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
+        if (mapping == nullptr)
+            return true;
+        bool result = true;
+        LPVOID view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, sizeof(SharedState));
+        if (view != nullptr)
+        {
+            result = static_cast<const SharedState *>(view)->sentenceStartsOff != 1;
+            UnmapViewOfFile(view);
+        }
+        CloseHandle(mapping);
+        return result;
+    }
+
     bool IsShortcutsOn()
     {
         HANDLE mapping = ProcessSecurity::OpenMappingForRead(kSharedMemoryName);
@@ -603,6 +623,19 @@ namespace LanguageState
         EnsureMappingOpenForWrite();
         if (g_mappedState != nullptr)
             g_mappedState->autoDetectOff = on ? 0 : 1;
+    }
+
+    bool IsSentenceStartsSetting()
+    {
+        return ReadDwordFromRegistry(L"CapitalizeSentenceStarts", 1) != 0;
+    }
+
+    void WriteSentenceStarts(bool on)
+    {
+        WriteDwordToRegistry(L"CapitalizeSentenceStarts", on ? 1 : 0);
+        EnsureMappingOpenForWrite();
+        if (g_mappedState != nullptr)
+            g_mappedState->sentenceStartsOff = on ? 0 : 1;
     }
 
     bool IsAutoStartEnabled()

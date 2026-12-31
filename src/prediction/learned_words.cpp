@@ -122,7 +122,7 @@ std::string LearnedWords::TakeBackLine(std::wstring_view word)
 
 bool LearnedWords::IsLearnable(std::wstring_view word)
 {
-    if (word.size() < 2 || word.size() > 31 || word.front() == L'-')
+    if (word.empty() || word.size() > 31 || word.front() == L'-')
         return false;
     bool haveLetter = false;
     for (wchar_t c : word)

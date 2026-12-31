@@ -17,7 +17,7 @@ struct TextShortcut
     std::wstring expansion; // used verbatim, one line
 };
 
-// What can be a shortcut: letters only (any script), 2 to kMaxTypedLength
+// What can be a shortcut: letters only (any script), 1 to kMaxShortcutTypedLength
 // of them - what the text service sees as one word, with no digit (a word
 // with a digit gets no bar at all).
 bool IsValidShortcutTyped(std::wstring_view typed);

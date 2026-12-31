@@ -23,6 +23,8 @@ struct LinuxSettings
     // Languages::Bit of each language written; language always counts.
     unsigned languages = 0;
     bool autoDetect = true;
+    // A word typed small at the start of a sentence gets a capital.
+    bool sentenceStarts = true;
     // Words of Hindi in Latin letters are left as typed.
     bool hinglish = false;
     // The English spelling offered.

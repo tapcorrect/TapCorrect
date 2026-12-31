@@ -20,6 +20,25 @@ en | 1 hos | 1 how
 # Words shorter than 3 letters are never corrected, but still completed.
 en | 1 ot | 1 other
 
+# Words about writing and grammar, which film subtitles hardly have.
+de | die großschreibung | die Großschreibung
+de | 1 Großschreibng | 1 Großschreibung
+de | 1 grossschreibung | 1 Großschreibung
+de | 1 Kleinschreibng | 1 Kleinschreibung
+de | am satzanfang | am Satzanfang
+de | 1 großschreiben | 1 großschreiben
+de | der genitiv | der Genitiv
+
+# A letter on its own typed small stays small, but for the pronoun; a
+# sentence still starts with a capital.
+en | how are u | how are u
+en | c u | c u
+en | how r u | how r u
+en | U | U
+en | 1 U | 1 U
+en | and i | and I
+en | u | U
+
 # A letter left out of a very common short word: that word, not a
 # completion ("ihr"), not a key next to the last letter ("Ben", "all").
 de | 1 ih | 1 ich

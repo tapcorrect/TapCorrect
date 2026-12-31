@@ -70,6 +70,7 @@ void TypingSession::EnsureLoaded(Language language)
     SuggestionEngine &engine = _engines[static_cast<int>(language)];
     engine.SetLearnedWords(_learnedWords);
     engine.SetShortcuts(_shortcutsOn, _userShortcuts);
+    engine.SetSentenceStarts(_sentenceStarts);
     if (_hinglishOn)
         engine.SetKeptWords(_hinglishWords);
     SpellAsPreferred(language);
@@ -140,6 +141,14 @@ void TypingSession::ReloadLearnedWordsIfChanged()
         _shortcutsOn = shortcutsOn;
         ForEachEngine([&](SuggestionEngine &engine) { engine.SetShortcuts(_shortcutsOn, _userShortcuts); });
     }
+}
+
+void TypingSession::CapitalizeSentenceStarts(bool on)
+{
+    if (on == _sentenceStarts)
+        return;
+    _sentenceStarts = on;
+    ForEachEngine([&](SuggestionEngine &engine) { engine.SetSentenceStarts(on); });
 }
 
 void TypingSession::KeepHinglish(bool on)
@@ -250,6 +259,7 @@ TypingSession::WordAtCaret TypingSession::Read(std::wstring before, bool reaches
             EnsureLoaded(info.language);
     }
     ShareWrittenLanguages(languages, chosen);
+    CapitalizeSentenceStarts(choice.sentenceStarts);
     KeepHinglish(choice.hinglish);
     PreferSpelling(choice.spelling);
     // Only what was typed counts (_typedWords): right after a paste the

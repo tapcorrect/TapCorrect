@@ -809,6 +809,9 @@ namespace
             case kMenuIdAutoDetect:
                 LanguageState::WriteAutoDetect(!LanguageState::IsAutoDetectSetting());
                 break;
+            case kMenuIdSentenceStarts:
+                LanguageState::WriteSentenceStarts(!LanguageState::IsSentenceStartsSetting());
+                break;
             case kMenuIdHinglish:
                 LanguageState::WriteHinglish(!LanguageState::IsHinglishSetting());
                 break;

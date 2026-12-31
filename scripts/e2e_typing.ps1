@@ -499,7 +499,7 @@ public static class PiE2E
         IntPtr mapping = OpenFileMappingW(0x0006, false, "Local\\PredictiveInputLanguageState");
         if (mapping == IntPtr.Zero) return -1;
         // An older tray's section is smaller: a view past its end fails.
-        IntPtr view = MapViewOfFile(mapping, 0x0006, 0, 0, new UIntPtr(64));
+        IntPtr view = MapViewOfFile(mapping, 0x0006, 0, 0, new UIntPtr(104));
         if (view == IntPtr.Zero && offset + 4 <= 32) view = MapViewOfFile(mapping, 0x0006, 0, 0, new UIntPtr(32));
         int previous = -1;
         if (view != IntPtr.Zero)
@@ -1183,6 +1183,18 @@ try {
         [PiE2E]::Tap(0x20); Settle 700
         Check "British spelling: centr + Space -> centre" "1 centre "
         [void][PiE2E]::SetSharedField(60, [Math]::Max(0, $previousSpelling))
+        # Sentence starts left as typed (offset 100: 1 is off).
+        $previousStarts = [PiE2E]::SetSharedField(100, 1)
+        Clear-Field
+        [PiE2E]::TypeText("hello"); Settle 500
+        [PiE2E]::Tap(0x20); Settle 700
+        Check "sentence starts off: hello + Space -> stays small" "hello "
+        [void][PiE2E]::SetSharedField(100, 0)
+        Clear-Field
+        [PiE2E]::TypeText("hello"); Settle 500
+        [PiE2E]::Tap(0x20); Settle 700
+        Check "sentence starts on: hello + Space -> Hello" "Hello "
+        [void][PiE2E]::SetSharedField(100, [Math]::Max(0, $previousStarts))
         # The other languages (their numbers in languages.h), each ticked
         # with English and German: that the installed lists are found and
         # letters beyond the keyboard's arrive in the page. What they

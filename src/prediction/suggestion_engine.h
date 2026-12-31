@@ -101,6 +101,11 @@ public:
     // whenever they change.
     void SetLearnedWords(const LearnedWords &learned);
 
+    // Whether a word typed small at the start of a sentence gets a capital
+    // there. On by default. Off, it is treated as anywhere else: nouns,
+    // names and the English "I" keep theirs.
+    void SetSentenceStarts(bool capitalize) { _capitalizesSentenceStarts = capitalize; }
+
     // Shortcuts written out on Space ("mfg" -> "Mit freundlichen Gruessen",
     // see text_shortcuts.h): on or off, and the user's own and removed
     // ones. Off by default. This language's shipped list is loaded by Load.
@@ -202,6 +207,10 @@ public:
         // A quote after a Hebrew letter is as likely the one inside an
         // abbreviation: nothing has ended yet.
         if (IsQuote(mark) && !s.word.empty() && s.word.back() >= 0x05D0 && s.word.back() <= 0x05EA)
+            return false;
+        // A single letter in front of these is that letter, not a shortcut
+        // for a word: "z.B.", "a) first", "B: second".
+        if (s.word.size() == 1 && s.middle.size() > 1 && (mark == L'.' || mark == L':' || mark == L')' || IsQuote(mark)))
             return false;
         return s.middleIsActive && IsCorrectingPunctuation(mark) &&
             (!s.middleOnlyAddsLetters || CompletesOnPunctuation(mark));
@@ -521,6 +530,7 @@ private:
     const SuggestionEngine *_mainLanguage = nullptr;   // SetMainLanguage
     int _otherLanguageMinFrequency = kOtherLanguageMinFrequency;
     KeptWords _keptWords;
+    bool _capitalizesSentenceStarts = true;
     // See SetSpelling. _taughtWords: every learned word, lowercase, also
     // those the list has (which _learned leaves out).
     Spelling _spelling = Spelling::Both;

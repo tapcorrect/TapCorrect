@@ -69,7 +69,7 @@ public:
     static std::string TakeBackLine(std::wstring_view word);
 
     // Whether word can be learned at all: letters (any script), digits,
-    // apostrophes and hyphens (not first - that marks a take-back line), 2
+    // apostrophes and hyphens (not first - that marks a take-back line), 1
     // to 31 characters, at least one letter. Keeps the file to plausible
     // words (no stray punctuation, nothing that would break its
     // one-word-per-line format).

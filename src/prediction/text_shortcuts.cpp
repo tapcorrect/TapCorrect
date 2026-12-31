@@ -53,7 +53,7 @@ std::wstring LowerShortcut(std::wstring_view typed)
 
 bool IsValidShortcutTyped(std::wstring_view typed)
 {
-    return typed.size() >= 2 && typed.size() <= kMaxShortcutTypedLength &&
+    return !typed.empty() && typed.size() <= kMaxShortcutTypedLength &&
         std::all_of(typed.begin(), typed.end(), [](wchar_t c) { return CharClasses::IsLetter(c); });
 }
 

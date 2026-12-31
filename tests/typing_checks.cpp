@@ -808,6 +808,31 @@ void RunTypingChecks(const std::wstring &dictionaryFolder, const std::string &ca
             !Languages::KeepsHinglishByDefault(L"DE") && !Languages::KeepsHinglishByDefault(L""));
     }
 
+    // Sentence starts left as typed: nouns, names and "I" keep their capital,
+    // a capital typed stays, and it counts in a language loaded later too.
+    {
+        Typist small(dictionaryFolder);
+        auto typed = [&](const wchar_t *text)
+        {
+            small.Start(L"");
+            small.Type(text);
+            return small.field.text;
+        };
+        Check(L"sentence starts on: hello becomes Hello", typed(L"hello ") == L"Hello ");
+        small.host.choice.sentenceStarts = false;
+        Check(L"sentence starts off: they stay small", typed(L"hello there. u ") == L"hello there. u ");
+        Check(L"sentence starts off: corrections come small", typed(L"teh ") == L"the ");
+        Check(L"sentence starts off: a capital typed stays", typed(L"Teh ") == L"The ");
+        Check(L"sentence starts off: the pronoun and names keep theirs", typed(L"i know peter ") == L"I know Peter ");
+        small.host.choice.languages |= Languages::Bit(Languages::Language::German);
+        small.host.choice.chosen = Languages::Language::German;
+        small.host.choice.autoDetect = false;
+        Check(L"sentence starts off: in a language loaded later, nouns keep theirs",
+            typed(L"das haus ") == L"das Haus " && typed(L"haus ") == L"Haus ");
+        small.host.choice.sentenceStarts = true;
+        Check(L"sentence starts on again", typed(L"das haus ") == L"Das Haus ");
+    }
+
     // The preferred spelling: from the next word on, both ways, and in an
     // engine loaded only after it was picked.
     {

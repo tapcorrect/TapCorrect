@@ -335,7 +335,8 @@ namespace
         Check(L"shortcuts: own \"adr\" accepted", user.Set(L"Adr", L"Musterstra\x00DF" L"e 1, 12345 Musterstadt"));
         Check(L"shortcuts: own \"mail\" accepted", user.Set(L"mail", L"name@example.com"));
         Check(L"shortcuts: \"a1\" refused (digit)", !user.Set(L"a1", L"x"));
-        Check(L"shortcuts: \"x\" refused (one letter)", !user.Set(L"x", L"y"));
+        Check(L"shortcuts: nothing typed refused", !user.Set(L"", L"x"));
+        Check(L"shortcuts: own \"u\" accepted (one letter)", user.Set(L"U", L"you"));
         Check(L"shortcuts: an empty expansion refused", !user.Set(L"leer", L"  "));
         user.Remove(L"mfg", true);
         german.SetShortcuts(true, user);
@@ -349,7 +350,21 @@ namespace
         UserShortcuts reread;
         reread.Parse(user.Serialize());
         Check(L"shortcuts: the user's file reads back the same", reread.Serialize() == user.Serialize() &&
-            reread.own.size() == 2 && reread.removed.size() == 1);
+            reread.own.size() == 3 && reread.removed.size() == 1);
+
+        // One letter: written out where it stands alone, else it is the letter.
+        Check(L"shortcuts: one letter: \"see u\" -> see you", space(english, L"see u") == L"see you" && space(german, L"see u") == L"see you");
+        Check(L"shortcuts: one letter at the start -> You", space(english, L"u") == L"You" && space(english, L"U") == L"You");
+        Check(L"shortcuts: one letter after an opening mark", space(english, L"so (u") == L"so (you" && space(english, L"so \"u") == L"so \"you");
+        Check(L"shortcuts: a capital mid-sentence is the letter, \"Plan U\"", space(english, L"Plan U") == L"Plan U");
+        Check(L"shortcuts: a letter in a longer token stays", space(english, L"so x-u") == L"so x-u" && space(english, L"so r&u") == L"so r&u" &&
+            space(english, L"so x.u") == L"so x.u" && space(english, L"so 4u") == L"so 4u");
+        Suggestions oneLetter = english.Suggest(L"how r u", true);
+        Check(L"shortcuts: one letter: a comma and a question mark write it out", SuggestionEngine::AppliesOnPunctuation(oneLetter, L'?') &&
+            SuggestionEngine::AppliesOnPunctuation(oneLetter, L','));
+        Check(L"shortcuts: one letter: not \"u.\", \"u:\", \"u)\"", !SuggestionEngine::AppliesOnPunctuation(oneLetter, L'.') &&
+            !SuggestionEngine::AppliesOnPunctuation(oneLetter, L':') && !SuggestionEngine::AppliesOnPunctuation(oneLetter, L')'));
+        Check(L"shortcuts: \"so do i.\" still becomes I", SuggestionEngine::AppliesOnPunctuation(english.Suggest(L"so do i", true), L'.'));
 
         // Taken back and kept: still written out four times, left as typed
         // from the fifth.
@@ -678,12 +693,20 @@ namespace
         learn({ L"Zorblax" });
         Check(L"IsUnknownWord: not once learned", !english.IsUnknownWord(L"zorblax"));
 
+        // One letter can be taught like a word: "i" by somebody who writes it
+        // small.
+        learn({});
+        Check(L"learned: \"i\" is \"I\" until it is learned", space(english, L"and i") == L"and I " &&
+            english.Suggest(L"and i", true).learnIfKept);
+        learn({ L"i" });
+        Check(L"learned: \"i\" stays small once learned", space(english, L"and i") == L"and i ");
+
         // The file format: one line per time kept, round trip, removal in
         // every casing, nothing that isn't a plausible word.
         LearnedWords file;
         file.Parse("hehr\r\nhaus\nhehr\nHaus\n\nnot a word\nx\n" + WideToUtf8(L"didn\x2019t") + "\n");
         Check(L"LearnedWords: counts lines", file.TimesKept(L"hehr") == 2 && file.TimesKept(L"haus") == 1 && file.TimesKept(L"Haus") == 1);
-        Check(L"LearnedWords: skips blanks, spaces, single letters", file.Entries().size() == 4);
+        Check(L"LearnedWords: skips blanks, spaces, takes a single letter", file.Entries().size() == 5 && file.TimesKept(L"x") == 1);
         Check(L"LearnedWords: typographic apostrophe stored plainly", file.TimesKept(L"didn't") == 1);
         LearnedWords again;
         again.Parse(file.Serialize());
@@ -692,7 +715,8 @@ namespace
         Check(L"LearnedWords: Remove takes every casing", file.TimesKept(L"haus") == 0 && file.TimesKept(L"Haus") == 0 &&
             file.TimesKept(L"hehr") == 2);
         Check(L"LearnedWords: IsLearnable", LearnedWords::IsLearnable(L"hehr") && LearnedWords::IsLearnable(L"don't") &&
-            !LearnedWords::IsLearnable(L"a") && !LearnedWords::IsLearnable(L"123") && !LearnedWords::IsLearnable(L"a b") &&
+            LearnedWords::IsLearnable(L"u") && !LearnedWords::IsLearnable(L"1") && !LearnedWords::IsLearnable(L"") &&
+            !LearnedWords::IsLearnable(L"123") && !LearnedWords::IsLearnable(L"a b") &&
             !LearnedWords::IsLearnable(L"-hehr"));
 
         // Ctrl+Z right after learning appends "-word": one keep less, only

@@ -77,3 +77,14 @@ aussaugen 20
 erweicht 20
 mitarbeitet 20
 stickt 20
+großschreiben 30
+großzuschreiben 30
+großgeschriebene 30
+großgeschriebenen 30
+kleinschreiben 30
+kleingeschrieben 30
+kleinzuschreiben 30
+kleingeschriebene 30
+kleingeschriebenen 30
+zusammengeschrieben 30
+auseinandergeschrieben 30
