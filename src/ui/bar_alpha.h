@@ -16,6 +16,8 @@ namespace BarAlpha
     // How much of a pixel lies in a rounded rectangle, 0 to 1.
     inline double Coverage(int x, int y, int width, int height, int radius)
     {
+        if (radius <= 0)
+            return 1;
         const double px = x + 0.5, py = y + 0.5, r = radius;
         const double cx = std::clamp(px, r, (std::max)(r, width - r));
         const double cy = std::clamp(py, r, (std::max)(r, height - r));

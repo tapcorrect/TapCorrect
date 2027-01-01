@@ -23,6 +23,7 @@ const ENGINE = 'tapcorrect';
 const STYLE = 'tapcorrect-bar';
 const AREA_STYLE = 'tapcorrect-segments';
 const COMPACT_STYLE = 'tapcorrect-compact';
+const MARGIN_STYLE = 'tapcorrect-margin';
 const SLOTS = 3;
 const MIDDLE = 1;
 // How long after being switched on the shell's current source may still
@@ -215,9 +216,9 @@ export default class TapCorrectBar extends Extension {
         const bar = numbers(table.get_label(0));
         if (bar.length < 7)
             return null;
-        const [background, border, divider, hover, text, compact, opacity, words = 100] = bar;
+        const [background, border, divider, hover, text, compact, opacity, words = 100, margin = 1] = bar;
         const active = table.is_cursor_visible() ? numbers(table.get_candidate(MIDDLE)) : [];
-        return {background, border, divider, hover, text, compact: compact === 1, opacity, words, active: active.length === 2 ? active : null};
+        return {background, border, divider, hover, text, compact: compact === 1, opacity, words, margin: margin === 1, active: active.length === 2 ? active : null};
     }
 
     _paint(table) {
@@ -237,10 +238,12 @@ export default class TapCorrectBar extends Extension {
         const color = (value, percent = 100) =>
             `rgba(${value >> 16 & 255}, ${value >> 8 & 255}, ${value & 255}, ${percent / 100})`;
         const boxes = area._candidateBoxes.slice(0, SLOTS);
-        if (look?.compact)
-            area.add_style_class_name(COMPACT_STYLE);
-        else
-            area.remove_style_class_name(COMPACT_STYLE);
+        for (const [name, on] of [[COMPACT_STYLE, look?.compact], [MARGIN_STYLE, look?.margin]]) {
+            if (on)
+                area.add_style_class_name(name);
+            else
+                area.remove_style_class_name(name);
+        }
         if (!look) {
             set(area.get_parent(), null);
             for (const box of boxes) {
@@ -250,14 +253,26 @@ export default class TapCorrectBar extends Extension {
             return;
         }
         set(area.get_parent(), `background-color: ${color(look.background, look.opacity)}; border-color: ${color(look.border, look.opacity)};`);
-        for (const line of this._lines)
-            set(line, `background-color: ${color(look.divider, look.opacity)};`);
+        const active = i => i === MIDDLE && look.active;
+        const fills = boxes.map((box, i) => active(i) ? look.active[0] : box.hover ? look.hover : null);
+        // A fill goes over the lines on both sides, the active one's first.
+        this._lines.forEach((line, i) => {
+            const fill = look.margin ? null : active(i) ? fills[i] : active(i + 1) ? fills[i + 1] : fills[i] ?? fills[i + 1];
+            set(line, `background-color: ${fill === null ? color(look.divider, look.opacity) : color(fill, look.words)};`);
+        });
         boxes.forEach((box, i) => {
-            let style = `color: ${color(look.text)};`;
-            if (i === MIDDLE && look.active)
-                style = `background-color: ${color(look.active[0])}; color: ${color(look.active[1])};`;
-            else if (box.hover)
-                style += ` background-color: ${color(look.hover)};`;
+            let style = `color: ${color(active(i) ? look.active[1] : look.text)};`;
+            if (fills[i] !== null)
+                style += ` background-color: ${color(fills[i])};`;
+            if (fills[i] !== null && !look.margin) {
+                // And over the border: a ring as thin as it. The outer ones
+                // follow the bar's round corners.
+                style += ` box-shadow: 0 0 0 1px ${color(fills[i])};`;
+                if (i === 0)
+                    style += ' border-radius: 9px 0 0 9px;';
+                else if (i === SLOTS - 1)
+                    style += ' border-radius: 0 9px 9px 0;';
+            }
             set(box._candidateLabel, style);
             box._candidateLabel.offscreen_redirect = Clutter.OffscreenRedirect.AUTOMATIC_FOR_OPACITY;
             box._candidateLabel.opacity = Math.round(look.words * 255 / 100);

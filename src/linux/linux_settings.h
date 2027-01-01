@@ -35,6 +35,8 @@ struct LinuxSettings
     // The bar's design and colors.
     BarLook::Choice look;
     bool compact = false;
+    // The highlight keeps off its segment's edges instead of filling it.
+    bool highlightMargin = false;
     // How much of the bar's background is seen, in percent.
     BarLook::Opacity opacity;
 

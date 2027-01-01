@@ -307,7 +307,7 @@ public:
         {
             TheShared().focused = this;
             window->Show({ WideToUtf8(slots[0]), WideToUtf8(slots[1]), WideToUtf8(slots[2]) }, bar.middleActive,
-                { look, settings.compact, settings.opacity }, Caret(), bar.RightToLeft());
+                { look, settings.compact, settings.opacity, settings.highlightMargin }, Caret(), bar.RightToLeft());
             return;
         }
         ibus_lookup_table_clear(_table);
@@ -339,7 +339,7 @@ public:
                 IBusAttrList *colors = ibus_attr_list_new();
                 for (guint number : { value(p.background), value(p.border), value(p.divider), value(p.hover), value(p.text),
                          static_cast<guint>(settings.compact), static_cast<guint>(settings.opacity.background),
-                         static_cast<guint>(settings.opacity.words) })
+                         static_cast<guint>(settings.opacity.words), static_cast<guint>(settings.highlightMargin) })
                     ibus_attr_list_append(colors, ibus_attribute_new(IBUS_ATTR_TYPE_FOREGROUND, number, 0, 0));
                 ibus_text_set_attributes(label, colors);
             }

@@ -67,6 +67,7 @@ typedef NS_ENUM(NSInteger, TCProblem) { TCProblemNone, TCProblemText, TCProblemH
 @property(nonatomic) BOOL hinglish;
 @property(nonatomic) BOOL writesShortcuts;
 @property(nonatomic) BOOL compact;
+@property(nonatomic) BOOL highlightMargin;
 @property(nonatomic) NSInteger spelling;
 @property(nonatomic) NSInteger language; // where detecting starts
 @property(nonatomic) NSInteger backgroundOpacity;

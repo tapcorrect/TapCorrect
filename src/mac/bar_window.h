@@ -16,7 +16,7 @@ public:
     // clicked: 0 the typed word, 1 the middle, 2 the right.
     explicit BarWindow(std::function<void(int)> clicked);
     // caret in the screen's coordinates (origin at the bottom left).
-    void Show(const TypingSession::Bar &bar, const BarLook::Look &look, BarLook::Opacity opacity, bool compact, NSRect caret);
+    void Show(const TypingSession::Bar &bar, const BarLook::Look &look, BarLook::Opacity opacity, bool compact, bool highlightMargin, NSRect caret);
     void Hide();
 
 private:

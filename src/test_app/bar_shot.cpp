@@ -28,6 +28,7 @@ namespace
         int preset;
         bool strong;
         bool mirrored = false;
+        bool margin = false;
     };
 
     void Pump()
@@ -118,6 +119,9 @@ int wmain(int argc, wchar_t **argv)
         { L"\"hal\"", L"halt", L"Hallo", false, BarLook::kLightDesign, false, { 100, 100 }, 0, false },
         { L"\"teh\"", L"The", L"Tehran", true, BarLook::kLightDesign, false, { 100, 100 }, 1, true },
         { L"\"teh\"", L"The", L"Tehran", true, BarLook::kLightDesign, true, { 100, 100 }, 1, true },
+        // The highlight with a margin.
+        { L"\"teh\"", L"The", L"Tehran", true, BarLook::kLightDesign, false, { 100, 100 }, 1, true, false, true },
+        { L"\"teh\"", L"The", L"Tehran", true, BarLook::kLightDesign, true, { 100, 100 }, 1, true, false, true },
         // Dark, normal and compact.
         { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, false, { 100, 100 }, 0, false },
         { L"\"teh\"", L"the", L"they", true, BarLook::kDarkDesign, true, { 100, 100 }, 1, true },
@@ -160,7 +164,7 @@ int wmain(int argc, wchar_t **argv)
             choice.design = state.design;
             choice.highlight = state.preset;
             choice.strong = state.strong;
-            bar.SetAppearance(HighlightColors::Resolve(choice), state.compact, state.opacity);
+            bar.SetAppearance(HighlightColors::Resolve(choice), state.compact, state.opacity, state.margin);
             bar.SetCandidates(state.left, state.middle, state.right, state.active, state.mirrored);
             bar.ShowAt(caret);
             Pump();

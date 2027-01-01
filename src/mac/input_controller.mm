@@ -199,7 +199,8 @@ namespace
                 HideBar();
                 return;
             }
-            TheShared().bar.Show(bar, BarLook::Resolve(settings.look, SystemIsDark(), SystemAccent()), settings.opacity, settings.compact, caret);
+            TheShared().bar.Show(bar, BarLook::Resolve(settings.look, SystemIsDark(), SystemAccent()), settings.opacity, settings.compact,
+                settings.highlightMargin, caret);
         }
         void HideBar() override { TheShared().bar.Hide(); }
 

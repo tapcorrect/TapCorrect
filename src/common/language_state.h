@@ -147,6 +147,8 @@ namespace LanguageState
     {
         BarLook::Choice colors;
         bool compact = false;
+        // The highlight keeps off its segment's edges.
+        bool highlightMargin = false;
         BarLook::Opacity opacity;
     };
     BarStyle BarStyleSetting();

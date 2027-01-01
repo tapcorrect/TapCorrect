@@ -201,8 +201,17 @@ void RunBarChecks()
     Check(L"bar: an empty third segment stays, as wide as the shortest", noThird.segments[2].right - noThird.segments[2].left == 52);
     Check(L"bar: the others stay where they are", noThird.segments[0].right == 88 && noThird.segments[1].right == 140);
 
-    const Bar::Rect marked = Bar::Highlight(layout.segments[1], 96);
-    Check(L"bar: the highlight keeps off its segment's edges", marked.left == 88 + 4 && marked.right == 140 - 4 && marked.top == 4 && marked.bottom == 35 - 4);
+    const Bar::Mark marked = Bar::Highlight(layout, 1, 96);
+    Check(L"bar: the highlight fills its segment, both lines and the border",
+        marked.rect.left == 88 && marked.rect.right == 141 && marked.rect.top == 0 && marked.rect.bottom == 35 && marked.radius == 0);
+    const Bar::Rect outer = Bar::Highlight(layout, 2, 96).rect;
+    Check(L"bar: the last segment's ends with the bar", outer.left == 140 && outer.right == 248);
+    const Bar::Rect mirroredOuter = Bar::Highlight(mirrored, 0, 96).rect;
+    Check(L"bar: mirrored, the first segment's too", mirroredOuter.left == 160 && mirroredOuter.right == 248 &&
+        Bar::Highlight(mirrored, 1, 96).rect.right == 161);
+    const Bar::Mark apart = Bar::Highlight(layout, 1, 96, true);
+    Check(L"bar: with a margin the highlight keeps off its segment's edges", apart.rect.left == 88 + 4 &&
+        apart.rect.right == 140 - 4 && apart.rect.top == 4 && apart.rect.bottom == 35 - 4 && apart.radius == 6);
 
     // Compact: the same three, smaller.
     Bar::Layout compact = Bar::LayOut({ Bar::Size{ 60, 13 }, Bar::Size{ 10, 13 }, Bar::Size{ 80, 13 } }, 96, false, true);

@@ -56,12 +56,13 @@ int main()
         settings.enabled = NO;
         settings.bar = NO;
         settings.compact = YES;
+        settings.highlightMargin = YES;
         Check("sentence starts get their capital at first", settings.sentenceStarts);
         settings.sentenceStarts = NO;
         settings.backgroundOpacity = 40;
         settings.wordsOpacity = 5;
         settings.spelling = 2;
-        Check("switches are saved", !Saved().enabled && !Saved().bar && Saved().compact && !Saved().sentenceStarts);
+        Check("switches are saved", !Saved().enabled && !Saved().bar && Saved().compact && Saved().highlightMargin && !Saved().sentenceStarts);
         Check("opacity is saved, words never fade out", Saved().opacity == (BarLook::Opacity{ 40, BarLook::kLeastWords }));
         Check("the spelling is saved", Saved().spelling == Languages::Spelling::British);
 

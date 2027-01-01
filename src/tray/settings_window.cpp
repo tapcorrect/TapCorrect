@@ -90,6 +90,7 @@ namespace
         kIdLanguageSearch,
         kIdLookPreview,
         kIdCompactSwitch,
+        kIdMarginSwitch,
         kIdOpacitySlider,
         kIdSetupBack,
         kIdSetupNext,
@@ -232,7 +233,7 @@ namespace
         HWND sub;
         HWND control;
     };
-    Row g_rowEnabled, g_rowAutoStart, g_rowShowPopup, g_rowSentenceStarts, g_rowAutoDetect, g_rowLanguage, g_rowOpacity, g_rowCompact, g_rowCheckUpdates, g_rowDiagnostics, g_rowShortcuts;
+    Row g_rowEnabled, g_rowAutoStart, g_rowShowPopup, g_rowSentenceStarts, g_rowAutoDetect, g_rowLanguage, g_rowOpacity, g_rowCompact, g_rowMargin, g_rowCheckUpdates, g_rowDiagnostics, g_rowShortcuts;
 
     // The Keys page: a field per key (KeyFieldProc), the first one Space's,
     // which can't be changed (action Count). Clicked, a field records the
@@ -578,6 +579,8 @@ namespace
         }
         g_rowCompact = MakeRow(kAppearance, kIdCompactSwitch, Pick(L"Compact bar", L"Kompakte Leiste"),
             Pick(L"Smaller letters, less space around the words.", L"Kleinere Schrift, weniger Platz um die W\x00F6rter."));
+        g_rowMargin = MakeRow(kAppearance, kIdMarginSwitch, Pick(L"Space around the highlighted word", L"Abstand um das hervorgehobene Wort"),
+            Pick(L"Off: its color fills the whole field.", L"Aus: Die Farbe f\x00FCllt das ganze Feld."));
 
         // Keys
         g_keysNote = Label(kKeys, Pick(L"Click a field, then press the new key. Esc cancels.",
@@ -688,7 +691,8 @@ namespace
             g_notInSetup = { g_rowAutoDetect.title, g_rowAutoDetect.sub, g_rowAutoDetect.control, g_rowLanguage.title,
                 g_rowLanguage.sub, g_rowLanguage.control, g_languageNote, g_rowOpacity.title, g_rowOpacity.sub,
                 g_opacityLabels[0], g_opacityLabels[1], g_opacitySliders[0], g_opacitySliders[1], g_opacityValues[0],
-                g_opacityValues[1], g_rowCompact.title, g_rowCompact.sub, g_rowCompact.control };
+                g_opacityValues[1], g_rowCompact.title, g_rowCompact.sub, g_rowCompact.control,
+                g_rowMargin.title, g_rowMargin.sub, g_rowMargin.control };
         }
         else
         {
@@ -742,6 +746,17 @@ namespace
         Place(row.sub, kContentLeft, y + 29, textWidth, 34);
         Place(row.control, kContentLeft + kContentWidth - controlWidth, y + (kRowHeight - controlHeight) / 2,
             controlWidth, controlHeight);
+    }
+
+    // A lower one, for a text of one line.
+    constexpr int kLowRowHeight = 44;
+    void PlaceLowRow(const Row &row, int y)
+    {
+        constexpr int textWidth = kContentWidth - kToggleWidth - 24;
+        Place(row.title, kContentLeft, y + 2, textWidth, 20);
+        Place(row.sub, kContentLeft, y + 22, textWidth, 20);
+        Place(row.control, kContentLeft + kContentWidth - kToggleWidth, y + (kLowRowHeight - kToggleHeight) / 2,
+            kToggleWidth, kToggleHeight);
     }
 
     // The languages to tick: three columns, filled downwards, two more
@@ -827,22 +842,24 @@ namespace
         constexpr int kDesignWidth = (kContentWidth - (kDesignColumns - 1) * kDesignGap) / kDesignColumns;
         for (int i = 0; i < BarLook::kDesignCount; ++i)
             Place(g_designs[i], kContentLeft + i % kDesignColumns * (kDesignWidth + kDesignGap),
-                top + 66 + i / kDesignColumns * 64, kDesignWidth, 56);
-        Place(g_colorsLabel, kContentLeft, top + 200, kContentWidth, 20);
+                top + 64 + i / kDesignColumns * 60, kDesignWidth, 54);
+        Place(g_colorsLabel, kContentLeft, top + 188, kContentWidth, 20);
         constexpr int kColorWidth = (kContentWidth - 2 * 10) / kColorCount;
         for (int i = 0; i < kColorCount; ++i)
-            Place(g_colors[i], kContentLeft + i * (kColorWidth + 10), top + 224, kColorWidth, 44);
-        Place(g_lookNote, kContentLeft, top + 280, kContentWidth - 150, 20);
-        Place(g_lookFix, kContentLeft + kContentWidth - 140, top + 274, 140, 28);
-        PlaceRow(g_rowOpacity, top + 306, 300, 28);
+            Place(g_colors[i], kContentLeft + i * (kColorWidth + 10), top + 210, kColorWidth, 40);
+        Place(g_lookNote, kContentLeft, top + 262, kContentWidth - 150, 20);
+        Place(g_lookFix, kContentLeft + kContentWidth - 140, top + 256, 140, 28);
+        constexpr int kOpacityTop = 286;
+        PlaceRow(g_rowOpacity, top + kOpacityTop, 300, 28);
         for (int i = 0; i < 2; ++i)
         {
-            const int line = top + 306 + 6 + i * 30;
+            const int line = top + kOpacityTop + 6 + i * 28;
             Place(g_opacityLabels[i], kContentLeft + kContentWidth - 300, line + 1, 86, 20);
             Place(g_opacitySliders[i], kContentLeft + kContentWidth - 210, line + 6, 160, 24);
             Place(g_opacityValues[i], kContentLeft + kContentWidth - 44, line + 1, 44, 20);
         }
-        PlaceRow(g_rowCompact, top + 306 + kRowHeight);
+        PlaceLowRow(g_rowCompact, top + kOpacityTop + 62);
+        PlaceLowRow(g_rowMargin, top + kOpacityTop + 62 + kLowRowHeight);
 
         constexpr int kKeyRow = 44;
         constexpr int kFieldWidth = 210;
@@ -1273,6 +1290,7 @@ namespace
         ShowLook(style.colors);
         ShowOpacity(style.opacity);
         SetToggle(g_rowCompact.control, style.compact);
+        SetToggle(g_rowMargin.control, style.highlightMargin);
 
         if (Updater::IsAvailableInThisBuild())
         {
@@ -1521,7 +1539,8 @@ namespace
     // The bar with this look as candidate_window.cpp draws it, in area's middle.
     void DrawBar(HDC dc, const RECT &area, const BarLook::Look &look, const std::array<const wchar_t *, 3> &words)
     {
-        const bool compact = LanguageState::BarStyleSetting().compact;
+        const LanguageState::BarStyle style = LanguageState::BarStyleSetting();
+        const bool compact = style.compact;
         HFONT font = CreateFontW(-Bar::FontPixels(static_cast<int>(g_dpi), compact), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
             DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
         HGDIOBJ old = SelectObject(dc, font);
@@ -1561,14 +1580,17 @@ namespace
         HGDIOBJ oldCopy = SelectObject(dc, copy);
         HGDIOBJ oldFont = SelectObject(dc, font);
         BitBlt(dc, 0, 0, width, height, page, left, top, SRCCOPY);
-        const Bar::Rect middle = Bar::Highlight(layout.segments[1], static_cast<int>(g_dpi));
+        const Bar::Mark middle = Bar::Highlight(layout, 1, static_cast<int>(g_dpi), style.highlightMargin);
         {
             Gdiplus::Graphics graphics(dc);
             Gdiplus::SolidBrush active(Argb(Rgb(look.active.fill)));
             graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-            FillRoundRect(graphics, &active, nullptr, Gdiplus::RectF(static_cast<float>(middle.left) - 0.5f,
-                static_cast<float>(middle.top) - 0.5f, static_cast<float>(middle.right - middle.left),
-                static_cast<float>(middle.bottom - middle.top)), static_cast<float>(Scale(Bar::kHighlightRadius)));
+            const Gdiplus::RectF place(static_cast<float>(middle.rect.left) - 0.5f, static_cast<float>(middle.rect.top) - 0.5f,
+                static_cast<float>(middle.rect.right - middle.rect.left), static_cast<float>(middle.rect.bottom - middle.rect.top));
+            if (middle.radius > 0)
+                FillRoundRect(graphics, &active, nullptr, place, static_cast<float>(middle.radius));
+            else
+                graphics.FillRectangle(&active, place);
         }
         SetBkMode(dc, TRANSPARENT);
         for (int i = 0; i < 3; ++i)
@@ -1633,7 +1655,9 @@ namespace
         FillRect(item->hDC, &r, g_whiteBrush);
         const int barLeft = (r.left + r.right) / 2 - Scale(35), barTop = r.top + Scale(8);
         const RECT bar{ barLeft, barTop, barLeft + Scale(70), barTop + Scale(24) };
-        const RECT marked{ barLeft + Scale(38), barTop + Scale(3), bar.right - Scale(3), bar.bottom - Scale(3) };
+        const bool margin = LanguageState::BarStyleSetting().highlightMargin;
+        const int inset = margin ? Scale(3) : 0;
+        const RECT marked{ barLeft + Scale(margin ? 38 : 35), barTop + inset, bar.right - inset, bar.bottom - inset };
         {
             Gdiplus::Graphics graphics(item->hDC);
             graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
@@ -1642,7 +1666,24 @@ namespace
             Gdiplus::Pen border(Argb(Rgb(look.palette.border)), 1.0f);
             FillRoundRect(graphics, &background, &border, RectOf(bar), static_cast<float>(Scale(6)));
             Gdiplus::SolidBrush active(Argb(Rgb(look.active.fill)));
-            FillRoundRect(graphics, &active, nullptr, RectOf(marked), static_cast<float>(Scale(4)));
+            if (margin)
+            {
+                FillRoundRect(graphics, &active, nullptr, RectOf(marked), static_cast<float>(Scale(4)));
+            }
+            else
+            {
+                // Up to the bar's own round corners.
+                const Gdiplus::RectF place = RectOf(marked);
+                const float size = static_cast<float>(2 * Scale(6));
+                Gdiplus::GraphicsPath path;
+                path.AddLine(place.X, place.GetBottom(), place.X, place.Y);
+                path.AddArc(place.GetRight() - size, place.Y, size, size, 270, 90);
+                path.AddArc(place.GetRight() - size, place.GetBottom() - size, size, size, 0, 90);
+                path.CloseFigure();
+                Gdiplus::Pen edge(&active, 1.0f);
+                graphics.FillPath(&active, &path);
+                graphics.DrawPath(&edge, &path);
+            }
         }
         HGDIOBJ old = SelectObject(item->hDC, g_smallFont);
         SetBkMode(item->hDC, TRANSPARENT);
@@ -2045,6 +2086,14 @@ namespace
         {
             LanguageState::BarStyle style = LanguageState::BarStyleSetting();
             style.compact = !style.compact;
+            LanguageState::WriteBarStyle(style);
+            UpdateStates();
+            break;
+        }
+        case kIdMarginSwitch:
+        {
+            LanguageState::BarStyle style = LanguageState::BarStyleSetting();
+            style.highlightMargin = !style.highlightMargin;
             LanguageState::WriteBarStyle(style);
             UpdateStates();
             break;

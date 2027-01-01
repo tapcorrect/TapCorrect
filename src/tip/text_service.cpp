@@ -893,13 +893,6 @@ try
         // to existing text - otherwise clicking back into "hello|" makes
         // Space silently eat itself trying to "accept" a word that's
         // already there instead of just inserting a space.
-        if (_currentWordRange != nullptr)
-        {
-            _currentWordRange->Release();
-            _currentWordRange = nullptr;
-        }
-        _session.ClearBar();
-        _caretOverlay.Hide();
         // A browser reports selection changes of its own after our
         // stepwise edits (Edge), and a word just restored would be dropped
         // on those, unlearned (TypingSession::SelectionOnly). While the
@@ -909,6 +902,7 @@ try
         std::wstring atCaret;
         bool collapsed = false;
         bool echo = false;
+        bool stillThere = false;
         if (pic != nullptr)
         {
             TF_SELECTION sel{};
@@ -922,11 +916,25 @@ try
                 {
                     atCaret = at.suggestions.word;
                     echo = IsOwnEditEcho(at.before);
+                    // Browsers report the caret behind each typed letter
+                    // once more, on its own: it is where the bar was made
+                    // for, so the bar stays.
+                    stillThere = _typing && !_clickedSinceKey && !atCaret.empty() && at.before == _seenBefore;
                 }
                 if (at.wordRange != nullptr)
                     at.wordRange->Release();
                 sel.range->Release();
             }
+        }
+        if (!stillThere)
+        {
+            if (_currentWordRange != nullptr)
+            {
+                _currentWordRange->Release();
+                _currentWordRange = nullptr;
+            }
+            _session.ClearBar();
+            _caretOverlay.Hide();
         }
         if (!collapsed && OwnEditWindowOpen())
             echo = true;
@@ -1186,7 +1194,7 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
         if (LanguageState::IsPopupVisible() && !_clickedSinceKey)
         {
             const LanguageState::BarStyle style = LanguageState::ReadBarStyle();
-            _caretOverlay.SetAppearance(HighlightColors::Resolve(style.colors), style.compact, style.opacity);
+            _caretOverlay.SetAppearance(HighlightColors::Resolve(style.colors), style.compact, style.opacity, style.highlightMargin);
             _caretOverlay.SetCandidates(L"\"" + bar.word + L"\"", bar.middle, bar.right, bar.middleActive, bar.RightToLeft());
             _caretOverlay.ShowAt(rect);
         }
@@ -1198,7 +1206,13 @@ void TextService::RefreshSuggestions(ITfContext *pic, TfEditCookie ec)
     else
     {
         _session.ClearBar();
-        _caretOverlay.Hide();
+        // Browsers can't say where the caret is until they have laid out
+        // the letter just typed; the layout change a moment later moves the
+        // bar (RequestOverlayRefresh).
+        if (!suggestions.word.empty() && _typing)
+            _caretOverlay.HideSoon();
+        else
+            _caretOverlay.Hide();
     }
 
     if (wordRange != nullptr)

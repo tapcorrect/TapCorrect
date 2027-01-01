@@ -487,6 +487,41 @@ public static class PiE2E
         return visible;
     }
 
+    // Watches the bar while somebody types on: how often it was gone in
+    // between, and for how long at most. A thread of its own, since a gap
+    // can be over within a few milliseconds.
+    static volatile bool watchPopup;
+    static System.Threading.Thread popupWatcher;
+    static int popupGaps;
+    static double longestPopupGap;
+    public static bool WatchPopup(uint pid)
+    {
+        IntPtr hwnd = PopupWindow(pid);
+        if (hwnd == IntPtr.Zero) return false;
+        popupGaps = 0; longestPopupGap = 0; watchPopup = true;
+        popupWatcher = new System.Threading.Thread(() =>
+        {
+            var clock = new System.Diagnostics.Stopwatch();
+            while (watchPopup)
+            {
+                bool visible = IsWindowVisible(hwnd);
+                if (!visible && !clock.IsRunning) { popupGaps++; clock.Restart(); }
+                if (clock.IsRunning) longestPopupGap = Math.Max(longestPopupGap, clock.Elapsed.TotalMilliseconds);
+                if (visible && clock.IsRunning) clock.Reset();
+                System.Threading.Thread.Yield();
+            }
+        });
+        popupWatcher.Start();
+        return true;
+    }
+    public static string PopupGaps()
+    {
+        watchPopup = false;
+        if (popupWatcher != null) popupWatcher.Join();
+        popupWatcher = null;
+        return popupGaps == 0 ? "stayed" : popupGaps + " times gone, " + Math.Round(longestPopupGap) + " ms at most";
+    }
+
     // SharedState in src/common/language_state.cpp: LONG language (offset
     // 0), LONG enabled (offset 4), LONG showPopup (offset 8), LONG
     // exclusionsVersion (offset 12), LONG highlightColor (16), LONG
@@ -1490,6 +1525,18 @@ try {
         $results | Format-Table -AutoSize | Out-String -Width 400 | Write-Host
         return
     }
+
+    # 0. The bar stays up from letter to letter
+    Clear-Field
+    $steadyWord = if ($Language -eq "de") { "gewechselt" } else { "wonderful" }
+    [PiE2E]::TypeText("1 " + $steadyWord.Substring(0, 2)); Settle 1500 ("1 " + $steadyWord.Substring(0, 2))
+    $steady = "no popup"
+    if ([PiE2E]::WatchPopup($targetPid)) {
+        foreach ($letter in $steadyWord.Substring(2).ToCharArray()) { [PiE2E]::TypeText("$letter"); Start-Sleep -Milliseconds 120 }
+        $steady = [PiE2E]::PopupGaps()
+    }
+    $results.Add([pscustomobject]@{ Case = "the popup stays from letter to letter"; Result = $(if ($steady -eq "stayed") { "PASS" } else { "FAIL" });
+        Expected = "stayed"; Actual = $steady; Polls = 1 })
 
     # 1. Word + Space -> correction
     Clear-Field

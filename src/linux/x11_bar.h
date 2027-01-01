@@ -39,6 +39,7 @@ public:
         bool compact = false;
         // The background's, in percent; solid where nothing blends windows.
         BarLook::Opacity opacity;
+        bool highlightMargin = false;
     };
     // Slots in UTF-8, in the bar's order; caret in root window coordinates.
     // mirrored: the first slot on the right.

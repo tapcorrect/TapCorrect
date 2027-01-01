@@ -28,6 +28,7 @@ namespace
     Bar::Layout _layout;
     BarLook::Look _look;
     BarLook::Opacity _opacity;
+    bool _highlightMargin;
     std::function<void(int)> _clicked;
 }
 @property(nonatomic, copy) NSArray<NSString *> *words;
@@ -56,9 +57,15 @@ namespace
         const bool active = i == 1 && self.middleActive;
         if (active)
         {
+            const Bar::Mark mark = Bar::Highlight(_layout, static_cast<int>(i), kDpi, _highlightMargin);
+            // No border or line shows through a see-through highlight.
+            if (!_highlightMargin)
+            {
+                [ToNSColor(_look.palette.background, _opacity.background) setFill];
+                NSRectFillUsingOperation(ToNSRect(mark.rect), NSCompositingOperationCopy);
+            }
             [ToNSColor(_look.active.fill, _opacity.words) setFill];
-            [[NSBezierPath bezierPathWithRoundedRect:ToNSRect(Bar::Highlight(_layout.segments[i], kDpi))
-                                             xRadius:Bar::kHighlightRadius yRadius:Bar::kHighlightRadius] fill];
+            [[NSBezierPath bezierPathWithRoundedRect:ToNSRect(mark.rect) xRadius:mark.radius yRadius:mark.radius] fill];
         }
         NSDictionary *style = @{ NSFontAttributeName : self.font,
             NSForegroundColorAttributeName : ToNSColor(active ? _look.active.text : _look.palette.text, _opacity.words) };
@@ -96,7 +103,7 @@ BarWindow::BarWindow(std::function<void(int)> clicked)
     _panel.contentView = view;
 }
 
-void BarWindow::Show(const TypingSession::Bar &bar, const BarLook::Look &look, BarLook::Opacity opacity, bool compact, NSRect caret)
+void BarWindow::Show(const TypingSession::Bar &bar, const BarLook::Look &look, BarLook::Opacity opacity, bool compact, bool highlightMargin, NSRect caret)
 {
     TapCorrectBarView *view = static_cast<TapCorrectBarView *>(_panel.contentView);
     view.font = [NSFont systemFontOfSize:Bar::FontPixels(kDpi, compact)];
@@ -104,6 +111,7 @@ void BarWindow::Show(const TypingSession::Bar &bar, const BarLook::Look &look, B
     view.middleActive = bar.middleActive;
     view->_look = look;
     view->_opacity = opacity;
+    view->_highlightMargin = highlightMargin;
     // The system draws a shadow after what is opaque: letters on nothing
     // would get one each.
     _panel.hasShadow = !opacity.SeeThrough();

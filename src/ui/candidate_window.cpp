@@ -12,6 +12,10 @@
 namespace
 {
     constexpr wchar_t kWindowClassName[] = L"PredictiveInputCandidateWindow";
+
+    // Long enough for a browser to lay out a letter (HideSoon).
+    constexpr UINT_PTR kHideTimer = 1;
+    constexpr UINT kHideDelayMs = 250;
     // The look and the geometry are shared with the other systems
     // (bar_geometry.h); only the drawing is Windows'.
     constexpr COLORREF ToColorRef(Bar::Color color)
@@ -233,11 +237,10 @@ void CandidateWindow::Layout(UINT dpi)
     SelectObject(dc, oldFont);
     ReleaseDC(nullptr, dc);
 
-    Bar::Layout layout = Bar::LayOut(textSizes, static_cast<int>(dpi), _mirrored, _compact);
-    _dividers = layout.dividers;
+    _layout = Bar::LayOut(textSizes, static_cast<int>(dpi), _mirrored, _compact);
     for (int i = 0; i < 3; ++i)
-        _segmentRects[i] = ToRect(layout.segments[i]);
-    _barSize = { layout.size.width, layout.size.height };
+        _segmentRects[i] = ToRect(_layout.segments[i]);
+    _barSize = { _layout.size.width, _layout.size.height };
 }
 
 void CandidateWindow::ShowAt(const RECT &caretRect)
@@ -245,6 +248,7 @@ void CandidateWindow::ShowAt(const RECT &caretRect)
     EnsureWindow();
     if (_hwnd == nullptr)
         return;
+    KillTimer(_hwnd, kHideTimer);
     // caretRect is in physical coordinates (TextService converts the app's).
     PerMonitorDpiScope perMonitor;
 
@@ -288,14 +292,27 @@ void CandidateWindow::ShowAt(const RECT &caretRect)
     HRGN rounded = CreateRoundRectRgn(0, 0, _barSize.cx + 1, _barSize.cy + 1, cornerDiameter, cornerDiameter);
     SetWindowRgn(_hwnd, rounded, TRUE); // ownership of rounded transfers here
 
-    InvalidateRect(_hwnd, nullptr, TRUE);
+    // At once: a paint message waits until the app has nothing else to do,
+    // and a bar that grew would stand there half empty until then.
+    RedrawWindow(_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
 }
 
 void CandidateWindow::Hide()
 {
     if (_hwnd != nullptr)
+    {
+        KillTimer(_hwnd, kHideTimer);
         ShowWindow(_hwnd, SW_HIDE);
+    }
     SetHoveredIndex(-1);
+}
+
+void CandidateWindow::HideSoon()
+{
+    if (!IsVisible())
+        return;
+    if (SetTimer(_hwnd, kHideTimer, kHideDelayMs, nullptr) == 0)
+        Hide();
 }
 
 void CandidateWindow::HideFromAnyThread()
@@ -386,66 +403,67 @@ void CandidateWindow::Paint(HDC hdc, uint32_t *pixels, Part part)
 {
     const RECT client{ 0, 0, _barSize.cx, _barSize.cy };
     const BarLook::Palette &palette = _look.palette;
-    const COLORREF textColor = ToColorRef(palette.text);
+
+    // Persistent (not just under the mouse) for a live correction Space will
+    // apply, in the color picked in the settings.
+    const int active = _middleActive ? 1 : -1;
+    const int hovered = _hoveredIndex != active ? _hoveredIndex : -1;
+    auto mark = [&](int index, Bar::Color color)
+    {
+        if (index < 0)
+            return;
+        GdiFlush();
+        const Bar::Mark place = Bar::Highlight(_layout, index, static_cast<int>(_fontDpi), _highlightMargin);
+        FillRounded(pixels, _barSize.cx, place.rect, place.radius, color);
+    };
 
     if (part != Part::Words)
     {
         HBRUSH bg = CreateSolidBrush(ToColorRef(palette.background));
         FillRect(hdc, &client, bg);
         DeleteObject(bg);
+
+        HPEN dividerPen = CreatePen(PS_SOLID, 1, ToColorRef(palette.divider));
+        HPEN oldPen = static_cast<HPEN>(SelectObject(hdc, dividerPen));
+        for (int divider : _layout.dividers)
+        {
+            MoveToEx(hdc, divider, 0, nullptr);
+            LineTo(hdc, divider, client.bottom);
+        }
+
+        // A subtle rounded border rather than a bold rectangle - the window's
+        // own region (set in ShowAt) already clips it to the same rounded
+        // shape, so this just needs to trace that same outline.
+        const int cornerDiameter = 2 * Scale(Bar::kCornerRadius, _fontDpi);
+        HPEN borderPen = CreatePen(PS_SOLID, 1, ToColorRef(palette.border));
+        SelectObject(hdc, borderPen);
+        HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(hdc, GetStockObject(NULL_BRUSH)));
+        RoundRect(hdc, 0, 0, client.right, client.bottom, cornerDiameter, cornerDiameter);
+        SelectObject(hdc, oldBrush);
+        SelectObject(hdc, oldPen);
+        DeleteObject(borderPen);
+        DeleteObject(dividerPen);
+
+        // No border or line shows through a see-through highlight.
+        mark(hovered, palette.background);
+        mark(active, palette.background);
     }
+    if (part == Part::Bare)
+        return;
+
+    mark(hovered, palette.hover);
+    mark(active, _look.active.fill);
 
     HFONT oldFont = static_cast<HFONT>(SelectObject(hdc, _font));
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, textColor);
-
     for (int i = 0; i < 3; ++i)
     {
-        const RECT &seg = _segmentRects[i];
-        // Persistent (not just under the mouse) for a live correction Space
-        // will apply, in the color picked in the settings.
-        const bool active = i == 1 && _middleActive;
-        if (part != Part::Bare && (active || i == _hoveredIndex))
-        {
-            GdiFlush();
-            FillRounded(pixels, _barSize.cx, Bar::Highlight({ seg.left, seg.top, seg.right, seg.bottom }, static_cast<int>(_fontDpi)),
-                Scale(Bar::kHighlightRadius, _fontDpi), active ? _look.active.fill : palette.hover);
-        }
-
-        if (part != Part::Bare)
-        {
-            SetTextColor(hdc, active ? ToColorRef(_look.active.text) : textColor);
-            RECT textRect = seg;
-            DrawTextW(hdc, _candidates[i].c_str(), static_cast<int>(_candidates[i].size()),
-                &textRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
-        }
-
-        if (i < 2 && part != Part::Words)
-        {
-            HPEN dividerPen = CreatePen(PS_SOLID, 1, ToColorRef(palette.divider));
-            HPEN oldPen = static_cast<HPEN>(SelectObject(hdc, dividerPen));
-            MoveToEx(hdc, _dividers[i], 0, nullptr);
-            LineTo(hdc, _dividers[i], client.bottom);
-            SelectObject(hdc, oldPen);
-            DeleteObject(dividerPen);
-        }
+        SetTextColor(hdc, ToColorRef(i == active ? _look.active.text : palette.text));
+        RECT textRect = _segmentRects[i];
+        DrawTextW(hdc, _candidates[i].c_str(), static_cast<int>(_candidates[i].size()),
+            &textRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
     }
-
     SelectObject(hdc, oldFont);
-    if (part == Part::Words)
-        return;
-
-    // A subtle rounded border rather than a bold rectangle - the window's
-    // own region (set in ShowAt) already clips it to the same rounded
-    // shape, so this just needs to trace that same outline.
-    int cornerDiameter = 2 * Scale(Bar::kCornerRadius, _fontDpi);
-    HPEN borderPen = CreatePen(PS_SOLID, 1, ToColorRef(palette.border));
-    HPEN oldPen = static_cast<HPEN>(SelectObject(hdc, borderPen));
-    HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(hdc, GetStockObject(NULL_BRUSH)));
-    RoundRect(hdc, 0, 0, client.right, client.bottom, cornerDiameter, cornerDiameter);
-    SelectObject(hdc, oldBrush);
-    SelectObject(hdc, oldPen);
-    DeleteObject(borderPen);
 }
 
 LRESULT CandidateWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
@@ -473,6 +491,11 @@ LRESULT CandidateWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         EndPaint(_hwnd, &ps);
         return 0;
     }
+    case WM_TIMER:
+        if (wParam != kHideTimer)
+            return DefWindowProcW(_hwnd, msg, wParam, lParam);
+        Hide();
+        return 0;
     case WM_MOUSEACTIVATE:
         return MA_NOACTIVATE;
     case WM_MOUSEMOVE:
@@ -533,9 +556,10 @@ catch (...)
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-void CandidateWindow::SetAppearance(const BarLook::Look &look, bool compact, BarLook::Opacity opacity)
+void CandidateWindow::SetAppearance(const BarLook::Look &look, bool compact, BarLook::Opacity opacity, bool highlightMargin)
 {
     _look = look;
     _compact = compact;
+    _highlightMargin = highlightMargin;
     _opacity = BarLook::Limited(opacity.background, opacity.words);
 }

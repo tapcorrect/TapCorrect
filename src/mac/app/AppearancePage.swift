@@ -15,6 +15,7 @@ struct AppearancePage: View {
 private struct SampleBar: View {
     let look: TCLook
     let compact: Bool
+    let margin: Bool
     let background: Double
     let words: Double
 
@@ -27,8 +28,10 @@ private struct SampleBar: View {
             word(T("tech", "sch\u{f6}ne"), active: false)
         }
         .fixedSize()
-        .background(Color(nsColor: look.background).opacity(background), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: look.border).opacity(background)))
+        .background {
+            RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: look.background).opacity(background))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: look.border).opacity(background)))
+        }
     }
 
     private var divider: some View {
@@ -41,9 +44,13 @@ private struct SampleBar: View {
             .foregroundStyle(Color(nsColor: active ? look.activeText : look.text))
             .padding(.horizontal, compact ? 6 : 10)
             .padding(.vertical, compact ? 3 : 6)
-            .background(active ? Color(nsColor: look.fill) : .clear, in: RoundedRectangle(cornerRadius: 6))
-            .padding(4)
+            .padding(margin ? 0 : 4)
+            // Filled: over the border and the lines on both sides too.
+            .background(active ? Color(nsColor: look.fill) : .clear, in: RoundedRectangle(cornerRadius: margin ? 6 : 0))
+            .background { if active && !margin { Color(nsColor: look.fill).padding(.horizontal, -1) } }
+            .padding(margin ? 4 : 0)
             .opacity(words)
+            .zIndex(active ? 1 : 0)
     }
 }
 
@@ -56,7 +63,7 @@ struct LookChoice: View {
         Section {
             HStack(spacing: 0) {
                 ForEach([Color.white, Color(red: 0.125, green: 0.125, blue: 0.14)], id: \.self) { page in
-                    SampleBar(look: settings.look, compact: settings.compact,
+                    SampleBar(look: settings.look, compact: settings.compact, margin: settings.highlightMargin,
                               background: Double(settings.backgroundOpacity) / 100, words: Double(settings.wordsOpacity) / 100)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
@@ -68,7 +75,7 @@ struct LookChoice: View {
             .accessibilityLabel(T("Preview of the bar", "Vorschau der Leiste"))
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
                 ForEach(settings.designs, id: \.number) { design in
-                    DesignTile(design: design, picked: design.number == settings.design) { model.change { $0.design = design.number } }
+                    DesignTile(design: design, picked: design.number == settings.design, margin: settings.highlightMargin) { model.change { $0.design = design.number } }
                 }
             }
             .padding(.vertical, 2)
@@ -109,18 +116,23 @@ struct LookChoice: View {
 private struct DesignTile: View {
     let design: TCDesign
     let picked: Bool
+    let margin: Bool
     let pick: () -> Void
 
     var body: some View {
         Button(action: pick) {
             VStack(spacing: 5) {
-                HStack(spacing: 2) {
-                    Text("Aa").foregroundStyle(Color(nsColor: design.look.text)).padding(.horizontal, 6).padding(.vertical, 2)
-                    Text("Aa").foregroundStyle(Color(nsColor: design.look.activeText)).padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(Color(nsColor: design.look.fill), in: RoundedRectangle(cornerRadius: 4))
+                HStack(spacing: margin ? 2 : 0) {
+                    Text("Aa").foregroundStyle(Color(nsColor: design.look.text))
+                        .padding(.horizontal, margin ? 6 : 10).padding(.vertical, margin ? 2 : 5)
+                    Text("Aa").foregroundStyle(Color(nsColor: design.look.activeText))
+                        .padding(.horizontal, margin ? 6 : 10).padding(.vertical, margin ? 2 : 5)
+                        .background(Color(nsColor: design.look.fill), in: UnevenRoundedRectangle(
+                            topLeadingRadius: margin ? 4 : 0, bottomLeadingRadius: margin ? 4 : 0,
+                            bottomTrailingRadius: margin ? 4 : 6, topTrailingRadius: margin ? 4 : 6))
                 }
                 .font(.system(size: 12))
-                .padding(3)
+                .padding(margin ? 3 : 0)
                 .background(Color(nsColor: design.look.background), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: design.look.border)))
                 Text(design.name).font(.system(size: 11)).lineLimit(1).minimumScaleFactor(0.8)
@@ -148,6 +160,11 @@ private struct LookDetails: View {
                 Explained(title: T("Compact bar", "Kompakte Leiste"),
                           explanation: T("Smaller letters, less space around the words.",
                                          "Kleinere Schrift, weniger Platz um die W\u{f6}rter."))
+            }
+            Toggle(isOn: model.binding(\.highlightMargin)) {
+                Explained(title: T("Space around the highlighted word", "Abstand um das hervorgehobene Wort"),
+                          explanation: T("Off: its color fills the whole field.",
+                                         "Aus: Die Farbe f\u{fc}llt das ganze Feld."))
             }
         }
     }

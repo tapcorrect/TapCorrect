@@ -195,6 +195,8 @@ static NSArray<TCApp *> *FoundApps();
 - (void)setWritesShortcuts:(BOOL)on { _settings.shortcuts = on; [self save]; }
 - (BOOL)compact { return _settings.compact; }
 - (void)setCompact:(BOOL)on { _settings.compact = on; [self save]; }
+- (BOOL)highlightMargin { return _settings.highlightMargin; }
+- (void)setHighlightMargin:(BOOL)on { _settings.highlightMargin = on; [self save]; }
 - (NSInteger)spelling { return static_cast<NSInteger>(_settings.spelling); }
 - (void)setSpelling:(NSInteger)value { _settings.spelling = Languages::SpellingFromValue(value); [self save]; }
 - (NSInteger)language { return static_cast<NSInteger>(_settings.language); }

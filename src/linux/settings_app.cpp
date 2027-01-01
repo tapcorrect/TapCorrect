@@ -332,6 +332,7 @@ public:
     AdwComboRow *LanguageRow() const { return _language; }
     AdwSwitchRow *HinglishRow() const { return _hinglish; }
     AdwSwitchRow *CompactRow() const { return _compact; }
+    AdwSwitchRow *MarginRow() const { return _margin; }
     GtkRange *Opacity(int which) const { return _opacity[which]; }
     GtkDropDown *SpellingChoice() const { return _spelling; }
     // Whether the search field stands above the list it searches.
@@ -943,9 +944,15 @@ private:
         _compact = SwitchRow(more, T("Compact bar", "Kompakte Leiste"),
             T("Smaller letters, less space around the words.", "Kleinere Schrift, weniger Platz um die W\xC3\xB6rter."),
             &LinuxSettings::compact);
-        g_signal_connect(_compact, "notify::active", G_CALLBACK(+[](GObject *, GParamSpec *, gpointer data) {
-            static_cast<SettingsWindow *>(data)->ShowLook();
-        }), this);
+        _margin = SwitchRow(more, T("Space around the highlighted word", "Abstand um das hervorgehobene Wort"),
+            T("Off: its color fills the whole field.", "Aus: Die Farbe f\xC3\xBCllt das ganze Feld."),
+            &LinuxSettings::highlightMargin);
+        for (AdwSwitchRow *row : { _compact, _margin })
+        {
+            g_signal_connect(row, "notify::active", G_CALLBACK(+[](GObject *, GParamSpec *, gpointer data) {
+                static_cast<SettingsWindow *>(data)->ShowLook();
+            }), this);
+        }
 
         _lookCss = gtk_css_provider_new();
         gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(_lookCss),
@@ -984,21 +991,34 @@ private:
         auto barCss = [&](const std::string &bar, const BarLook::Look &look, BarLook::Opacity seen) {
             const int opacity = seen.background;
             const BarLook::Palette &p = look.palette;
+            const std::string fill = BarLook::ToHex(look.active.fill);
+            // Filled: over the border and the lines on both sides too.
+            const std::string over = _settings.highlightMargin ? std::string()
+                : bar + " label.tc-active { box-shadow: 0 0 0 1px " + fill + "; }" + bar + " label.tc-active + .tc-line { background: "
+                    + fill + "; }";
             return bar + " { background: " + rgba(p.background, opacity) + "; border: 1px solid " + rgba(p.border, opacity)
                 + "; color: " + BarLook::ToHex(p.text) + "; }" + bar + " .tc-line { background: " + rgba(p.divider, opacity) + "; }"
                 + bar + " label.tc-active { background: " + BarLook::ToHex(look.active.fill) + "; color: "
                 + BarLook::ToHex(look.active.text) + "; }"
-                + bar + " label { opacity: " + share(seen.words) + "; }";
+                + bar + " label { opacity: " + share(seen.words) + "; }" + over;
         };
         std::string style =
             ".tc-preview { border: 1px solid alpha(currentColor, 0.15); border-radius: 12px; }"
             ".tc-preview > box { padding: 14px 6px; } .tc-page-light { background: #ffffff; } .tc-page-dark { background: #202024; }"
             ".tc-bar { border-radius: 10px; } .tc-line { min-width: 1px; }"
-            ".tc-bar label { margin: 4px; border-radius: 6px; }";
-        style += _settings.compact ? ".tc-bar label { padding: 2px 6px; min-width: 20px; font-size: 10pt; }"
-                                   : ".tc-bar label { padding: 6px 10px; min-width: 24px; font-size: 11pt; }";
+            ".tc-sample { border-radius: 6px; } .tc-sample label { padding: 1px 7px; }";
+        style += _settings.compact ? ".tc-bar label { min-width: 20px; font-size: 10pt; }" : ".tc-bar label { min-width: 24px; font-size: 11pt; }";
+        if (_settings.highlightMargin)
+        {
+            style += ".tc-bar label { margin: 4px; border-radius: 6px; } .tc-sample { padding: 2px; } .tc-sample label { border-radius: 4px; }";
+            style += _settings.compact ? ".tc-bar label { padding: 2px 6px; }" : ".tc-bar label { padding: 6px 10px; }";
+        }
+        else
+        {
+            style += ".tc-sample label { padding: 3px 9px; } .tc-sample label.tc-active { border-radius: 0 5px 5px 0; }";
+            style += _settings.compact ? ".tc-bar label { padding: 6px 10px; }" : ".tc-bar label { padding: 10px 14px; }";
+        }
         style +=
-            ".tc-sample { padding: 2px; border-radius: 6px; } .tc-sample label { padding: 1px 7px; border-radius: 4px; }"
             ".tc-tiles flowboxchild { padding: 0; }"
             "button.tc-tile { padding: 7px 2px 5px 2px; min-width: 0; border: 2px solid transparent; font-weight: normal; }"
             "button.tc-tile:checked { border-color: @accent_color; background: alpha(@accent_color, 0.12); }";
@@ -1564,6 +1584,7 @@ private:
     AdwSwitchRow *_autoDetect = nullptr;
     AdwSwitchRow *_hinglish = nullptr;
     AdwSwitchRow *_compact = nullptr;
+    AdwSwitchRow *_margin = nullptr;
     GtkRange *_opacity[2]{}; // the background's and the words'
     GtkDropDown *_spelling = nullptr;
     GtkWidget *_languageSearch = nullptr;
@@ -1716,7 +1737,7 @@ namespace
 
         using BarLook::Part;
         auto saved = [] { return LinuxSettings::Load(LinuxPaths::SettingsFile()).look; };
-        Check("a new user's bar is the classic one", SettingsText().find("compact=0\nopacity=100\nwordsopacity=100\ndesign=light\ncolor=accent\nstrongcolor=1") != std::string::npos,
+        Check("a new user's bar is the classic one", SettingsText().find("compact=0\nhighlightmargin=0\nopacity=100\nwordsopacity=100\ndesign=light\ncolor=accent\nstrongcolor=1") != std::string::npos,
             SettingsText());
         for (const BarLook::DesignInfo &info : BarLook::kDesigns)
         {
@@ -1776,6 +1797,10 @@ namespace
         Check("compact on", LinuxSettings::Load(LinuxPaths::SettingsFile()).compact, SettingsText());
         adw_switch_row_set_active(window.CompactRow(), FALSE);
         Check("compact off", !LinuxSettings::Load(LinuxPaths::SettingsFile()).compact, SettingsText());
+        adw_switch_row_set_active(window.MarginRow(), TRUE);
+        Check("the highlight with a margin", LinuxSettings::Load(LinuxPaths::SettingsFile()).highlightMargin, SettingsText());
+        adw_switch_row_set_active(window.MarginRow(), FALSE);
+        Check("and without", !LinuxSettings::Load(LinuxPaths::SettingsFile()).highlightMargin, SettingsText());
         Check("dark by GNOME's setting", IsDark("Adwaita", "prefer-dark") && !IsDark("Yaru-dark", "prefer-light"));
         Check("dark by the theme", IsDark("Yaru-blue-dark", "") && !IsDark("Yaru", "default"));
 

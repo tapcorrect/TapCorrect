@@ -238,22 +238,36 @@ struct X11Bar::State
                 cairo_line_to(cr, divider + 0.5, height);
             });
         }
+        SetColor(cr, palette.border, alpha);
+        line([&] { RoundedRect(cr, 0.5, 0.5, width - 0.5, height - 0.5, Bar::Scale(Bar::kCornerRadius, dpi)); });
+        const int active = middleActive ? 1 : -1;
+        const int pointed = hovered != active ? hovered : -1;
+        auto mark = [&](int index, Bar::Color color, double seen) {
+            if (index < 0)
+                return;
+            const Bar::Mark place = Bar::Highlight(layout, index, dpi, style.highlightMargin);
+            SetColor(cr, color, seen);
+            RoundedRect(cr, place.rect.left, place.rect.top, place.rect.right, place.rect.bottom, place.radius);
+            cairo_fill(cr);
+        };
+        // No border or line shows through a see-through highlight.
+        if (!style.highlightMargin)
+        {
+            cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+            mark(pointed, palette.background, alpha);
+            mark(active, palette.background, alpha);
+            cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+        }
         cairo_push_group(cr);
+        mark(pointed, palette.hover, 1);
+        mark(active, style.look.active.fill, 1);
         for (int i = 0; i < 3; ++i)
         {
             const Bar::Rect &segment = layout.segments[i];
-            bool active = i == 1 && middleActive;
-            if (active || i == hovered)
-            {
-                const Bar::Rect marked = Bar::Highlight(segment, dpi);
-                SetColor(cr, active ? style.look.active.fill : palette.hover);
-                RoundedRect(cr, marked.left, marked.top, marked.right, marked.bottom, Bar::Scale(Bar::kHighlightRadius, dpi));
-                cairo_fill(cr);
-            }
             PangoLayout *pango = TextLayout(cr, slots[i]);
             int textWidth = 0, textHeight = 0;
             pango_layout_get_pixel_size(pango, &textWidth, &textHeight);
-            SetColor(cr, active ? style.look.active.text : palette.text);
+            SetColor(cr, i == active ? style.look.active.text : palette.text);
             cairo_move_to(cr, segment.left + (segment.right - segment.left - textWidth) / 2,
                 segment.top + (segment.bottom - segment.top - textHeight) / 2);
             pango_cairo_show_layout(cr, pango);
@@ -261,8 +275,6 @@ struct X11Bar::State
         }
         cairo_pop_group_to_source(cr);
         cairo_paint_with_alpha(cr, style.opacity.words / 100.0);
-        SetColor(cr, palette.border, alpha);
-        line([&] { RoundedRect(cr, 0.5, 0.5, width - 0.5, height - 0.5, Bar::Scale(Bar::kCornerRadius, dpi)); });
 
         cairo_pop_group_to_source(cr);
         cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
