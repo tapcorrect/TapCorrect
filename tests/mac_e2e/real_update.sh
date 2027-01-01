@@ -32,12 +32,55 @@ ditto -x -k "$out/old.zip" /Applications
 xattr -r -w com.apple.quarantine "00c1;$(printf '%x' "$(date +%s)");Safari;" /Applications/TapCorrect.app
 xcrun clang++ -std=c++20 -fobjc-arc "$here/select_source.mm" -framework Carbon -framework Foundation -o "$out/select_source" || exit 1
 
+# What is in front, in words, without the name of who signed the app.
+signer="$(codesign -dvv /Applications/TapCorrect.app 2>&1 | sed -n 's/^Authority=Developer ID Application: \(.*\) (.*/\1/p')"
+seen() {
+    echo "seen  $1: $(script - 2>&1 <<'A' | tr '\n' ' ' | sed "s/${signer:-nobody}/<signer>/g" | cut -c 1-900
+set told to ""
+tell application "System Events"
+    set told to "front " & (name of first process whose frontmost is true)
+    repeat with one in (every process whose name is in {"TapCorrect", "CoreServicesUIAgent", "System Settings", "UserNotificationCenter", "universalAccessAuthWarn", "TextInputMenuAgent"})
+        set told to told & " | " & (name of one) & ", windows " & (count of windows of one)
+        repeat with w in windows of one
+            try
+                set told to told & " [" & (name of w) & "]"
+            end try
+            try
+                set told to told & " texts " & ((value of static texts of w) as text)
+            end try
+            try
+                set told to told & " buttons " & ((name of buttons of w) as text)
+            end try
+        end repeat
+    end repeat
+end tell
+return told
+A
+    )"
+    echo "seen  $1: runs from $(ps -axo comm= | grep 'TapCorrect.app/Contents/MacOS/TapCorrect$' | sed 's|/private/var/folders/.*/AppTranslocation/.*|a place of its own (translocated)|' | tr '\n' ' ')"
+}
+until_true() { # seconds, command
+    local end=$((SECONDS + $1)); shift
+    until "$@"; do [ $SECONDS -lt $end ] || return 1; sleep 1; done
+}
+set_up_in_front() {
+    [ "$(script -e 'tell application "System Events" to get (name of first process whose frontmost is true) & (count of windows of process "TapCorrect")' 2> /dev/null)" == "TapCorrect1" ]
+}
+there() { [ -n "$(version "$place" 2> /dev/null)" ]; }
+allowed() { perl -e 'alarm 20; exec @ARGV' "$out/select_source" - "$id" enable | grep -q 'enabled already'; }
+
 open -a /Applications/TapCorrect.app
-sleep 10
+until_true 60 set_up_in_front || echo "seen  the set-up did not come to the front"
+sleep 2
+seen "before the first Return"
 press 36
-sleep 8
+until_true 20 there || echo "seen  no input method after the first Return"
+sleep 6
+seen "before the second Return"
 press 36
 sleep 6
+seen "after the second Return"
+check "The input method is allowed" "$(allowed && echo yes)" "yes"
 script -e 'tell application "System Events" to keystroke "q" using command down'
 pkill -x "System Settings" || true
 check "The old version is installed" "$(version "$place") $(version /Applications/TapCorrect.app)" "$old $old"
