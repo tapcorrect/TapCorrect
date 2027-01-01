@@ -127,11 +127,7 @@ def main():
     print('before typing:', {k: v for k, v in helper.bar().items() if k in ('source', 'focus', 'ibus', 'scale')}, flush=True)
     text = lambda: view.get_buffer().get_property('text')  # noqa: E731
 
-    helper.type('ich habe gewchselt')
-    pump(0.6)
-    bar = helper.bar()
-    went = bar['hides']
-    helper.type(' wo')
+    helper.type('wo')
     pump(0.6)
     before = helper.bar()
     for letter in 'hnung':
@@ -139,8 +135,10 @@ def main():
         pump(0.15)
     after = helper.bar()
     check('the bar stays from letter to letter', before['visible'] and after['visible'] and before['slots'] != after['slots']
-          and before['hides'] == after['hides'], (went, before['hides'], after['hides']))
-    helper.key(Gdk.KEY_Escape)
+          and before['hides'] == after['hides'], (before['hides'], after['hides']))
+    # Cleared as a chat does it, on Enter.
+    helper.key(Gdk.KEY_Return)
+    pump(0.1)
     view.get_buffer().set_text('')
     pump(0.6)
     helper.type('ich habe gewchselt')

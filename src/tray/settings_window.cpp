@@ -91,7 +91,6 @@ namespace
         kIdLanguageSearch,
         kIdLookPreview,
         kIdCompactSwitch,
-        kIdMarginSwitch,
         kIdOpacitySlider,
         kIdSetupBack,
         kIdSetupNext,
@@ -100,11 +99,14 @@ namespace
         kIdWordsOpacitySlider,
         // New ones go here: the sandbox test finds the controls by number.
         kIdSentenceStarts,
+        kIdMarginSwitch,
         kIdDesignBase = 200,
         kIdColorBase = 220,
         kIdKeyFieldBase = 300,
         kIdWrittenBase = 400,
     };
+    // A control put in between would move every number after it.
+    static_assert(kIdOpacitySlider == 138 && kIdSetupNext == 140 && kIdSetupAgain == 142 && kIdWordsOpacitySlider == 143);
 
     // Sizes in pixels at 96 DPI.
     constexpr int kClientWidth = 780;
