@@ -26,6 +26,8 @@ for tool in ax_names:ApplicationServices select_source:Carbon; do
 done
 names() { # what, process id
     "$out/ax_names" "$2" > "$out/names-$1.txt"
+    # What keeps it busy, if it doesn't answer.
+    grep -q "no window" "$out/names-$1.txt" && sample "$2" 3 -file "$out/busy-$1.txt" > /dev/null 2>&1
     check "$1: every control has a name of its own" "$(grep '^PROBLEM' "$out/names-$1.txt" | sort | uniq -c | tr '\n' ';')" ""
 }
 
@@ -135,9 +137,17 @@ A
 }
 listen typing
 type_slowly "I saw teh "
-sleep 1
-type_slowly "<"
 stop_listening typing
+check "While typing: the bar is no dialog to VoiceOver" "$(grep -c dialog "$out/said-typing.txt")" "0"
+check "While typing: the text isn't read again" "$(grep -c 'edit text Insertion' "$out/said-typing.txt")" "0"
+check "While typing: the corrected word is read out" "$(grep -c '^the$' "$out/said-typing.txt")" "1"
+listen back
+type_slowly "<"
+sleep 1
+stop_listening back
+listen next
+type_slowly " wonderful "
+stop_listening next
 screencapture -x "$out/typing.png" || true
 "$voiceover/VoiceOver" quit > /dev/null 2>&1 || pkill -x VoiceOver || true
 

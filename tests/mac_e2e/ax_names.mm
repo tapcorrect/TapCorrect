@@ -73,10 +73,12 @@ int main(int argc, char **argv)
     @autoreleasepool
     {
         AXUIElementRef app = AXUIElementCreateApplication(argc > 1 ? atoi(argv[1]) : 0);
-        NSArray *windows = Ask(app, @"AXWindows");
+        CFTypeRef found = nullptr;
+        const AXError error = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &found);
+        NSArray *windows = CFBridgingRelease(found);
         if (windows.count == 0)
         {
-            printf("PROBLEM no window\n");
+            printf("PROBLEM no window (error %d)\n", error);
             return 1;
         }
         for (id window in windows)

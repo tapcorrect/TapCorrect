@@ -197,6 +197,7 @@ struct ShortcutsPage: View {
                             Text(shortcut.typed)
                             Text(shortcut.expansion).font(.callout).foregroundStyle(.secondary)
                         }
+                        .accessibilityElement(children: .combine)
                         Spacer()
                         Text(shortcut.note).foregroundStyle(.tertiary)
                         TrashButton(help: T("Remove", "Entfernen"), what: shortcut.typed) { model.change { $0.removeShortcut(shortcut) } }
