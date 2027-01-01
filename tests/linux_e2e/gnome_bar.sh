@@ -66,9 +66,6 @@ if [ -n "${TC_ORCA:-}" ]; then
     unset NO_AT_BRIDGE
     gsettings set org.gnome.desktop.interface toolkit-accessibility true
     sed -i 's/language=de/language=en/' "$XDG_CONFIG_HOME/tapcorrect/settings.conf"
-    # Speaks into nothing.
-    mkdir -p "$XDG_CONFIG_HOME/speech-dispatcher"
-    printf 'AddModule "dummy" "sd_dummy" ""\nDefaultModule dummy\n' >"$XDG_CONFIG_HOME/speech-dispatcher/speechd.conf"
 fi
 if $installed; then
     gsettings set org.gnome.shell enabled-extensions "['tapcorrect-test@tapcorrect.com']"
@@ -97,10 +94,13 @@ dbus-run-session -- bash -c '
     export WAYLAND_DISPLAY=wayland-0 GDK_BACKEND=wayland
     sleep 1
     if [ -n "${TC_ORCA:-}" ]; then
-        orca --replace --debug-file "$TC_OUT/orca.log" >"$TC_OUT/orca-output.log" 2>&1 &
-        sleep 8
+        # Without a speech server it only writes down what it would say.
+        PYTHONFAULTHANDLER=1 orca --replace --debug-file "$TC_OUT/orca.log" >"$TC_OUT/orca-output.log" 2>&1 &
+        reader=$!
+        sleep 7
+        grep -q "ORCA: Initialized" "$TC_OUT/orca.log" || { echo "Orca hangs"; kill -ABRT $reader; sleep 1; tail -40 "$TC_OUT/orca-output.log"; }
         python3 "$TC_HERE/orca_speech.py" "$TC_OUT" || code=1
-        kill %% 2>/dev/null || true
+        kill $reader 2>/dev/null || true
     else
         python3 "$TC_HERE/gnome_bar.py" "$TC_OUT" || code=1
     fi

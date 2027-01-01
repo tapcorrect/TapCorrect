@@ -1,4 +1,5 @@
 #include "candidate_window.h"
+#include "spoken_word.h"
 
 #include "bar_alpha.h"
 #include "bar_geometry.h"
@@ -471,6 +472,20 @@ void CandidateWindow::Paint(HDC hdc, uint32_t *pixels, Part part)
     SelectObject(hdc, oldFont);
 }
 
+void CandidateWindow::SayAloud(const std::wstring &before, const std::wstring &after)
+{
+    if (!SpokenWord::IsWanted())
+        return;
+    std::wstring word = SpokenWord::ToSay(before, after);
+    if (word.empty())
+        return;
+    EnsureWindow();
+    if (_hwnd == nullptr)
+        return;
+    _toSay.push_back(std::move(word));
+    PostMessageW(_hwnd, kSayAloud, 0, 0);
+}
+
 LRESULT CandidateWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
 {
     switch (msg)
@@ -525,6 +540,15 @@ LRESULT CandidateWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         int index = HitTest(pt);
         if (index >= 0 && _clickHandler)
             _clickHandler(index);
+        return 0;
+    }
+    case kSayAloud:
+    {
+        // Taken out first: what is said can let other messages in.
+        std::vector<std::wstring> words;
+        words.swap(_toSay);
+        for (const std::wstring &word : words)
+            SpokenWord::Say(_hwnd, word);
         return 0;
     }
     case kSegmentQuery:

@@ -61,9 +61,15 @@ foreach ($app in $Apps) {
     $marks = if (Test-Path "C:\results\marks-$app.txt") { @(Get-Content "C:\results\marks-$app.txt") } else { @() }
     Write-Host "== $app"
     for ($i = 0; $i -lt $marks.Count - 1; $i++) {
-        $from, $what = $marks[$i].Split(" ", 2)
+        $from, $what = $marks[$i].Split(" ", 2) # the time, the step
         $to = $marks[$i + 1].Split(" ", 2)[0]
         $said = @($entries | Where-Object { $_.Where -like "speech.speech.speak*" -and $_.Time -ge $from -and $_.Time -lt $to } | ForEach-Object { $_.Text -replace "LangChangeCommand \('[^']*'\),? ?", "" })
+        # The word that stands there now is told, once.
+        $wanted = @{ "on: Space" = "the"; "on: Backspace" = "teh" }[$what]
+        if ($wanted) {
+            $times = @($said | Where-Object { $_ -match "Speaking \['$wanted'" }).Count
+            Write-Host "$(if ($times -eq 1) { 'PASS' } else { 'FAIL'; $code = 1 })  ${app}: '$wanted' is heard at '$what' ($times times)"
+        }
         if ($what -notlike "*: end") { Write-Host "$what`n      $($said -join "`n      ")" }
     }
 }

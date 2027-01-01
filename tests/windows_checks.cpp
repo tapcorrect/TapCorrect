@@ -19,6 +19,7 @@
 #include "../src/tip/brake.h"
 #include "../src/typing/typed_keys.h"
 #include "../src/ui/candidate_window.h"
+#include "../src/ui/spoken_word.h"
 #include "../src/tray/entry_watch.h"
 #include "../src/tray/installer_file.h"
 #include "../src/tray/last_check.h"
@@ -769,8 +770,18 @@ static void TestModuleVersion()
     RemoveDirectoryW(own.c_str());
 }
 
+void TestSpokenWord()
+{
+    Check(L"spoken word: the correction, without its space", SpokenWord::ToSay(L"teh", L"the ") == L"the");
+    Check(L"spoken word: the typed word brought back", SpokenWord::ToSay(L"the ", L"teh") == L"teh");
+    Check(L"spoken word: two words out of one", SpokenWord::ToSay(L"ofthe", L"of the ") == L"of the");
+    Check(L"spoken word: nothing for a capital, it sounds the same", SpokenWord::ToSay(L"hello", L"Hello ").empty());
+    Check(L"spoken word: nothing for a space only", SpokenWord::ToSay(L"the", L"the ").empty());
+}
+
 void RunWindowsChecks()
 {
+    TestSpokenWord();
     CheckBarPicture();
     CheckOwnFrame();
     CheckSeeThroughHighlight();

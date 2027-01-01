@@ -1910,6 +1910,7 @@ bool TextService::ApplyKeyAtCaret(KeyAction action, wchar_t trailing, int letter
                 // The undo record (an immediate Backspace reverts it), and
                 // what the word became.
                 self->_session.KeyApplied(plan, trailing, keyPasses);
+                self->_caretOverlay.SayAloud(plan.word, plan.chosen);
             };
             steps->Step(ec);
             self->NoteOwnEdit(ec, *steps);
@@ -2063,6 +2064,7 @@ bool TextService::AcceptCandidate(int index, wchar_t trailing)
             return;
         st.PlaceCaret(ec);
         self->_session.Accepted(plan);
+        self->_caretOverlay.SayAloud(plan.original, plan.replacement);
     };
 
     bool queued = RunSteps(steps);
@@ -2104,10 +2106,12 @@ bool TextService::RevertLastCorrection()
         if (range != nullptr)
             st.range = TakeRef(range);
     };
-    steps->done = [](TfEditCookie ec, StepwiseReplace &st, bool ok)
+    steps->done = [self = HoldRef(this), written, original](TfEditCookie ec, StepwiseReplace &st, bool ok)
     {
-        if (ok)
-            st.PlaceCaret(ec);
+        if (!ok)
+            return;
+        st.PlaceCaret(ec);
+        self->_caretOverlay.SayAloud(written, original);
     };
 
     // Before the steps run: when they run synchronously, the refresh they
