@@ -97,12 +97,17 @@ export default class TestHelper extends Extension {
 
     Bar() {
         const popup = IBusManager.getIBusManager()._candidatePopup;
+        if (this._hides === undefined) {
+            this._hides = 0;
+            popup.connect('hide', () => ++this._hides);
+        }
         const area = popup._candidateArea;
         const slots = area._candidateBoxes
             .filter(slot => slot.visible)
             .map(slot => ({text: slot._candidateLabel.text, ...box(slot)}));
         return JSON.stringify({
             visible: popup.visible,
+            hides: this._hides ?? 0, // how often it went since the first call
             styled: popup.has_style_class_name('tapcorrect-bar'),
             popup: box(popup),
             cursor: box(popup._dummyCursor),

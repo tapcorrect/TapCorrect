@@ -93,6 +93,7 @@ struct X11Bar::State
     int dpi = 96;
     int hovered = -1;
     bool mapped = false;
+    unsigned hides = 0; // how often it went, for the tests
     int shapedWidth = 0;
     int shapedHeight = 0;
     std::function<void(int)> clicked;
@@ -297,7 +298,7 @@ struct X11Bar::State
         text += "\ncolors=" + color(style.look.active.fill) + "," + color(style.look.active.text);
         text += "\npalette=" + color(style.look.palette.background) + "," + color(style.look.palette.text);
         text += "\ncaret=" + std::to_string(caret.left) + " " + std::to_string(caret.top) + " " + std::to_string(caret.right) + " "
-            + std::to_string(caret.bottom) + "\n";
+            + std::to_string(caret.bottom) + "\nhides=" + std::to_string(hides) + "\n";
         XChangeProperty(display, window, testProperty, utf8, 8, PropModeReplace,
             reinterpret_cast<const unsigned char *>(text.data()), static_cast<int>(text.size()));
     }
@@ -533,6 +534,7 @@ void X11Bar::Hide()
         return;
     XUnmapWindow(s.display, s.window);
     s.mapped = false;
+    ++s.hides;
     s.hovered = -1;
     XFlush(s.display);
 }

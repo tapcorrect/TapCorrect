@@ -452,6 +452,15 @@ def window_bar(d):
         file.write('color=green\n')
     # Room above the caret: the window away from the screen's top left.
     move('tapcorrect-e2e', 300, 300)
+    d.start(); d.type('1 wo')
+    d.bar()
+    before = d.window.state()
+    for letter in 'nderful':
+        d.type(letter)
+    d.bar()
+    after = d.window.state()
+    d.check('own bar: stays from letter to letter', before is not None and after is not None and
+            before['slots'] != after['slots'] and before['hides'] == after['hides'], before and before['hides'], after and after['hides'])
     d.start(); d.type('1 teh')
     d.bar()
     state, box = d.window.state(), d.window.geometry()

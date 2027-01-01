@@ -130,6 +130,22 @@ def main():
     helper.type('ich habe gewchselt')
     pump(0.6)
     bar = helper.bar()
+    went = bar['hides']
+    helper.type(' wo')
+    pump(0.6)
+    before = helper.bar()
+    for letter in 'hnung':
+        helper.type(letter)
+        pump(0.15)
+    after = helper.bar()
+    check('the bar stays from letter to letter', before['visible'] and after['visible'] and before['slots'] != after['slots']
+          and before['hides'] == after['hides'], (went, before['hides'], after['hides']))
+    helper.key(Gdk.KEY_Escape)
+    view.get_buffer().set_text('')
+    pump(0.6)
+    helper.type('ich habe gewchselt')
+    pump(0.6)
+    bar = helper.bar()
     # "ich" at the start of the text is capitalized, as on Windows.
     check('typed through GNOME', text() == 'Ich habe gewchselt', repr(text()))
     check('the bar shows', bar['visible'])

@@ -201,6 +201,19 @@ clear_textedit
 keys "I saw teh^ "
 check "TextEdit: Esc keeps the word" "$(textedit)" "I saw teh "
 clear_textedit
+# Not even for a moment gone between two letters.
+check_steady() { # app name
+    keys "wo"
+    "$out/bar_window" watch 6 > "$out/steady.txt" &
+    local watching=$!
+    sleep 0.5
+    keys "nderful"
+    wait "$watching"
+    check "$1: the bar stays from letter to letter" "$(cat "$out/steady.txt")" "stayed"
+}
+clear_textedit
+check_steady TextEdit
+clear_textedit
 # The bar's three words side by side: its middle, and a third from the end.
 click_bar() { # how far along, in percent
     "$out/bar_window" | head -1 | { read -r x y width height && "$out/click" $((x + width * $1 / 100)) $((y + height / 2)); }
@@ -296,6 +309,8 @@ browser_checks() { # app name, its process, name for the pictures, the word type
     keys " and $4, yes"
     check "$1: a comma corrects, the word given back stays" "$(title "$2")" "[I saw $4 and $5, yes]"
     picture "$3-end"
+    keys " "
+    check_steady "$1"
 }
 # As somebody signs in: a text field, Tab, the password, Tab, a text field,
 # back into the password and the window closed from there. Nobody chooses
