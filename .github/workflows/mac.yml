@@ -1,10 +1,11 @@
-# The Mac front end, an experiment: builds it with the engine's unit tests
-# on a Mac and types into real apps there. The pictures and logs are kept.
+# The Mac front end: builds it with the engine's unit tests
+# on a Mac and types into real apps there. A push to "mac-voice" only checks
+# what VoiceOver gets. The pictures and logs are kept.
 name: Mac
 
 on:
   push:
-    branches: [mac]
+    branches: [mac, mac-voice]
   workflow_dispatch:
 
 permissions:
@@ -34,9 +35,13 @@ jobs:
         run: |
           if arch -x86_64 /usr/bin/true; then ./build/x86_64/bin/prediction_tests; else echo "::warning::no Rosetta here, Intel not tested"; fi
       - name: Typing in real apps
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref_name != 'mac-voice' }}
         timeout-minutes: 32
         run: bash tests/mac_e2e/run.sh build/TapCorrect.app mac-e2e test-updates
+      - name: Names and VoiceOver
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.ref_name == 'mac-voice' }}
+        timeout-minutes: 20
+        run: bash tests/mac_e2e/voice.sh build/TapCorrect.app mac-e2e
       - uses: actions/upload-artifact@v7
         if: always()
         with:
