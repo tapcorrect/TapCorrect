@@ -41,6 +41,7 @@ and web editors.
   Hinglish (Hindi in Latin letters) is left as you type it when ticked, by
   default in India.
   [Which languages are tested](docs/LANGUAGES.md), and which aren't supported.
+- **[What's new](https://tapcorrect.com/en/whats-new):** every update in a few plain words.
 - **Stays out of the way:** never in password, URL, e-mail or number
   fields; an app can be excluded with one click in the tray menu; Ctrl+Shift+Q turns it
   off, Ctrl+Shift+W switches the language.
@@ -72,7 +73,8 @@ After installing, TapCorrect runs in the notification area. Its menu has
 on/off, the language and a one-click switch for the app you were just in;
 "Settings..." opens a window with the rest: start with Windows, the bar,
 language detection, the look of the bar (ten designs or your own colours, the
-opacity of the background and of the words, compact), excluded apps, learned words and updates. A new user first sees a short
+opacity of the background and of the words, compact, space around the
+highlighted word), excluded apps, learned words and updates. A new user first sees a short
 setup: languages, then the look. Menu and window are in German on a German Windows, otherwise in
 English.
 
@@ -223,6 +225,8 @@ im Deutschen und automatischer Spracherkennung. Auf Wunsch schreibt es auch Kür
 `Mit freundlichen Grüßen`, eigene Kürzel trägst du in den Einstellungen ein.
 
 ![TapCorrect korrigiert beim Tippen](docs/demo-de.gif)
+
+**[Was ist neu?](https://tapcorrect.com/neu)** Jedes Update kurz in normaler Sprache.
 
 **Linux:** getestet mit Ubuntu 24.04 (64 Bit, normaler Desktop). Paket von
 [tapcorrect.com/download](https://tapcorrect.com/download#linux) laden, mit

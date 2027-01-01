@@ -437,6 +437,13 @@ def move(title, x, y):
     time.sleep(0.3)
 
 
+def pixel(x, y):
+    """A point of the screen: '31 138 60'."""
+    color = subprocess.run(['import', '-window', 'root', '-crop', f'1x1+{x}+{y}', '-depth', '8', 'rgb:-'],
+                           capture_output=True, check=True).stdout
+    return ' '.join(str(channel) for channel in color[:3])
+
+
 def window_bar(d):
     """The engine's own bar: place, hover, look, and that the panel has
     nothing to draw (no second list next to it)."""
@@ -445,6 +452,15 @@ def window_bar(d):
         file.write('color=green\n')
     # Room above the caret: the window away from the screen's top left.
     move('tapcorrect-e2e', 300, 300)
+    d.start(); d.type('1 wo')
+    d.bar()
+    before = d.window.state()
+    for letter in 'nderful':
+        d.type(letter)
+    d.bar()
+    after = d.window.state()
+    d.check('own bar: stays from letter to letter', before is not None and after is not None and
+            before['slots'] != after['slots'] and before['hides'] == after['hides'], before and before['hides'], after and after['hides'])
     d.start(); d.type('1 teh')
     d.bar()
     state, box = d.window.state(), d.window.geometry()
@@ -509,6 +525,8 @@ def window_bar(d):
             ('design=light\ncolor=green\nstrongcolor=1\n', '224 224 227,28 28 30', '31 138 60,255 255 255'),
             ('design=dark\n', '36 36 40,240 240 243', '31 138 60,255 255 255'),
             ('design=own\nownbackground=#fff0c0\nowntext=#402000\nownhighlight=#802000\n', '255 240 192,64 32 0', '128 32 0,255 255 255'),
+            ('ownframe=#c81e00\n', '255 240 192,64 32 0', '128 32 0,255 255 255'),
+            ('highlightmargin=1\n', '255 240 192,64 32 0', '128 32 0,255 255 255'),
             ('compact=1\n', '255 240 192,64 32 0', '128 32 0,255 255 255')]:
         with open(SETTINGS, 'a') as file:
             file.write(lines)
@@ -521,6 +539,19 @@ def window_bar(d):
         x, y, width, height = d.window.geometry()
         if name == 'compact=1':
             d.check('own bar: compact is smaller', width < normal[0] and height < normal[1], normal, (width, height))
+        # The color up to the border and the lines, or with a margin: above
+        # the letters at the middle word's left edge, and inside.
+        if state is not None:
+            left, right = state['segments'][1]
+            fill = state['colors'].split(',')[0]
+            frame = [pixel(x + dx, y + dy) for dx, dy in [(left + 9, 0), (left + 9, height - 1), (left, 11), (right, 11)]]
+            at = {spot: pixel(x + dx, y + dy) == fill for spot, dx, dy in
+                  [('top', left + 9, 1), ('bottom', left + 9, height - 2), ('left', left + 1, 11), ('right', right - 1, 11), ('inside', left + 9, 11)]}
+            reached = {spot for spot, there in at.items() if there}
+            d.check(f'own bar: {name}, where the color ends', fill not in frame and
+                    reached == ({'inside'} if 'margin' in lines or name == 'compact=1' else set(at)), '', (at, frame))
+            if 'ownframe' in lines:
+                d.check('own bar: the frame in its own color', frame == ['200 30 0'] * 4, '200 30 0', frame)
         normal = width, height
         if shots:
             subprocess.run(['import', '-window', 'root', '-crop', f'{width + 40}x{height + 40}+{x - 20}+{y - 20}',

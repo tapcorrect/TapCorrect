@@ -27,6 +27,7 @@
 #include "../src/common/star_hint.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
 #include <sddl.h>
 #include <shellapi.h>
@@ -668,7 +669,7 @@ static void CheckSeeThroughLetters()
         auto ink = [&](BarLook::Opacity opacity, UINT dpi)
         {
             CandidateWindow bar;
-            bar.SetAppearance({ palette, BarLook::ActiveFrom(Bar::kActive) }, false, opacity);
+            bar.SetAppearance({ palette, BarLook::ActiveFrom(Bar::kActive) }, false, opacity, false);
             bar.SetCandidates(L"\"mach\"", L"machen", L"macht", false);
             SIZE size{};
             const std::vector<uint32_t> picture = bar.Picture(dpi, size);
@@ -682,7 +683,7 @@ static void CheckSeeThroughLetters()
         // Without a background gray letters stay gray, no colored edges.
         {
             CandidateWindow bar;
-            bar.SetAppearance({ palette, BarLook::ActiveFrom(Bar::kActive) }, false, { 0, 100 });
+            bar.SetAppearance({ palette, BarLook::ActiveFrom(Bar::kActive) }, false, { 0, 100 }, false);
             bar.SetCandidates(L"\"mach\"", L"machen", L"macht", false);
             SIZE size{};
             int colored = 0;
@@ -697,6 +698,97 @@ static void CheckSeeThroughLetters()
             Check(L"bar opacity: letters as heavy as in a solid bar, " + std::to_wstring(solid) + L" and " + std::to_wstring(clear), clear > solid * 0.9 && clear < solid * 1.25);
         }
     }
+}
+
+// The bar of a user who never changed its look, pixel by pixel at 100 %: the
+// classic colors, and the highlight over its whole segment or with a margin.
+static void CheckBarPicture()
+{
+    constexpr uint32_t kBack = 0xE0E0E3, kLine = 0xCDCDD1, kBorder = 0xD2D2D6, kBlue = 0x0078D4, kWhite = 0xFFFFFF;
+    const BarLook::Look look = BarLook::Resolve({}, false, Bar::Color{ 0, 120, 212 });
+    for (BarLook::Opacity opacity : { BarLook::Opacity{}, BarLook::Opacity{ 0, 100 } })
+        for (bool margin : { false, true })
+        {
+            CandidateWindow bar;
+            bar.SetAppearance(look, false, opacity, margin);
+            bar.SetCandidates(L"\"teh\"", L"the", L"then", true);
+            SIZE size{};
+            const std::vector<uint32_t> picture = bar.Picture(96, size);
+            const std::wstring name = std::wstring(L"bar picture, ") + (margin ? L"with a margin, " : L"filled, ")
+                + (opacity.SeeThrough() ? L"see-through: " : L"solid: ");
+            Check(name + L"there is one", size.cx > 0 && !picture.empty());
+            if (picture.empty())
+                continue;
+            auto at = [&](int x, int y) { return picture[static_cast<size_t>(y * size.cx + x)] & 0xFFFFFF; };
+            // The blue in a row above the letters, below its round corners.
+            const int row = 11, middle = size.cx / 2;
+            int left = middle, right = middle;
+            while (left > 0 && at(left - 1, row) == kBlue)
+                --left;
+            while (right + 1 < size.cx && at(right + 1, row) == kBlue)
+                ++right;
+            int top = row, bottom = row;
+            while (top > 0 && at(middle, top - 1) == kBlue)
+                --top;
+            while (bottom + 1 < size.cy && at(left + 8, bottom + 1) == kBlue)
+                ++bottom;
+            Check(name + L"the word in white", std::any_of(picture.begin(), picture.end(), [](uint32_t p) { return (p & 0xFFFFFF) == kWhite; }));
+            if (margin)
+            {
+                Check(name + L"the blue keeps off the edges", top == Bar::kHighlightInset && bottom == size.cy - 1 - Bar::kHighlightInset);
+                if (!opacity.SeeThrough())
+                    Check(name + L"border, lines and background are gray", at(middle, 0) == kBorder && at(left - 4, row) == kLine &&
+                        at(right + 5, row) == kLine && at(left - 1, row) == kBack);
+            }
+            else
+            {
+                Check(name + L"the blue ends at the border", top == 1 && bottom == size.cy - 2);
+                if (!opacity.SeeThrough())
+                    Check(name + L"the gray line goes around the blue", at(left - 1, row) == kLine && at(right + 1, row) == kLine &&
+                        at(middle, 0) == kBorder && at(middle, size.cy - 1) == kBorder && at(left - 2, row) == kBack && at(right + 2, row) == kBack);
+            }
+        }
+}
+
+// A highlight half seen is the same in every row.
+static void CheckOwnFrame()
+{
+    BarLook::Choice choice;
+    choice.design = BarLook::kOwn;
+    choice.ownFrame = Bar::Color{ 200, 30, 0 };
+    CandidateWindow bar;
+    bar.SetAppearance(BarLook::Resolve(choice, false, Bar::Color{ 0, 120, 212 }), false, {}, false);
+    bar.SetCandidates(L"\"teh\"", L"the", L"then", true);
+    SIZE size{};
+    const std::vector<uint32_t> picture = bar.Picture(96, size);
+    // Above and below the highlight, and as the two lines beside it.
+    auto framed = [&](int x, int y) { return !picture.empty() && (picture[static_cast<size_t>(y * size.cx + x)] & 0xFFFFFF) == 0xC81E00; };
+    int lines = 0;
+    for (int x = 1; x < size.cx - 1; ++x)
+        lines += framed(x, size.cy / 2 - 12);
+    Check(L"bar picture: an own frame goes all around", framed(size.cx / 2, 0) && framed(size.cx / 2, size.cy - 1) &&
+        framed(0, size.cy / 2) && framed(size.cx - 1, size.cy / 2));
+    Check(L"bar picture: and is the lines' color", lines == 2);
+}
+
+static void CheckSeeThroughHighlight()
+{
+    CandidateWindow bar;
+    bar.SetAppearance(BarLook::Resolve({}, false, Bar::Color{ 0, 120, 212 }), false, { 100, 50 }, false);
+    bar.SetCandidates(L"\"teh\"", L"the", L"then", true);
+    SIZE size{};
+    const std::vector<uint32_t> picture = bar.Picture(96, size);
+    int widest = 0;
+    for (int y = 1; y < 11 && !picture.empty(); ++y)
+    {
+        // As wide in every row as in the one inside.
+        int same = 0;
+        for (int x = 20; x < size.cx - 20; ++x)
+            same += picture[static_cast<size_t>(y * size.cx + x)] == picture[static_cast<size_t>(10 * size.cx + size.cx / 2)];
+        widest = y == 1 ? same : widest;
+        Check(L"bar picture: a see-through highlight is one color", same > 40 && same == widest);
+    }
+    Check(L"bar picture: a see-through highlight", !picture.empty());
 }
 
 // The name of the installed text service's file (current.txt): from a file on
@@ -740,6 +832,9 @@ static void TestModuleVersion()
 
 void RunWindowsChecks()
 {
+    CheckBarPicture();
+    CheckOwnFrame();
+    CheckSeeThroughHighlight();
     CheckSeeThroughLetters();
     // Never into a real diagnostics file (a running tray may have
     // recording on).

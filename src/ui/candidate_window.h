@@ -37,7 +37,7 @@ public:
 
     // The colors, the compact size, and how much of the background and of the
     // words is seen. Takes effect on the next ShowAt.
-    void SetAppearance(const BarLook::Look &look, bool compact, BarLook::Opacity opacity);
+    void SetAppearance(const BarLook::Look &look, bool compact, BarLook::Opacity opacity, bool highlightMargin);
 
     // The bar as it would be drawn, without a window: 0x..RRGGBB, with alpha
     // (premultiplied) when it is see-through.
@@ -47,6 +47,9 @@ public:
     // to caretRect, which must be in screen coordinates.
     void ShowAt(const RECT &caretRect);
     void Hide();
+    // Hides it a moment from now unless ShowAt comes first: for a letter
+    // whose place the app can't say yet, so the bar doesn't blink with it.
+    void HideSoon();
     bool IsVisible() const { return _hwnd != nullptr && IsWindowVisible(_hwnd); }
     // Hides it from any thread, without waiting for the one that owns the
     // window - for the host window's thread, which isn't always that one.
@@ -89,9 +92,10 @@ private:
     std::array<std::wstring, 3> _candidates;
     bool _middleActive;
     bool _mirrored = false;
-    std::array<int, 2> _dividers{};
+    Bar::Layout _layout;
     BarLook::Look _look{ BarLook::kLight, BarLook::ActiveFrom(Bar::kActive) };
     bool _compact = false;
+    bool _highlightMargin = false;
     BarLook::Opacity _opacity;
     std::array<RECT, 3> _segmentRects; // client-relative, valid after Layout()
     SIZE _barSize;

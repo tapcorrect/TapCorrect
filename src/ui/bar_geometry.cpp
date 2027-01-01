@@ -44,10 +44,17 @@ namespace Bar
         return layout;
     }
 
-    Rect Highlight(const Rect &segment, int dpi)
+    Mark Highlight(const Layout &layout, int index, int dpi, bool margin)
     {
+        Rect rect = layout.segments[static_cast<size_t>(index)];
+        if (!margin)
+        {
+            // Inside the border and the lines: a segment's first pixel is
+            // the border or the line on its left.
+            return { { rect.left + 1, rect.top + 1, rect.right < layout.size.width ? rect.right : rect.right - 1, rect.bottom - 1 }, 0 };
+        }
         const int inset = Scale(kHighlightInset, dpi);
-        return { segment.left + inset, segment.top + inset, segment.right - inset, segment.bottom - inset };
+        return { { rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset }, Scale(kHighlightRadius, dpi) };
     }
 
     Point Place(const Rect &caret, Size bar, const Rect &workArea, int dpi, bool compact)

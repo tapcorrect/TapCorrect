@@ -26,7 +26,8 @@ namespace Bar
     // The gap between the bar and the caret.
     constexpr int kMargin = 10;
     constexpr int kCornerRadius = 10;
-    // The highlight stays this far from its segment's edges.
+    // The highlight with a margin: this far from its segment's edges, its
+    // own corners round.
     constexpr int kHighlightInset = 4;
     constexpr int kHighlightRadius = 6;
 
@@ -84,8 +85,15 @@ namespace Bar
     Layout LayOut(const std::array<Size, 3> &textSizes, int dpi, bool mirrored = false, bool compact = false);
 
     // Where the color of a segment goes: the word Space takes, the one under
-    // the mouse.
-    Rect Highlight(const Rect &segment, int dpi);
+    // the mouse. It fills the segment, over the bar's border and the lines on
+    // both sides, or keeps a margin. Drawn after border and lines, the word
+    // Space takes last; the bar's own round corners cut it off.
+    struct Mark
+    {
+        Rect rect;
+        int radius = 0;
+    };
+    Mark Highlight(const Layout &layout, int index, int dpi, bool margin = false);
 
     // The bar's top left: centered above the caret, below it when there
     // is no room above, kept inside the work area left and right.

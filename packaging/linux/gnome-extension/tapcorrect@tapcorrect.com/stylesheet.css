@@ -1,7 +1,7 @@
 /* The same bar as on Windows (src/ui/candidate_window.cpp): rounded, a thin
-   border and lines, no shadow, a color with a margin around it behind the
-   word Space takes. The colors here are the classic ones; those the user
-   picked come from the engine on top of them (extension.js).
+   border and lines, no shadow, a color filling the field of the word Space
+   takes up to them, or with a margin around it. The colors here are the
+   classic ones; those the user picked come from the engine on top of them (extension.js).
    The shell draws the popup's background on its content box; the box
    pointer around it draws nothing here. */
 .tapcorrect-bar.candidate-popup-boxpointer {
@@ -31,7 +31,7 @@
 .tapcorrect-bar .candidate-box:hover,
 .tapcorrect-bar .candidate-box:selected,
 .tapcorrect-bar .candidate-box:selected:hover {
-  padding: 4px;
+  padding: 0;
   border-radius: 0;
   background-color: transparent;
   color: rgb(28, 28, 30);
@@ -45,9 +45,9 @@
 }
 
 .tapcorrect-bar .candidate-box .candidate-label {
-  padding: 6px 10px;
+  padding: 10px 14px;
   min-width: 24px;
-  border-radius: 6px;
+  border-radius: 0;
   text-align: center;
 }
 
@@ -59,6 +59,22 @@
 }
 
 .tapcorrect-bar .tapcorrect-compact .candidate-box .candidate-label {
-  padding: 2px 6px;
+  padding: 6px 10px;
   min-width: 20px;
+}
+
+.tapcorrect-bar .tapcorrect-margin .candidate-box,
+.tapcorrect-bar .tapcorrect-margin .candidate-box:hover,
+.tapcorrect-bar .tapcorrect-margin .candidate-box:selected,
+.tapcorrect-bar .tapcorrect-margin .candidate-box:selected:hover {
+  padding: 4px;
+}
+
+.tapcorrect-bar .tapcorrect-margin .candidate-box .candidate-label {
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+
+.tapcorrect-bar .tapcorrect-compact.tapcorrect-margin .candidate-box .candidate-label {
+  padding: 2px 6px;
 }

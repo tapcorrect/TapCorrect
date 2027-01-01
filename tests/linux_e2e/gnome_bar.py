@@ -12,7 +12,7 @@ import time
 import gi
 gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango  # noqa: E402
 
 failures = 0
 
@@ -65,6 +65,36 @@ def around(bar, margin=36):
     return max(0, left), max(0, top), right - max(0, left), bottom - max(0, top)
 
 
+def fill_edges(bar, path, fill):
+    """Where in the picture a color is: the bar's upper and lower border and
+    the lines left and right of the middle word, the edges of its field
+    right beside them (near-), and inside."""
+    picture = GdkPixbuf.Pixbuf.new_from_file(path)
+    left, top, _, _ = around(bar)
+    popup, box = bar['popup'], bar['slots'][1]
+    pixels, stride, channels = picture.get_pixels(), picture.get_rowstride(), picture.get_n_channels()
+
+    def filled(x, y):
+        at = int(y - int(top)) * stride + int(x - int(left)) * channels
+        return all(abs(a - b) <= 3 for a, b in zip(pixels[at:at + 3], fill))
+
+    # Off the letters: above them, and left of the word.
+    row, column = box['y'] + 6 * bar['scale'], box['x'] + 9 * bar['scale']
+    thin = bar['scale']
+    upper, lower, before, after = popup['y'], popup['y'] + popup['height'] - 1, box['x'] - 1, box['x'] + box['width']
+    return {'top': filled(column, upper), 'bottom': filled(column, lower), 'left': filled(before, row), 'right': filled(after, row),
+            'near-top': filled(column, upper + thin), 'near-bottom': filled(column, lower - thin),
+            'near-left': filled(before + thin, row), 'near-right': filled(after - thin, row), 'inside': filled(column, row)}
+
+
+FRAME = {'top', 'bottom', 'left', 'right'}
+FIELD = {'near-top', 'near-bottom', 'near-left', 'near-right', 'inside'}
+
+
+def reached(edges):
+    return {edge for edge, there in edges.items() if there}
+
+
 def main():
     out = sys.argv[1]
     os.makedirs(out, exist_ok=True)
@@ -97,6 +127,20 @@ def main():
     print('before typing:', {k: v for k, v in helper.bar().items() if k in ('source', 'focus', 'ibus', 'scale')}, flush=True)
     text = lambda: view.get_buffer().get_property('text')  # noqa: E731
 
+    helper.type('wo')
+    pump(0.6)
+    before = helper.bar()
+    for letter in 'hnung':
+        helper.type(letter)
+        pump(0.15)
+    after = helper.bar()
+    check('the bar stays from letter to letter', before['visible'] and after['visible'] and before['slots'] != after['slots']
+          and before['hides'] == after['hides'], (before['hides'], after['hides']))
+    # Cleared as a chat does it, on Enter.
+    helper.key(Gdk.KEY_Return)
+    pump(0.1)
+    view.get_buffer().set_text('')
+    pump(0.6)
     helper.type('ich habe gewchselt')
     pump(0.6)
     bar = helper.bar()
@@ -121,6 +165,8 @@ def main():
     check('the others stay gray', bar['colors'][0] == bar['colors'][2] == [gray, dark], bar['colors'])
     area = around(bar)
     helper.shot(area, os.path.join(out, 'bar.png'))
+    edges = fill_edges(bar, os.path.join(out, 'bar.png'), [53, 132, 228])
+    check('its color fills the field, the border and the lines go around it', reached(edges) == FIELD, edges)
 
     helper.type(' ')
     pump(0.6)
@@ -160,17 +206,20 @@ def main():
     sizes = {}
     for name, lines, expected, alpha in [
             ('dark', ['design=dark'], [[night, light], green, [night, light]], 255),
-            ('own', ['design=own', 'ownbackground=#000000', 'owntext=#ffffff', 'ownhighlight=#ffd400'],
+            ('own', ['design=own', 'ownbackground=#000000', 'owntext=#ffffff', 'ownhighlight=#ffd400', 'ownframe=#c81e00'],
              [[[0, 0, 0], white], [[255, 212, 0], dark], [[0, 0, 0], white]], 255),
             ('system-dark', ['design=auto'], [[night, light], green, [night, light]], 255),
             ('classic', ['design=light'], [[gray, dark], green, [gray, dark]], 255),
             ('half', ['design=light', 'opacity=50'], [[gray, dark], green, [gray, dark]], 128),
             ('clear', ['design=light', 'opacity=0'], None, 0),
             ('words', ['design=light', 'wordsopacity=40'], [[gray, dark], green, [gray, dark]], 255),
-            ('compact', ['design=light', 'compact=1'], [[gray, dark], green, [gray, dark]], 255)]:
+            ('compact', ['design=light', 'compact=1'], [[gray, dark], green, [gray, dark]], 255),
+            ('compact-margin', ['design=light', 'compact=1', 'highlightmargin=1'], [[gray, dark], green, [gray, dark]], 255),
+            ('margin', ['design=light', 'highlightmargin=1'], [[gray, dark], green, [gray, dark]], 255)]:
         with open(settings) as file:
             kept = [line for line in file
-                    if not line.startswith(('design=', 'own', 'color=', 'strongcolor=', 'opacity=', 'wordsopacity=', 'compact='))]
+                    if not line.startswith(('design=', 'own', 'color=', 'strongcolor=', 'opacity=', 'wordsopacity=', 'compact=',
+                                                'highlightmargin='))]
         with open(settings, 'w') as file:
             file.writelines([*kept, 'color=green\n', 'strongcolor=1\n', *[line + '\n' for line in lines]])
         if name == 'system-dark':
@@ -185,8 +234,17 @@ def main():
         check(f'design: {name}', bar['visible'] and (expected is None or bar['colors'] == expected), bar['colors'])
         check(f'design: {name}, the background seen', abs(bar['alpha'] - alpha) <= 1, bar['alpha'])
         check(f'design: {name}, the words seen', bar['words'] == [102 if name == 'words' else 255] * 3, bar['words'])
-        helper.shot(around(bar), os.path.join(out, f'bar-design-{name}.png'))
+        picture = os.path.join(out, f'bar-design-{name}.png')
+        helper.shot(around(bar), picture)
+        if name in ('classic', 'compact', 'margin', 'compact-margin'):
+            edges = fill_edges(bar, picture, [31, 138, 60])
+            check(f'design: {name}, where the color ends',
+                  reached(edges) == ({'inside'} if name.endswith('margin') else FIELD), edges)
+        if name == 'own':
+            edges = fill_edges(bar, picture, [200, 30, 0])
+            check('design: own, the frame in its own color', reached(edges) == FRAME, edges)
     check('compact is smaller', sizes['compact'][0] < sizes['classic'][0] and sizes['compact'][1] < sizes['classic'][1], sizes)
+    check('as large with a margin', sizes['margin'] == sizes['classic'] and sizes['compact-margin'] == sizes['compact'], sizes)
     check('see-through is as large', sizes['half'] == sizes['classic'] == sizes['clear'] == sizes['words'], sizes)
 
     # An excluded app: the shell extension tells the engine which app has

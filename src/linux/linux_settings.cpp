@@ -174,6 +174,8 @@ LinuxSettings LinuxSettings::Load(const std::filesystem::path &file)
             settings.bar = on;
         else if (key == "compact")
             settings.compact = on;
+        else if (key == "highlightmargin")
+            settings.highlightMargin = on;
         else if (key == "opacity" || key == "wordsopacity")
         {
             int percent = 0;
@@ -207,6 +209,8 @@ LinuxSettings LinuxSettings::Load(const std::filesystem::path &file)
             settings.look.ownText = BarLook::FromHex(value).value_or(settings.look.ownText);
         else if (key == "ownhighlight")
             settings.look.ownHighlight = BarLook::FromHex(value); // anything else: the accent
+        else if (key == "ownframe")
+            settings.look.ownFrame = BarLook::FromHex(value); // anything else: made from the two above
         else if (key == "language")
         {
             if (auto language = LanguageOf(value))
@@ -250,6 +254,7 @@ bool LinuxSettings::Save(const std::filesystem::path &file) const
     text += "shortcuts=" + std::string(shortcuts ? "1" : "0") + "\n";
     text += "bar=" + std::string(bar ? "1" : "0") + "\n";
     text += "compact=" + std::string(compact ? "1" : "0") + "\n";
+    text += "highlightmargin=" + std::string(highlightMargin ? "1" : "0") + "\n";
     text += "opacity=" + std::to_string(opacity.background) + "\n";
     text += "wordsopacity=" + std::to_string(opacity.words) + "\n";
     text += "design=" + std::string(BarLook::InfoOf(look.design).id) + "\n";
@@ -259,6 +264,7 @@ bool LinuxSettings::Save(const std::filesystem::path &file) const
     text += "ownbackground=" + BarLook::ToHex(look.ownBackground) + "\n";
     text += "owntext=" + BarLook::ToHex(look.ownText) + "\n";
     text += "ownhighlight=" + (look.ownHighlight ? BarLook::ToHex(*look.ownHighlight) : std::string("accent")) + "\n";
+    text += "ownframe=" + (look.ownFrame ? BarLook::ToHex(*look.ownFrame) : std::string("auto")) + "\n";
     return WriteWholeFile(file, text);
 }
 

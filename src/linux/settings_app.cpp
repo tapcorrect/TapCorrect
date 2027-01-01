@@ -332,6 +332,7 @@ public:
     AdwComboRow *LanguageRow() const { return _language; }
     AdwSwitchRow *HinglishRow() const { return _hinglish; }
     AdwSwitchRow *CompactRow() const { return _compact; }
+    AdwSwitchRow *MarginRow() const { return _margin; }
     GtkRange *Opacity(int which) const { return _opacity[which]; }
     GtkDropDown *SpellingChoice() const { return _spelling; }
     // Whether the search field stands above the list it searches.
@@ -359,6 +360,7 @@ public:
         gtk_color_dialog_button_set_rgba(_colors[static_cast<int>(part)], &rgba);
     }
     void ClickSystemAccent() { g_signal_emit_by_name(_systemAccent, "clicked"); }
+    void ClickAutomaticFrame() { g_signal_emit_by_name(_automaticFrame, "clicked"); }
     // What is wrong with the colors, empty for nothing.
     std::string LookNote() const
     {
@@ -867,20 +869,25 @@ private:
         adw_preferences_group_add(group, box);
 
         AdwPreferencesGroup *own = Group(kAppearance, T("Own colors", "Eigene Farben"), nullptr);
-        const char *names[] = { T("Background", "Hintergrund"), T("Text", "Schrift"), T("Highlighted word", "Hervorgehobenes Wort") };
-        for (int i = 0; i < 3; ++i)
+        const char *names[] = { T("Background", "Hintergrund"), T("Text", "Schrift"), T("Highlighted word", "Hervorgehobenes Wort"),
+            T("Frame", "Rahmen") };
+        for (int i = 0; i < BarLook::kPartCount; ++i)
         {
             GtkWidget *row = adw_action_row_new();
             adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), names[i]);
-            if (i == static_cast<int>(BarLook::Part::Highlight))
+            const bool highlight = i == static_cast<int>(BarLook::Part::Highlight);
+            if (highlight || i == static_cast<int>(BarLook::Part::Frame))
             {
-                _systemAccent = gtk_button_new_with_label(T("System accent", "Systemakzent"));
-                gtk_widget_set_valign(_systemAccent, GTK_ALIGN_CENTER);
-                gtk_widget_add_css_class(_systemAccent, "flat");
-                g_signal_connect(_systemAccent, "clicked", G_CALLBACK(+[](GtkButton *, gpointer self) {
-                    static_cast<SettingsWindow *>(self)->ColorPicked(BarLook::Part::Highlight, std::nullopt);
+                GtkWidget *&button = highlight ? _systemAccent : _automaticFrame;
+                button = gtk_button_new_with_label(highlight ? T("System accent", "Systemakzent") : T("Automatic", "Automatisch"));
+                gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
+                gtk_widget_add_css_class(button, "flat");
+                g_object_set_data(G_OBJECT(button), "part", GINT_TO_POINTER(i));
+                g_signal_connect(button, "clicked", G_CALLBACK(+[](GtkButton *clicked, gpointer self) {
+                    static_cast<SettingsWindow *>(self)->ColorPicked(
+                        static_cast<BarLook::Part>(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(clicked), "part"))), std::nullopt);
                 }), this);
-                adw_action_row_add_suffix(ADW_ACTION_ROW(row), _systemAccent);
+                adw_action_row_add_suffix(ADW_ACTION_ROW(row), button);
             }
             GtkColorDialog *dialog = gtk_color_dialog_new();
             gtk_color_dialog_set_with_alpha(dialog, FALSE);
@@ -940,12 +947,15 @@ private:
             adw_action_row_add_suffix(ADW_ACTION_ROW(row), scale);
             adw_preferences_group_add(more, row);
         }
-        _compact = SwitchRow(more, T("Compact bar", "Kompakte Leiste"),
-            T("Smaller letters, less space around the words.", "Kleinere Schrift, weniger Platz um die W\xC3\xB6rter."),
-            &LinuxSettings::compact);
-        g_signal_connect(_compact, "notify::active", G_CALLBACK(+[](GObject *, GParamSpec *, gpointer data) {
-            static_cast<SettingsWindow *>(data)->ShowLook();
-        }), this);
+        _compact = SwitchRow(more, T("Compact bar", "Kompakte Leiste"), nullptr, &LinuxSettings::compact);
+        _margin = SwitchRow(more, T("Space around the highlighted word", "Abstand um das hervorgehobene Wort"), nullptr,
+            &LinuxSettings::highlightMargin);
+        for (AdwSwitchRow *row : { _compact, _margin })
+        {
+            g_signal_connect(row, "notify::active", G_CALLBACK(+[](GObject *, GParamSpec *, gpointer data) {
+                static_cast<SettingsWindow *>(data)->ShowLook();
+            }), this);
+        }
 
         _lookCss = gtk_css_provider_new();
         gtk_style_context_add_provider_for_display(gdk_display_get_default(), GTK_STYLE_PROVIDER(_lookCss),
@@ -994,11 +1004,19 @@ private:
             ".tc-preview { border: 1px solid alpha(currentColor, 0.15); border-radius: 12px; }"
             ".tc-preview > box { padding: 14px 6px; } .tc-page-light { background: #ffffff; } .tc-page-dark { background: #202024; }"
             ".tc-bar { border-radius: 10px; } .tc-line { min-width: 1px; }"
-            ".tc-bar label { margin: 4px; border-radius: 6px; }";
-        style += _settings.compact ? ".tc-bar label { padding: 2px 6px; min-width: 20px; font-size: 10pt; }"
-                                   : ".tc-bar label { padding: 6px 10px; min-width: 24px; font-size: 11pt; }";
+            ".tc-sample { border-radius: 6px; } .tc-sample label { padding: 1px 7px; }";
+        style += _settings.compact ? ".tc-bar label { min-width: 20px; font-size: 10pt; }" : ".tc-bar label { min-width: 24px; font-size: 11pt; }";
+        if (_settings.highlightMargin)
+        {
+            style += ".tc-bar label { margin: 4px; border-radius: 6px; } .tc-sample { padding: 2px; } .tc-sample label { border-radius: 4px; }";
+            style += _settings.compact ? ".tc-bar label { padding: 2px 6px; }" : ".tc-bar label { padding: 6px 10px; }";
+        }
+        else
+        {
+            style += ".tc-sample label { padding: 3px 9px; } .tc-sample label.tc-active { border-radius: 0 5px 5px 0; }";
+            style += _settings.compact ? ".tc-bar label { padding: 6px 10px; }" : ".tc-bar label { padding: 10px 14px; }";
+        }
         style +=
-            ".tc-sample { padding: 2px; border-radius: 6px; } .tc-sample label { padding: 1px 7px; border-radius: 4px; }"
             ".tc-tiles flowboxchild { padding: 0; }"
             "button.tc-tile { padding: 7px 2px 5px 2px; min-width: 0; border: 2px solid transparent; font-weight: normal; }"
             "button.tc-tile:checked { border-color: @accent_color; background: alpha(@accent_color, 0.12); }";
@@ -1014,13 +1032,11 @@ private:
         bool wasFilling = _filling;
         _filling = true;
         gtk_toggle_button_set_active(_designs[_settings.look.design], TRUE);
-        const BarLook::Colors colors = BarLook::ColorsOf(now);
-        const Bar::Color shown[] = { colors.background, colors.text, colors.highlight };
         gtk_range_set_value(_opacity[0], _settings.opacity.background);
         gtk_range_set_value(_opacity[1], _settings.opacity.words);
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < BarLook::kPartCount; ++i)
         {
-            GdkRGBA rgba = ToRgba(shown[i]);
+            GdkRGBA rgba = ToRgba(BarLook::ColorOf(now, static_cast<BarLook::Part>(i)));
             gtk_color_dialog_button_set_rgba(_colors[i], &rgba);
         }
         _filling = wasFilling;
@@ -1564,6 +1580,7 @@ private:
     AdwSwitchRow *_autoDetect = nullptr;
     AdwSwitchRow *_hinglish = nullptr;
     AdwSwitchRow *_compact = nullptr;
+    AdwSwitchRow *_margin = nullptr;
     GtkRange *_opacity[2]{}; // the background's and the words'
     GtkDropDown *_spelling = nullptr;
     GtkWidget *_languageSearch = nullptr;
@@ -1572,8 +1589,9 @@ private:
     std::vector<Languages::Language> _languageChoices;
 
     GtkToggleButton *_designs[BarLook::kDesignCount] = {};
-    GtkColorDialogButton *_colors[3] = {}; // by BarLook::Part
+    GtkColorDialogButton *_colors[BarLook::kPartCount] = {}; // by BarLook::Part
     GtkWidget *_systemAccent = nullptr;
+    GtkWidget *_automaticFrame = nullptr;
     AdwActionRow *_lookNote = nullptr;
     GtkWidget *_readable = nullptr;
     GtkCssProvider *_lookCss = nullptr;
@@ -1716,7 +1734,7 @@ namespace
 
         using BarLook::Part;
         auto saved = [] { return LinuxSettings::Load(LinuxPaths::SettingsFile()).look; };
-        Check("a new user's bar is the classic one", SettingsText().find("compact=0\nopacity=100\nwordsopacity=100\ndesign=light\ncolor=accent\nstrongcolor=1") != std::string::npos,
+        Check("a new user's bar is the classic one", SettingsText().find("compact=0\nhighlightmargin=0\nopacity=100\nwordsopacity=100\ndesign=light\ncolor=accent\nstrongcolor=1") != std::string::npos,
             SettingsText());
         for (const BarLook::DesignInfo &info : BarLook::kDesigns)
         {
@@ -1744,6 +1762,11 @@ namespace
         Check("an invisible highlight is told", !window.LookNote().empty());
         window.ClickSystemAccent();
         Check("the own design takes the accent too", !saved().ownHighlight && window.LookNote().empty(), SettingsText());
+        window.PickColor(Part::Frame, { 200, 0, 0 });
+        Check("an own frame", saved().ownFrame == Bar::Color{ 200, 0, 0 } && saved().design == BarLook::kOwn, SettingsText());
+        window.ClickAutomaticFrame();
+        Check("and none again", !saved().ownFrame, SettingsText());
+        window.PickColor(Part::Frame, { 0, 90, 200 });
         const BarLook::Choice own = saved();
         gtk_toggle_button_set_active(window.Tile(BarLook::kSand), TRUE);
         gtk_toggle_button_set_active(window.Tile(BarLook::kOwn), TRUE);
@@ -1776,6 +1799,10 @@ namespace
         Check("compact on", LinuxSettings::Load(LinuxPaths::SettingsFile()).compact, SettingsText());
         adw_switch_row_set_active(window.CompactRow(), FALSE);
         Check("compact off", !LinuxSettings::Load(LinuxPaths::SettingsFile()).compact, SettingsText());
+        adw_switch_row_set_active(window.MarginRow(), TRUE);
+        Check("the highlight with a margin", LinuxSettings::Load(LinuxPaths::SettingsFile()).highlightMargin, SettingsText());
+        adw_switch_row_set_active(window.MarginRow(), FALSE);
+        Check("and without", !LinuxSettings::Load(LinuxPaths::SettingsFile()).highlightMargin, SettingsText());
         Check("dark by GNOME's setting", IsDark("Adwaita", "prefer-dark") && !IsDark("Yaru-dark", "prefer-light"));
         Check("dark by the theme", IsDark("Yaru-blue-dark", "") && !IsDark("Yaru", "default"));
 
