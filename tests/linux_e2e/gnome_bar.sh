@@ -98,7 +98,9 @@ dbus-run-session -- bash -c '
         # It asks an X screen for the keyboard; a real session has one.
         Xvfb :77 -screen 0 1280x720x24 >/dev/null 2>&1 &
         sleep 1
-        PYTHONFAULTHANDLER=1 DISPLAY=:77 orca --replace --debug-file "$TC_OUT/orca.log" >"$TC_OUT/orca-output.log" 2>&1 &
+        # Ubuntu 24.04'"'"'s accessibility library ends Orca over a warning of
+        # the D-Bus library otherwise, whatever is typed.
+        DBUS_FATAL_WARNINGS=0 PYTHONFAULTHANDLER=1 DISPLAY=:77 orca --replace --debug-file "$TC_OUT/orca.log" >"$TC_OUT/orca-output.log" 2>&1 &
         reader=$!
         sleep 7
         grep -q "ORCA: Initialized" "$TC_OUT/orca.log" || { echo "Orca does not start"; tail -40 "$TC_OUT/orca-output.log"; }
