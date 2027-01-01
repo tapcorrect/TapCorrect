@@ -48,6 +48,9 @@ jobs:
             ibus gnome-shell gir1.2-gtk-3.0 gir1.2-ibus-1.0 python3-gi dbus-x11 orca at-spi2-core xvfb x11-xkb-utils
           # Its crash reporter would hold on to an error instead of showing it.
           sudo apt-get remove -yq python3-apport
+          # No voice answers here, and Orca would wait for it for good. Without
+          # its module Orca only writes down what it would say.
+          sudo mv /usr/lib/python3/dist-packages/speechd /usr/lib/python3/dist-packages/speechd.off
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build
         run: |
