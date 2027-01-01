@@ -25,10 +25,12 @@
 #include "../src/prediction/utf8.h"
 #include "../src/prediction/word_counts.h"
 #include "../src/prediction/word_set.h"
+#include "update_checks.h"
 #ifdef _WIN32
 #include "windows_checks.h"
 #endif
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -2338,6 +2340,9 @@ static int Run(int argc, wchar_t **argv)
     SetMainLanguage(engines, std::nullopt);
     RunTypingChecks(dictionaryDir, PI_TESTS_DIR "suggestion_cases.txt");
     RunBarChecks();
+#if defined(_WIN32) || defined(__APPLE__)
+    RunUpdateChecks();
+#endif
 #ifdef _WIN32
     RunWindowsChecks();
 #endif

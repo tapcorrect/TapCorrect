@@ -8,8 +8,8 @@
 **You know it from your phone. Now on your PC.**
 
 A typo, Space, fixed. Nothing to get used to: no add-in, no extra window,
-right in the text field of every Windows app, and on Ubuntu too. You just
-type more relaxed.
+right in the text field of every Windows app, and on the Mac and Ubuntu
+too. You just type more relaxed.
 
 TapCorrect fixes typos as you type, the way a phone keyboard does: type
 `teh` and press Space, and it becomes `the`; press Backspace right after,
@@ -46,19 +46,21 @@ and web editors.
   fields; an app can be excluded with one click in the tray menu; Ctrl+Shift+Q turns it
   off, Ctrl+Shift+W switches the language.
 - **Native and fast:** written in C++, a text service (TSF) on Windows and an
-  IBus input method on Linux, a few milliseconds per word at most. No account, no cloud.
+  input method on the Mac and on Linux (IBus), a few milliseconds per word at most. No account, no cloud.
 
 ## Privacy
 
 Nothing you type leaves your PC. There is no telemetry and no account. The
-only network requests are the Windows tray's update check, which reads one small
-signed text file with the newest version number, and for a newer version the
-download of the signed installer. Updates install in the background, without
+only network requests, on Windows and the Mac, are the update check, which reads one small
+signed text file with the newest version number, and for a newer version its
+download. Updates install in the background, without
 a prompt or notification. On Linux TapCorrect itself makes no network requests;
 the system's package manager looks for new versions in the apt source the
 package adds. Learned words are stored
 in `%LOCALAPPDATA%\PredictiveInput\learned_words.txt`, a plain text file you
-can read and delete (on Linux `~/.local/share/tapcorrect/learned_words.txt`).
+can read and delete (on the Mac
+`~/Library/Application Support/TapCorrect/learned_words.txt`, on Linux
+`~/.local/share/tapcorrect/learned_words.txt`).
 
 ## Install on Windows
 
@@ -91,8 +93,25 @@ if ((Get-FileHash $f -Algorithm SHA256).Hash -ne $m[2]) { throw "Checksum differ
 (Start-Process $f -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Verb RunAs -PassThru).WaitForExit()
 ```
 
-More for scripts and assistants (checking, removing, Linux):
+More for scripts and assistants (checking, removing, Mac, Linux):
 [tapcorrect.com/llms.txt](https://tapcorrect.com/llms.txt).
+
+## Install on the Mac
+
+For macOS 13.3 and newer, on Apple chips and Intel. Signed and notarized by
+Apple. Tested on macOS 26, in TextEdit, Chrome, Firefox and Safari.
+
+1. Download the disk image from [tapcorrect.com/download](https://tapcorrect.com/download#mac),
+   open it and drag TapCorrect to "Applications".
+2. Start it there. macOS asks once whether TapCorrect may be allowed, and warns
+   that its developer could read what you type: it says so for every input
+   method that isn't Apple's. Nothing you type leaves your Mac.
+3. Pick your languages and the look, and start typing.
+
+On, off and the settings are in the input menu at the top right. The keys are
+the same as on Windows. Updates install by themselves. To remove it, drag
+TapCorrect from "Applications" to the Trash: after about a minute the plain
+keyboard is back, and the settings and learned words are in the Trash too.
 
 ## Install on Linux (Ubuntu)
 
@@ -164,6 +183,13 @@ build-linux/bin/prediction_tests
 bash packaging/linux/build_deb.sh build-linux dist
 ```
 
+On a Mac (Xcode with Swift, CMake and Ninja):
+
+```bash
+bash packaging/mac/build_app.sh 1 build   # one app for both kinds of processor
+build/arm64/bin/prediction_tests
+```
+
 Tests:
 
 - `build.ps1` runs `prediction_tests.exe`, the unit tests of the suggestion
@@ -177,6 +203,8 @@ Tests:
   screen; `installed.sh` checks the package in a headless GNOME Shell;
   `updates.sh` lets an older package update itself. The
   head of each script says what it needs.
+- `tests/mac_e2e/run.sh` types into TextEdit and the browsers. It installs the
+  build and changes the input source: only for a throwaway Mac.
 - `scripts\measure_rules.ps1` measures how many typos of each kind get fixed
   and how many correct words get changed by mistake.
 
@@ -213,7 +241,7 @@ Please keep to the [code of conduct](CODE_OF_CONDUCT.md).
 
 **Kennst du vom Handy. Jetzt am PC.** Vertippt, Leertaste, passt. Kein
 Umgewöhnen, kein Add-in, kein extra Fenster: Du schreibst einfach
-entspannter, in jeder Windows-App und auch unter Ubuntu.
+entspannter, in jeder Windows-App und auch auf dem Mac und unter Ubuntu.
 
 TapCorrect korrigiert Tippfehler in jeder Windows-App so, wie es eine
 Handy-Tastatur tut: `haus` und Leertaste wird `Haus`, `nciht` wird `nicht`,
@@ -227,6 +255,11 @@ im Deutschen und automatischer Spracherkennung. Auf Wunsch schreibt es auch Kür
 ![TapCorrect korrigiert beim Tippen](docs/demo-de.gif)
 
 **[Was ist neu?](https://tapcorrect.com/neu)** Jedes Update kurz in normaler Sprache.
+
+**Mac:** ab macOS 13.3, für Apple-Chips und Intel, von Apple geprüft und mit
+macOS 26 getestet. Von [tapcorrect.com/download](https://tapcorrect.com/download#mac)
+laden, TapCorrect auf „Programme“ ziehen und dort starten. macOS fragt einmal, ob
+TapCorrect erlaubt ist. Updates kommen von selbst. Zum Entfernen in den Papierkorb ziehen.
 
 **Linux:** getestet mit Ubuntu 24.04 (64 Bit, normaler Desktop). Paket von
 [tapcorrect.com/download](https://tapcorrect.com/download#linux) laden, mit

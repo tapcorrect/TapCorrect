@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- ".inputmethod." is what makes the system list it as an input method. -->
+    <key>CFBundleIdentifier</key>
+    <string>com.tapcorrect.inputmethod.TapCorrect</string>
+    <key>CFBundleName</key>
+    <string>TapCorrect</string>
+    <key>CFBundleDisplayName</key>
+    <string>TapCorrect</string>
+    <key>CFBundleExecutable</key>
+    <string>TapCorrect</string>
+    <key>CFBundleIconFile</key>
+    <string>TapCorrect</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
+    <key>CFBundleVersion</key>
+    <string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.3</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>InputMethodConnectionName</key>
+    <string>TapCorrect_Connection</string>
+    <key>InputMethodServerControllerClass</key>
+    <string>TapCorrectInputController</string>
+    <key>TISInputSourceID</key>
+    <string>com.tapcorrect.inputmethod.TapCorrect</string>
+    <!-- In the menu bar: one color, which the system picks. -->
+    <key>tsInputMethodIconFileKey</key>
+    <string>TapCorrectMenu.pdf</string>
+    <key>TISIconIsTemplate</key>
+    <true/>
+    <key>TISIntendedLanguage</key>
+    <string>en</string>
+    <key>tsInputMethodCharacterRepertoireKey</key>
+    <array>
+        <string>Latn</string>
+    </array>
+</dict>
+</plist>

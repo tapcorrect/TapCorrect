@@ -1,0 +1,46 @@
+# The Mac front end, an experiment: builds it with the engine's unit tests
+# on a Mac and types into real apps there. The pictures and logs are kept.
+name: Mac
+
+on:
+  push:
+    branches: [mac]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # Only in the public repository, where the machines are free.
+    if: github.repository == 'tapcorrect/TapCorrect'
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build
+        id: build
+        run: |
+          bash tests/mac_e2e/make_test_key.sh "$PWD/test-updates"
+          bash packaging/mac/build_app.sh 2000.1.1 "$PWD/build" "-DTC_TEST_UPDATES=$PWD/test-updates"
+      - name: Unit tests
+        run: |
+          ./build/arm64/bin/prediction_tests
+          HOME="$(mktemp -d)" ./build/arm64/bin/mac_settings_tests
+      # Apple's translator runs what was built for Intel.
+      - name: Unit tests as on an Intel Mac
+        run: |
+          if arch -x86_64 /usr/bin/true; then ./build/x86_64/bin/prediction_tests; else echo "::warning::no Rosetta here, Intel not tested"; fi
+      - name: Typing in real apps
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 32
+        run: bash tests/mac_e2e/run.sh build/TapCorrect.app mac-e2e test-updates
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mac-e2e
+          path: mac-e2e
+          if-no-files-found: ignore
+          retention-days: 3

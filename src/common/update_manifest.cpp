@@ -1,9 +1,9 @@
 #include "update_manifest.h"
 
-#include <windows.h>
-#include <bcrypt.h>
 #include <algorithm>
 #include <array>
+
+#include "update_crypto.h"
 
 namespace
 {
@@ -19,14 +19,6 @@ namespace
     bool IsVersion(std::string_view text)
     {
         return !text.empty() && std::all_of(text.begin(), text.end(), [](char c) { return c == '.' || (c >= '0' && c <= '9'); });
-    }
-
-    std::array<uint8_t, 32> Sha256(const void *data, size_t size)
-    {
-        std::array<uint8_t, 32> hash{};
-        BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, static_cast<PUCHAR>(const_cast<void *>(data)),
-            static_cast<ULONG>(size), hash.data(), static_cast<ULONG>(hash.size()));
-        return hash;
     }
 
     // The next number of a dotted version, moving past it; 0 at the end.
@@ -88,18 +80,7 @@ bool UpdateManifest::VerifySignature(const Info &info, const unsigned char *publ
     if (info.signature.size() != 64)
         return false;
     std::string signedText = info.version + "\n" + info.url + "\n" + info.sha256;
-    std::array<uint8_t, 32> hash = Sha256(signedText.data(), signedText.size());
-
-    BCRYPT_KEY_HANDLE key = nullptr;
-    if (!BCRYPT_SUCCESS(BCryptImportKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, nullptr, BCRYPT_ECCPUBLIC_BLOB, &key,
-        const_cast<PUCHAR>(publicKey), static_cast<ULONG>(publicKeySize), 0)))
-    {
-        return false;
-    }
-    bool valid = BCRYPT_SUCCESS(BCryptVerifySignature(key, nullptr, hash.data(), static_cast<ULONG>(hash.size()),
-        const_cast<PUCHAR>(info.signature.data()), static_cast<ULONG>(info.signature.size()), 0));
-    BCryptDestroyKey(key);
-    return valid;
+    return UpdateCrypto::VerifyP256(UpdateCrypto::Sha256(signedText.data(), signedText.size()), info.signature, publicKey, publicKeySize);
 }
 
 bool UpdateManifest::VerifyWithAnyKey(const Info &info, std::initializer_list<PublicKey> keys)
@@ -127,11 +108,18 @@ bool UpdateManifest::IsForChannel(const Info &info, bool diagnosticsBuild)
     return name.find("diagnostics") == std::string::npos;
 }
 
+bool UpdateManifest::IsForMac(const Info &info)
+{
+    std::string_view url = info.url;
+    url = url.substr(0, std::min(url.find_first_of("?#"), url.size()));
+    return url.substr(url.rfind('/') + 1).starts_with("TapCorrect-Mac-") && url.ends_with(".zip");
+}
+
 std::string UpdateManifest::Sha256Hex(const void *data, size_t size)
 {
     static const char kDigits[] = "0123456789abcdef";
     std::string hex;
-    for (uint8_t byte : Sha256(data, size))
+    for (uint8_t byte : UpdateCrypto::Sha256(data, size))
     {
         hex += kDigits[byte >> 4];
         hex += kDigits[byte & 15];

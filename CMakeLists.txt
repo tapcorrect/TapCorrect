@@ -1,4 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
+# The oldest macOS supported; no other system reads this.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "")
 project(PredictiveInput LANGUAGES CXX)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -25,10 +27,11 @@ add_compile_definitions(
 if(MSVC)
     add_compile_options(/W4 /permissive-)
 else()
-    # GCC and Clang (the engine and its tests on Linux). No fused
+    # GCC and Clang (the engine and its tests on Linux and the Mac). No fused
     # multiply-add: MSVC never fuses on its own, and a fused one rounds
     # differently, which can tip a score that sits on a threshold.
-    add_compile_options(-Wall -Wextra -ffp-contract=off)
+    # (Not for the Swift code of the Mac app.)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-Wall;-Wextra;-ffp-contract=off>")
 endif()
 
 # The diagnostics build (common/diagnostics.h): the tray's "Diagnostics"
@@ -54,12 +57,15 @@ add_subdirectory(src/prediction)
 add_subdirectory(src/typing)
 add_subdirectory(src/ui)
 # The front ends: on Windows the text service, the tray and the TSF tools;
-# elsewhere the IBus engine (built when IBus' development files are there).
+# on the Mac the input method; elsewhere the IBus engine (built when IBus'
+# development files are there).
 if(WIN32)
     add_subdirectory(src/tip)
     add_subdirectory(src/loader)
     add_subdirectory(src/tray)
     add_subdirectory(src/test_app)
+elseif(APPLE)
+    add_subdirectory(src/mac)
 elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/linux/CMakeLists.txt")
     add_subdirectory(src/linux)
 endif()

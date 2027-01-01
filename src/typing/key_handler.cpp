@@ -155,7 +155,7 @@ bool KeyHandler::OnKey(const KeyEvent &key)
         bool reverted = RevertLastCorrection();
         _session.ClearPendingCorrection();
         if (reverted)
-            return true;
+            return !_field.BackspaceReachesApp();
     }
 
     // A mark right after a correction Space applied takes the place of that
@@ -260,7 +260,9 @@ bool KeyHandler::RevertLastCorrection()
     size_t visible = correction.replacement.size() - hidden;
     std::wstring original = correction.original;
     _session.BeginRevert();
-    bool ok = _field.ReplaceBeforeCaret(visible, original, hidden);
+    // The character the app's own Backspace takes away again.
+    std::wstring extra = _field.BackspaceReachesApp() ? L" " : L"";
+    bool ok = _field.ReplaceBeforeCaret(visible, original + extra, hidden);
     _session.EndRevert(ok);
     if (ok)
         Show(before.substr(0, before.size() - visible) + original, reachesStart);

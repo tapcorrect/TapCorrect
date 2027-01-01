@@ -28,6 +28,7 @@ namespace
         return {};
     }
 
+#ifndef __APPLE__
     std::filesystem::path XdgFolder(const char *variable, const char *fallback)
     {
         const char *value = std::getenv(variable);
@@ -36,6 +37,7 @@ namespace
         std::filesystem::path home = Home();
         return home.empty() ? home : home / fallback;
     }
+#endif
 
     // The folder of one of our files, created for this user only. False
     // for a path that isn't absolute (no home folder).
@@ -289,8 +291,18 @@ bool WriteWholeFile(const std::filesystem::path &file, const std::string &text)
 
 namespace LinuxPaths
 {
+#ifdef __APPLE__
+    // One folder for all of it, where the Mac keeps an app's files.
+    std::filesystem::path DataFolder()
+    {
+        std::filesystem::path home = Home();
+        return home.empty() ? home : home / "Library/Application Support/TapCorrect";
+    }
+    std::filesystem::path ConfigFolder() { return DataFolder(); }
+#else
     std::filesystem::path ConfigFolder() { return XdgFolder("XDG_CONFIG_HOME", ".config") / "tapcorrect"; }
     std::filesystem::path DataFolder() { return XdgFolder("XDG_DATA_HOME", ".local/share") / "tapcorrect"; }
+#endif
 
     std::filesystem::path DictionaryFolder()
     {

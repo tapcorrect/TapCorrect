@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- A text field whose content is the page's title, which the test reads.
+     With "?password" at the end of the address, or
+     "-password" in the file's name, a password field and one more text
+     field follow; the title is about the field typed in last. -->
+<meta charset="utf-8">
+<title>[]</title>
+<textarea id="field" autofocus spellcheck="false" style="width: 90%; height: 200px; margin-top: 120px; font-size: 18px"></textarea>
+<script>
+    const field = document.getElementById("field");
+    const show = (event) => { document.title = "[" + event.target.value + "] " + event.target.type; };
+    field.addEventListener("input", show);
+    if (location.search === "?password" || location.pathname.endsWith("-password.html")) {
+        for (const type of ["password", "text"]) {
+            const next = document.createElement("input");
+            next.type = type;
+            next.style.cssText = "display: block; margin-top: 20px; font-size: 18px";
+            next.addEventListener("input", show);
+            document.body.append(next);
+        }
+    }
+    field.focus();
+</script>
