@@ -139,9 +139,9 @@ int main()
         const std::string mark = "0081;00000000;Safari;";
         for (NSURL *place in @[ copy, file ])
             setxattr(place.fileSystemRepresentation, "com.apple.quarantine", mark.data(), mark.size(), 0, 0);
-        Check("a download is marked", marked(copy) && marked(file));
+        Check("a download is marked", marked(copy) && marked(file) && InstalledApp::HasDownloadMark(copy));
         InstalledApp::ClearDownloadMark(copy);
-        Check("the mark is taken off everything in a copy", !marked(copy) && !marked(file));
+        Check("the mark is taken off everything in a copy", !marked(copy) && !marked(file) && !InstalledApp::HasDownloadMark(copy));
         [NSFileManager.defaultManager removeItemAtURL:copy error:nil];
         std::printf("Settings: %d passed, %d failed\n", g_passed, g_failed);
     }

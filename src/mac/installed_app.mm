@@ -37,6 +37,11 @@ bool InstalledApp::IsKept(NSURL *app)
            ![path containsString:@"/.Trash"];
 }
 
+bool InstalledApp::HasDownloadMark(NSURL *app)
+{
+    return getxattr(app.path.fileSystemRepresentation, "com.apple.quarantine", nullptr, 0, 0, XATTR_NOFOLLOW) >= 0;
+}
+
 void InstalledApp::ClearDownloadMark(NSURL *copy)
 {
     auto clear = [](NSString *path) { removexattr(path.fileSystemRepresentation, "com.apple.quarantine", XATTR_NOFOLLOW); };

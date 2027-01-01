@@ -89,6 +89,22 @@ language() { sed -i '' "s/^language=.*/language=$1/" "$settings"; }
 
 echo "== Install and select"
 rm -rf "$HOME/Library/Input Methods/TapCorrect.app" "$HOME/Library/Application Support/TapCorrect" /Applications/TapCorrect.app
+# Put into Applications as it came from the download: the system opens it from
+# a place of its own, and it has to get out of there. Only the signed app
+# comes with the mark.
+if xattr -p com.apple.quarantine "$app" > /dev/null 2>&1; then
+    ditto "$app" /Applications/TapCorrect.app
+    xattr -w com.apple.quarantine "$(xattr -p com.apple.quarantine "$app")" /Applications/TapCorrect.app
+    perl -e 'alarm 30; exec @ARGV' open /Applications/TapCorrect.app
+    sleep 20
+    check "Put into Applications with the download's mark, the app runs from there" \
+        "$(ps -axo comm= | grep 'TapCorrect.app/Contents/MacOS/TapCorrect$')" "/Applications/TapCorrect.app/Contents/MacOS/TapCorrect"
+    check "Put into Applications with the download's mark, the set-up is there" \
+        "$(script -e 'tell application "System Events" to count windows of process "TapCorrect"')" "1"
+    pkill -x TapCorrect
+    sleep 2
+    rm -rf /Applications/TapCorrect.app "$HOME/Library/Application Support/TapCorrect"
+fi
 # As a new user: the disk image, and the app opened right from it.
 bash "$here/../../packaging/mac/build_dmg.sh" "$app" "$out/TapCorrect.dmg"
 echo "the disk image: $(du -m "$out/TapCorrect.dmg" | cut -f 1) MB"
