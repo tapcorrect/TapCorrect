@@ -56,6 +56,10 @@ public:
     void HideFromAnyThread();
     bool IsThisWindow(HWND hwnd) const { return hwnd == _hwnd; }
 
+    // Tells a running screen reader that `before` became `after` in the text
+    // (spoken_word.h), a moment later, outside the edit this is called in.
+    void SayAloud(const std::wstring &before, const std::wstring &after);
+
     // Fires when the user clicks a candidate (index 0-2).
     using ClickHandler = std::function<void(int index)>;
     void SetClickHandler(ClickHandler handler);
@@ -72,6 +76,7 @@ private:
     // A read-only query for the typing tests: wParam = segment index, the
     // result its left and right client x packed (LOWORD/HIWORD), 0 if none.
     static constexpr UINT kSegmentQuery = WM_APP + 0x51;
+    static constexpr UINT kSayAloud = WM_APP + 0x52;
     enum class Part { Whole, Bare, Words };
     // Bare: without words and highlight. Words: only those, on what is there.
     // pixels: hdc's bitmap, _barSize large.
@@ -103,4 +108,8 @@ private:
     int _hoveredIndex;
     bool _trackingMouseLeave;
     ClickHandler _clickHandler;
+    std::vector<std::wstring> _toSay;
+    // Never shown: from a window on the screen a screen reader gets every
+    // notification twice.
+    HWND _speaker = nullptr;
 };

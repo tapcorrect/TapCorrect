@@ -7,7 +7,7 @@ add_executable(symresolve symresolve.cpp)
 target_link_libraries(symresolve PRIVATE dbghelp)
 
 # The suggestion bar in a few states as one PNG, to look at it without typing.
-add_executable(bar_shot bar_shot.cpp ../ui/candidate_window.h ../ui/candidate_window.cpp)
+add_executable(bar_shot bar_shot.cpp ../ui/candidate_window.h ../ui/candidate_window.cpp ../ui/spoken_word.h ../ui/spoken_word.cpp)
 target_link_libraries(bar_shot PRIVATE PredictiveInputBarGeometry gdiplus shcore)
 
 add_executable(predictor_bench predictor_bench.cpp)

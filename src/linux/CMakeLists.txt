@@ -21,6 +21,7 @@ add_library(PredictiveInputLinux STATIC
     desktop_setup.h desktop_setup.cpp
     excluded_apps.h excluded_apps.cpp excluded_defaults.cpp
     focused_app.h focused_app.cpp
+    spoken_word.h spoken_word.cpp
     star_hint_file.h star_hint_file.cpp
     x11_bar.h x11_bar.cpp)
 target_include_directories(PredictiveInputLinux PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

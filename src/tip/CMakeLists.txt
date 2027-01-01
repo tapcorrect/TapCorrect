@@ -33,6 +33,8 @@ add_library(PredictiveInputText SHARED
     ../common/highlight_colors.h
     ../ui/candidate_window.h
     ../ui/candidate_window.cpp
+    ../ui/spoken_word.h
+    ../ui/spoken_word.cpp
 )
 
 # The installer's version, for the diagnostics file (common/diagnostics.h);

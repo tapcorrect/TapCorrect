@@ -1,0 +1,66 @@
+# What people hear who use a screen reader: types into real apps with NVDA
+# (Windows) and Orca (Linux) running. Started by a push to the branch
+# "screen-readers".
+name: Screen readers
+
+on:
+  push:
+    branches: [screen-readers, screen-readers-linux]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    # Only in the public repository, where the machines are free.
+    if: github.repository == 'tapcorrect/TapCorrect' && github.ref_name == 'screen-readers'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: pwsh
+        run: .\scripts\installer.ps1 -Version 2099.1.1.1
+      - name: Type with NVDA
+        shell: pwsh
+        run: .\scripts\screen_reader_on_ci.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nvda
+          path: C:\results
+          retention-days: 3
+
+  linux:
+    if: github.repository == 'tapcorrect/TapCorrect'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq cmake ninja-build pkg-config libibus-1.0-dev libgtk-4-dev libadwaita-1-dev libgtk-3-dev \
+            ibus gnome-shell gir1.2-gtk-3.0 gir1.2-ibus-1.0 python3-gi dbus-x11 orca at-spi2-core xvfb x11-xkb-utils
+          # Its crash reporter would hold on to an error instead of showing it.
+          sudo apt-get remove -yq python3-apport
+          # No voice answers here, and Orca would wait for it for good. Without
+          # its module Orca only writes down what it would say.
+          sudo mv /usr/lib/python3/dist-packages/speechd /usr/lib/python3/dist-packages/speechd.off
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build
+        run: |
+          cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-linux
+      - name: Type with Orca
+        run: TC_ORCA=1 timeout 600 tests/linux_e2e/gnome_bar.sh build-linux orca
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: orca
+          path: orca
+          retention-days: 3

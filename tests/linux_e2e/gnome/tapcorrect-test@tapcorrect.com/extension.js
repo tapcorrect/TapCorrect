@@ -25,6 +25,10 @@ const IFACE = `
       <arg type="u" direction="in" name="keyval"/>
       <arg type="b" direction="in" name="down"/>
     </method>
+    <method name="Front">
+      <arg type="s" direction="in" name="title"/>
+      <arg type="s" direction="out" name="windows"/>
+    </method>
     <method name="Source">
       <arg type="s" direction="in" name="id"/>
       <arg type="s" direction="out" name="known"/>
@@ -86,6 +90,16 @@ export default class TestHelper extends Extension {
             down ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
     }
 
+    // Brings the window with this title to the front. Returns the titles of
+    // all that are there.
+    Front(title) {
+        const windows = global.get_window_actors().map(actor => actor.meta_window);
+        const wanted = windows.find(window => window.get_title() === title);
+        if (wanted)
+            Main.activateWindow(wanted);
+        return windows.map(window => window.get_title()).join(', ');
+    }
+
     // Makes an input source current, as a click in the keyboard menu does.
     // Returns the ids of the sources the shell knows.
     Source(id) {
@@ -112,7 +126,7 @@ export default class TestHelper extends Extension {
             popup: box(popup),
             cursor: box(popup._dummyCursor),
             // The highlighted segment, -1 for none.
-            selected: area._candidateBoxes.findIndex(slot => slot.visible && slot.has_style_pseudo_class('selected')),
+            selected: area._candidateBoxes.findIndex(slot => slot.visible && slot.has_style_class_name('tapcorrect-active')),
             slots,
             // Each segment's colors as they are painted: fill, text.
             colors: area._candidateBoxes.filter(slot => slot.visible).map(slot => {

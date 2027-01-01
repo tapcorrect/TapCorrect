@@ -30,6 +30,7 @@
 #include "desktop_setup.h"
 #include "excluded_apps.h"
 #include "focused_app.h"
+#include "spoken_word.h"
 #include "key_handler.h"
 #include "keyboard_rows.h"
 #include "linux_settings.h"
@@ -288,6 +289,7 @@ public:
         _pending.Passed(count, {});
         if (!text.empty())
             _pending.Passed(0, text);
+        SpokenWord::Say(text);
         return true;
     }
 

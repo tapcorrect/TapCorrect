@@ -7,7 +7,8 @@
 //
 // It also tells the engine which app has the keyboard, for the apps
 // TapCorrect does nothing in: only the shell knows that, and only the
-// engine is told.
+// engine is told. And it passes on to a screen reader which word the engine
+// has just put into the text.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -24,6 +25,7 @@ const STYLE = 'tapcorrect-bar';
 const AREA_STYLE = 'tapcorrect-segments';
 const COMPACT_STYLE = 'tapcorrect-compact';
 const MARGIN_STYLE = 'tapcorrect-margin';
+const ACTIVE_STYLE = 'tapcorrect-active';
 const SLOTS = 3;
 const MIDDLE = 1;
 // How long after being switched on the shell's current source may still
@@ -78,6 +80,21 @@ export default class TapCorrectBar extends Extension {
             return line;
         });
 
+        // The shell marks the candidate that would be taken as selected, and
+        // a screen reader goes to what is selected in the shell: in the middle
+        // of a word it left the text and said the window's title. So the bar
+        // keeps the mark to itself; its color comes with the word.
+        for (const box of area._candidateBoxes) {
+            for (const [method, style] of [['add_style_pseudo_class', 'add_style_class_name'], ['remove_style_pseudo_class', 'remove_style_class_name']]) {
+                box[method] = name => {
+                    if (this._ours && name === 'selected')
+                        box[style](ACTIVE_STYLE);
+                    else
+                        St.Widget.prototype[method].call(box, name);
+                };
+            }
+        }
+
         // The word under the mouse gets a color too.
         this._hovers = this._popup._candidateArea._candidateBoxes.slice(0, SLOTS)
             .map(box => [box, box.connect('notify::hover', () => this._style())]);
@@ -110,6 +127,17 @@ export default class TapCorrectBar extends Extension {
                 this._tellFocus();
             },
             () => (this._engineThere = false));
+        this._wordReplaced = Gio.DBus.session.signal_subscribe(ENGINE_BUS, ENGINE_BUS, 'WordReplaced', ENGINE_PATH,
+            null, Gio.DBusSignalFlags.NONE, (_bus, _sender, _path, _interface, _signal, word) => this._say(word.deepUnpack()[0]));
+    }
+
+    // Sent by the engine only while a screen reader is switched on.
+    _say(word) {
+        try {
+            this._popup.get_accessible().emit('announcement', word);
+        } catch {
+            // Before GNOME 44 there are no announcements.
+        }
     }
 
     // Every name the app with the keyboard goes by: its desktop file, its
@@ -164,6 +192,7 @@ export default class TapCorrectBar extends Extension {
     disable() {
         this._stopCatchingUp();
         Gio.bus_unwatch_name(this._engineWatch);
+        Gio.DBus.session.signal_unsubscribe(this._wordReplaced);
         this._engineThere = false;
         this._tracker.disconnect(this._focusApp);
         global.display.disconnect(this._focusWindow);
@@ -177,6 +206,10 @@ export default class TapCorrectBar extends Extension {
         this._later = 0;
         if (this._popup) {
             this._watch(null);
+            for (const box of this._popup._candidateArea._candidateBoxes) {
+                delete box.add_style_pseudo_class;
+                delete box.remove_style_pseudo_class;
+            }
             for (const [box, id] of this._hovers)
                 box.disconnect(id);
             for (const line of this._lines)
@@ -302,8 +335,12 @@ export default class TapCorrectBar extends Extension {
             area.remove_style_class_name(AREA_STYLE);
 
         // The number labels ("1", "2", "3") are not part of the bar.
-        for (const box of area._candidateBoxes)
+        for (const box of area._candidateBoxes) {
             box._indexLabel.visible = !ours;
+            // Whichever mark is left from the input method before.
+            St.Widget.prototype.remove_style_pseudo_class.call(box, 'selected');
+            box.remove_style_class_name(ACTIVE_STYLE);
+        }
         for (const line of this._lines)
             line.visible = ours;
     }

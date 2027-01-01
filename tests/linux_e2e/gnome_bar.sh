@@ -8,6 +8,9 @@
 #   tests/linux_e2e/gnome_bar.sh <build folder> <folder for the pictures> [scale]
 #   tests/linux_e2e/gnome_bar.sh --installed <folder for the pictures> [scale]
 #
+# TC_ORCA=1: with the screen reader Orca running, orca_speech.py types
+# instead and shows what Orca says (Orca's own log goes to the folder).
+#
 # --installed: TapCorrect as the package installed it (installed.sh puts
 # the package's files in place): the engine, its component and the
 # extension from their system folders, and nothing set up beforehand: the
@@ -59,6 +62,12 @@ gsettings set org.gnome.shell welcome-dialog-last-shown-version '999'
 gsettings set org.gnome.desktop.interface scaling-factor "$scale"
 gsettings set org.gnome.desktop.interface enable-animations false
 gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled false
+if [ -n "${TC_ORCA:-}" ]; then
+    unset NO_AT_BRIDGE
+    gsettings set org.gnome.desktop.interface toolkit-accessibility true
+    gsettings set org.gnome.desktop.a11y.applications screen-reader-enabled true
+    sed -i 's/language=de/language=en/' "$XDG_CONFIG_HOME/tapcorrect/settings.conf"
+fi
 if $installed; then
     gsettings set org.gnome.shell enabled-extensions "['tapcorrect-test@tapcorrect.com']"
 else
@@ -85,7 +94,23 @@ dbus-run-session -- bash -c '
     fi
     export WAYLAND_DISPLAY=wayland-0 GDK_BACKEND=wayland
     sleep 1
-    python3 "$TC_HERE/gnome_bar.py" "$TC_OUT" || code=1
+    if [ -n "${TC_ORCA:-}" ]; then
+        # Without a speech server it only writes down what it would say.
+        # It asks an X screen for the keyboard; a real session has one.
+        Xvfb :77 -screen 0 1280x720x24 >/dev/null 2>&1 &
+        sleep 1
+        # Ubuntu 24.04'"'"'s accessibility library ends Orca over a warning of
+        # the D-Bus library otherwise, whatever is typed.
+        DBUS_FATAL_WARNINGS=0 PYTHONFAULTHANDLER=1 DISPLAY=:77 orca --replace --debug-file "$TC_OUT/orca.log" >"$TC_OUT/orca-output.log" 2>&1 &
+        reader=$!
+        sleep 7
+        grep -q "ORCA: Initialized" "$TC_OUT/orca.log" || { echo "Orca does not start"; tail -40 "$TC_OUT/orca-output.log"; }
+        python3 "$TC_HERE/orca_speech.py" "$TC_OUT" || code=1
+        # Where it stood, should it have hung.
+        kill -ABRT $reader 2>/dev/null || true
+    else
+        python3 "$TC_HERE/gnome_bar.py" "$TC_OUT" || code=1
+    fi
     if [ $code -ne 0 ]; then echo "--- ibus"; ibus list-engine 2>&1 | grep -i -B1 tapcorrect; tail -20 "$TC_WORK/ibus.log"; echo "--- shell log"; grep -v "^$" "$TC_WORK/shell.log" | tail -40; fi
     exit $code
 '
