@@ -112,6 +112,7 @@ struct LookChoice: View {
                     model.change { $0.setColor(nil, of: part) }
                 }
                 .buttonStyle(.link)
+                .accessibilityLabel(title + ": " + (part == .highlight ? T("System accent", "Systemakzent") : T("Automatic", "Automatisch")))
             }
             ColorPicker(title, selection: model.color(part), supportsOpacity: false).labelsHidden()
         }
@@ -176,7 +177,8 @@ private struct LookDetails: View {
                    in: Double(least)...100)
                 .frame(width: 200)
                 .accessibilityLabel(title)
-            Text("\(value.wrappedValue) %").monospacedDigit().foregroundStyle(.secondary).frame(width: 48, alignment: .trailing)
+                .accessibilityValue("\(value.wrappedValue) %")
+            Text("\(value.wrappedValue) %").accessibilityHidden(true).monospacedDigit().foregroundStyle(.secondary).frame(width: 48, alignment: .trailing)
         }
     }
 }

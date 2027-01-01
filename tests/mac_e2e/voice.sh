@@ -50,7 +50,7 @@ names setup-3 "$window"
 kill "$window"
 support="$HOME/Library/Application Support/TapCorrect"
 printf 'enabled=1\nlanguage=en\nlanguages=en,de\n' > "$support/settings.conf"
-printf 'teh\nwierd\n' > "$support/learned_words.txt"
+for _ in 1 2 3; do printf 'Fjordblick\nKowalski\n'; done > "$support/learned_words.txt"
 open_page() { # page, language
     "$program" --page "$1" -AppleLanguages "($2)" > /dev/null 2>&1 &
     window=$!
@@ -69,6 +69,8 @@ done
 echo "== VoiceOver"
 csrutil status
 defaults write com.apple.VoiceOver4/default SCREnableAppleScript -bool true
+# Ctrl twice would offer dictation.
+defaults write com.apple.HIToolbox AppleDictationAutoEnable -int 0
 defaults write com.apple.VoiceOverTraining doNotShowSplashScreen -bool true
 plist="$HOME/Library/Group Containers/group.com.apple.VoiceOver/Library/Preferences/com.apple.VoiceOver4/default"
 defaults write "$plist" SCREnableAppleScript -bool true || true
@@ -78,6 +80,11 @@ voiceover=/System/Library/CoreServices/VoiceOver.app/Contents/MacOS
 sleep 12
 pgrep -fl VoiceOver
 screencapture -x "$out/voiceover.png" || true
+# The system asks whether this script may talk to VoiceOver.
+script -e 'tell application "VoiceOver" to get content of last phrase' > /dev/null 2>&1 &
+sleep 5
+script -e 'tell application "System Events" to click button "Allow" of window 1 of process "UserNotificationCenter"'
+wait $!
 said() { script -e 'tell application "VoiceOver" to get content of last phrase'; }
 check "VoiceOver answers" "$(said > "$out/first.txt" 2>&1 && echo yes || cat "$out/first.txt")" "yes"
 

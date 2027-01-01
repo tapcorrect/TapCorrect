@@ -49,8 +49,9 @@ namespace
 
         static NSSet *const controls = [NSSet setWithArray:@[ @"AXButton", @"AXCheckBox", @"AXPopUpButton", @"AXMenuButton", @"AXRadioButton",
             @"AXSlider", @"AXTextField", @"AXColorWell", @"AXLink", @"AXDisclosureTriangle" ]];
-        // The window's own buttons are the system's.
-        static NSSet *const systems = [NSSet setWithArray:@[ @"AXCloseButton", @"AXMinimizeButton", @"AXFullScreenButton", @"AXZoomButton" ]];
+        // The buttons of a window and a scroll bar are the system's.
+        static NSSet *const systems = [NSSet setWithArray:@[ @"AXCloseButton", @"AXMinimizeButton", @"AXFullScreenButton", @"AXZoomButton",
+            @"AXIncrementArrow", @"AXDecrementArrow", @"AXIncrementPage", @"AXDecrementPage" ]];
         if ([controls containsObject:role] && ![systems containsObject:subrole])
         {
             if (name.length == 0)
