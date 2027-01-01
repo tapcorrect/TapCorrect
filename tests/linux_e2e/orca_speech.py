@@ -59,18 +59,23 @@ def main():
     # types, and waits for the answers.
     state = os.path.join(out, 'text.txt')
     app = subprocess.Popen([sys.executable, __file__, '--window', state])
-    for _ in range(200):
-        pump(0.05)
+    helper = Helper()
+    windows = ''
+    for _ in range(40):
+        pump(0.5)
         if os.path.exists(state):
             break
-    check('the test window has the focus', os.path.exists(state))
+        windows = helper.call('Front', GLib.Variant('(s)', ('Writing',))).unpack()[0]
+    check('the test window has the focus', os.path.exists(state), f'windows: {windows}')
+    if not os.path.exists(state):
+        app.kill()
+        return 1
     pump(2)
 
     def text():
         with open(state, encoding='utf-8') as file:
             return file.read()
 
-    helper = Helper()
     for _ in range(100):
         helper.call('Source', GLib.Variant('(s)', ('tapcorrect',)))
         pump(0.1)

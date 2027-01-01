@@ -25,6 +25,10 @@ const IFACE = `
       <arg type="u" direction="in" name="keyval"/>
       <arg type="b" direction="in" name="down"/>
     </method>
+    <method name="Front">
+      <arg type="s" direction="in" name="title"/>
+      <arg type="s" direction="out" name="windows"/>
+    </method>
     <method name="Source">
       <arg type="s" direction="in" name="id"/>
       <arg type="s" direction="out" name="known"/>
@@ -84,6 +88,16 @@ export default class TestHelper extends Extension {
     Press(keyval, down) {
         this._keyboard.notify_keyval(GLib.get_monotonic_time(), keyval,
             down ? Clutter.KeyState.PRESSED : Clutter.KeyState.RELEASED);
+    }
+
+    // Brings the window with this title to the front. Returns the titles of
+    // all that are there.
+    Front(title) {
+        const windows = global.get_window_actors().map(actor => actor.meta_window);
+        const wanted = windows.find(window => window.get_title() === title);
+        if (wanted)
+            Main.activateWindow(wanted);
+        return windows.map(window => window.get_title()).join(', ');
     }
 
     // Makes an input source current, as a click in the keyboard menu does.
