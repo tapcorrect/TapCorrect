@@ -89,8 +89,13 @@ def main():
         act()
         pump(2)
         print(what, flush=True)
-        for line in said(log, start):
+        lines = said(log, start)
+        for line in lines:
             print('      ' + line, flush=True)
+        heard = [match.group(1) for line in lines if (match := re.search(r"SPEECH OUTPUT: '(.*?)\.?' \{", line))]
+        # The bar comes and goes without a word.
+        check(f'{what}: nothing of the window or the bar', not any('Writing' in word or 'panel' in word for word in heard), heard)
+        return heard
 
     for on in (0, 1):
         with open(settings, encoding='utf-8') as file:
@@ -103,11 +108,13 @@ def main():
         step(f'{name}: types: I saw teh', lambda: helper.type('I saw teh'))
         if on:
             check('the bar is shown', helper.bar()['visible'])
-        step(f'{name}: Space', lambda: helper.type(' '))
+        heard = step(f'{name}: Space', lambda: helper.type(' '))
         if on:
+            check("'the' is heard, once", heard.count('the') == 1, heard)
             check('Space corrects with a screen reader running', text() == 'I saw the ', text())
-        step(f'{name}: Backspace', lambda: helper.key(Gdk.KEY_BackSpace))
+        heard = step(f'{name}: Backspace', lambda: helper.key(Gdk.KEY_BackSpace))
         if on:
+            check("'teh' is heard, once", heard.count('teh') == 1, heard)
             check('Backspace brings the word back', text() == 'I saw teh', text())
         step(f'{name}: types: a cat and a dog', lambda: helper.type(' a cat and a dog'))
         step(f'{name}: Left', lambda: helper.key(Gdk.KEY_Left))

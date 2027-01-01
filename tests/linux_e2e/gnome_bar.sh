@@ -65,6 +65,7 @@ gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled false
 if [ -n "${TC_ORCA:-}" ]; then
     unset NO_AT_BRIDGE
     gsettings set org.gnome.desktop.interface toolkit-accessibility true
+    gsettings set org.gnome.desktop.a11y.applications screen-reader-enabled true
     sed -i 's/language=de/language=en/' "$XDG_CONFIG_HOME/tapcorrect/settings.conf"
 fi
 if $installed; then

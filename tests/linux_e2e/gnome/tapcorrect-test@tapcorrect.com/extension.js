@@ -126,7 +126,7 @@ export default class TestHelper extends Extension {
             popup: box(popup),
             cursor: box(popup._dummyCursor),
             // The highlighted segment, -1 for none.
-            selected: area._candidateBoxes.findIndex(slot => slot.visible && slot.has_style_pseudo_class('selected')),
+            selected: area._candidateBoxes.findIndex(slot => slot.visible && slot.has_style_class_name('tapcorrect-active')),
             slots,
             // Each segment's colors as they are painted: fill, text.
             colors: area._candidateBoxes.filter(slot => slot.visible).map(slot => {

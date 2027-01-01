@@ -13,6 +13,10 @@
 class FocusedApp
 {
 public:
+    // The engine on the session bus.
+    static constexpr const char *kName = "com.tapcorrect.Engine";
+    static constexpr const char *kPath = "/com/tapcorrect/Engine";
+
     FocusedApp();
     ~FocusedApp();
     FocusedApp(const FocusedApp &) = delete;

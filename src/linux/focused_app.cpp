@@ -12,11 +12,10 @@
 
 namespace
 {
-    constexpr const char *kName = "com.tapcorrect.Engine";
-    constexpr const char *kPath = "/com/tapcorrect/Engine";
     constexpr const char *kInterface =
         "<node><interface name='com.tapcorrect.Engine'>"
         "<method name='AppFocused'><arg type='as' direction='in' name='names'/></method>"
+        "<signal name='WordReplaced'><arg type='s' name='word'/></signal>"
         "</interface></node>";
 
     // An X11 session, not Wayland's X server for older apps.
@@ -72,7 +71,7 @@ namespace
     {
         static const GDBusInterfaceVTable calls = { OnCall, nullptr, nullptr, {} };
         FocusedApp::State *state = static_cast<FocusedApp::State *>(data);
-        g_dbus_connection_register_object(connection, kPath, state->node->interfaces[0], &calls, state, nullptr, nullptr);
+        g_dbus_connection_register_object(connection, FocusedApp::kPath, state->node->interfaces[0], &calls, state, nullptr, nullptr);
     }
 
 #ifdef TC_HAVE_X11BAR
