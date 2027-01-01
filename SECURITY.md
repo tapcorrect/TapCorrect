@@ -6,7 +6,7 @@ report one privately first.
 
 ## Supported versions
 
-Only the newest release gets security fixes. The tray checks for updates on
+Only the newest release gets security fixes. On Windows and the Mac, TapCorrect checks for updates on
 its own and installs a new version in the background; the version you have
 is shown in the settings under "Updates".
 
@@ -15,7 +15,7 @@ is shown in the settings under "Updates".
 Please don't open a public issue. Write to **hello@tapcorrect.com** with
 "Security" in the subject, in English or German, and include:
 
-- the TapCorrect version (Settings, "Updates") and the Windows version,
+- the TapCorrect version (Settings, "Updates") and the version of Windows, macOS or Linux,
 - what an attacker can do, and what they need for it (another program on
   the PC, another user account, a crafted file, a network position),
 - the steps to reproduce it.
@@ -47,7 +47,7 @@ Most important:
 
 Not security problems:
 
-- the Windows SmartScreen or Smart App Control warning: releases aren't
-  code-signed yet;
+- the Windows SmartScreen or Smart App Control warning: the
+  Windows releases aren't code-signed yet;
 - wrong corrections or suggestions: see [CONTRIBUTING.md](CONTRIBUTING.md);
 - versions built or changed by someone else.

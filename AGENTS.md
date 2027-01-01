@@ -1,7 +1,7 @@
 # For coding assistants
 
-TapCorrect is a system-wide autocorrect for Windows (a TSF text service) and
-Linux (an IBus input method), in C++. People find the details in
+TapCorrect is a system-wide autocorrect for Windows (a TSF text service),
+the Mac (an InputMethodKit input method) and Linux (an IBus input method), in C++. People find the details in
 [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); this is the short version.
 
@@ -14,13 +14,14 @@ Only want to install it for someone?
   or UI code in here. `languages.h` is the only list of languages; what one
   language does differently sits in `languages/`, never as a check for a
   language in the engine.
-- `src/typing/`: what a key does, shared by Windows and Linux.
+- `src/typing/`: what a key does, shared by all three systems.
 - `src/tip/`: the Windows text service; `src/loader/`: the small registered DLL that
   loads it and exchanges it after an update. `src/linux/`: the Linux text service.
+- `src/mac/`: the Mac input method; `src/mac/app/`: its settings window (SwiftUI).
 - `src/ui/`: the bar. `src/tray/`: the Windows tray app and its settings.
 - `resources/dictionaries/`: the word lists, built by `tools/dictionaries/`.
 - `tests/`: unit tests, `suggestion_cases.txt` ("type this, press Space, get
-  that") and the Linux typing tests.
+  that") and the typing tests for Linux and the Mac.
 
 ## Build and test
 
@@ -32,6 +33,10 @@ Only want to install it for someone?
 ```bash
 cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build-linux && build-linux/bin/prediction_tests
+```
+
+```bash
+bash packaging/mac/build_app.sh 1 build && build/arm64/bin/prediction_tests   # Mac
 ```
 
 To see what the bar offers for a word, and why:

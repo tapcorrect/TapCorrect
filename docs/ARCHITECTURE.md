@@ -10,6 +10,8 @@
 | `src/prediction/` | The suggestion engine, a static library with no Windows UI or COM in it: word lists, autocorrect, completions, casing, contractions, language detection, learned words, text shortcuts. The unit tests and tools link it directly. |
 | `src/typing/` | What a key does, on every system: `TypingSession` (state and decisions), `TypingHost` (what it needs from the system), `KeyHandler` (the key flow for input methods). |
 | `src/linux/` | The Linux front end: `ibus-engine-tapcorrect` (an IBus input method) and `tapcorrect-settings` (GTK 4). |
+| `src/mac/` | The Mac front end: an InputMethodKit input method, and in `app/` the app with the settings window and the set-up (SwiftUI). |
+| `packaging/mac/` | One app for both kinds of processor, the disk image, and the check of their signature. |
 | `packaging/linux/` | The Debian package and the GNOME Shell extension that draws the bar. |
 | `src/tray/` | `PredictiveInputTray.exe`: the notification-area app with the settings, global shortcuts, learned words, updates. |
 | `src/common/` | Code both sides share: the shared-memory state, excluded apps, the learned-words, shortcuts and diagnostics files. |
@@ -83,6 +85,26 @@ Safety checks on that path:
   restarts: no bar, no key taken.
 - **Fields it stays out of.** Passwords, PINs, URLs, e-mail and number
   fields (by their TSF input scope), excluded apps, and digits in a word.
+
+## On the Mac
+
+Again only the front end differs: an input method, one process for all apps.
+The app in "Applications" carries it inside and puts a copy into
+`~/Library/Input Methods`, where the system starts it.
+
+- **The caret.** Apps answer the question for its place in different ways, and
+  some wrongly. Each answer is checked against the screens and a line's
+  height, then the next question is asked (`input_controller.mm`).
+- **The keyboard layout.** An input method takes the layout's place in the
+  menu, so the one chosen last is remembered and asked for in every field
+  (`mac_keyboard`).
+- **Updates.** Every three hours the input method reads a small text file,
+  signed like the one for Windows. A newer version is taken only with the
+  right hash and Apple's signature for the same developer; it replaces app and
+  input method, and the old process ends while nobody types (`mac_updater`).
+- **Removing.** The input method looks for its app every half minute. Once the
+  app is in the Trash, it gives the plain keyboard back, puts the settings and
+  learned words into the Trash and deletes itself (`mac_removal`).
 
 ## On Linux
 
