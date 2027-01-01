@@ -46,7 +46,7 @@ tell application "System Events"
     try
         set told to "front " & (name of first process whose frontmost is true)
     end try
-    repeat with one in (every process whose name is in {"TapCorrect", "CoreServicesUIAgent", "System Settings", "UserNotificationCenter", "universalAccessAuthWarn", "TextInputMenuAgent"})
+    repeat with one in (every process whose background only is false)
         set told to told & " | " & (name of one) & ", windows " & (count of windows of one)
         repeat with w in windows of one
             try
