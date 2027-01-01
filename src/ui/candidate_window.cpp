@@ -164,6 +164,8 @@ CandidateWindow::~CandidateWindow()
         DeleteObject(_font);
     if (_hwnd != nullptr)
         DestroyWindow(_hwnd);
+    if (_speaker != nullptr)
+        DestroyWindow(_speaker);
 }
 
 void CandidateWindow::SetClickHandler(ClickHandler handler)
@@ -547,8 +549,10 @@ LRESULT CandidateWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         // Taken out first: what is said can let other messages in.
         std::vector<std::wstring> words;
         words.swap(_toSay);
+        if (_speaker == nullptr)
+            _speaker = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, OwnModule(), nullptr);
         for (const std::wstring &word : words)
-            SpokenWord::Say(_hwnd, word);
+            SpokenWord::Say(_speaker, word);
         return 0;
     }
     case kSegmentQuery:

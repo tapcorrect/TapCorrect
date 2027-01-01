@@ -2,6 +2,8 @@
 
 #include <oleauto.h>
 #include <uiautomation.h>
+#include <atomic>
+#include <new>
 
 namespace
 {
@@ -13,6 +15,63 @@ namespace
         // Marks stay: the reader passes over them, and a word may end in one.
         return text.substr(first, text.find_last_not_of(L" \t\u00A0") - first + 1);
     }
+
+    // Who the notification comes from: this window of this program. Windows'
+    // own element for a hidden window names neither, and screen readers only
+    // listen to the app that is used.
+    class Sender : public IRawElementProviderSimple
+    {
+    public:
+        Sender(HWND window, decltype(&UiaHostProviderFromHwnd) hostOf) : _window(window), _hostOf(hostOf) {}
+
+        IFACEMETHODIMP QueryInterface(REFIID id, void **out) override
+        {
+            if (out == nullptr)
+                return E_POINTER;
+            *out = id == __uuidof(IUnknown) || id == __uuidof(IRawElementProviderSimple) ? static_cast<IRawElementProviderSimple *>(this) : nullptr;
+            if (*out == nullptr)
+                return E_NOINTERFACE;
+            AddRef();
+            return S_OK;
+        }
+        IFACEMETHODIMP_(ULONG) AddRef() override { return ++_references; }
+        IFACEMETHODIMP_(ULONG) Release() override
+        {
+            const ULONG left = --_references;
+            if (left == 0)
+                delete this;
+            return left;
+        }
+
+        IFACEMETHODIMP get_ProviderOptions(ProviderOptions *options) override
+        {
+            *options = ProviderOptions_ServerSideProvider;
+            return S_OK;
+        }
+        IFACEMETHODIMP GetPatternProvider(PATTERNID, IUnknown **pattern) override
+        {
+            *pattern = nullptr;
+            return S_OK;
+        }
+        IFACEMETHODIMP GetPropertyValue(PROPERTYID property, VARIANT *value) override
+        {
+            value->vt = VT_EMPTY;
+            if (property == UIA_NativeWindowHandlePropertyId || property == UIA_ProcessIdPropertyId)
+            {
+                value->vt = VT_I4;
+                value->lVal = property == UIA_ProcessIdPropertyId ? static_cast<LONG>(GetCurrentProcessId())
+                                                                  : static_cast<LONG>(reinterpret_cast<LONG_PTR>(_window));
+            }
+            return S_OK;
+        }
+        IFACEMETHODIMP get_HostRawElementProvider(IRawElementProviderSimple **host) override { return _hostOf(_window, host); }
+
+    private:
+        ~Sender() = default;
+        std::atomic<ULONG> _references{ 1 };
+        HWND _window;
+        decltype(&UiaHostProviderFromHwnd) _hostOf;
+    };
 }
 
 std::wstring SpokenWord::ToSay(const std::wstring &before, const std::wstring &after)
@@ -43,14 +102,14 @@ void SpokenWord::Say(HWND window, const std::wstring &word)
     static const auto raise = reinterpret_cast<decltype(&UiaRaiseNotificationEvent)>(GetProcAddress(library, "UiaRaiseNotificationEvent"));
     if (hostOf == nullptr || raise == nullptr)
         return;
-    IRawElementProviderSimple *element = nullptr;
-    if (FAILED(hostOf(window, &element)) || element == nullptr)
+    Sender *sender = new (std::nothrow) Sender(window, hostOf);
+    if (sender == nullptr)
         return;
     BSTR text = SysAllocString(word.c_str());
     BSTR kind = SysAllocString(L"TapCorrect.Word");
     if (text != nullptr && kind != nullptr)
-        raise(element, NotificationKind_ActionCompleted, NotificationProcessing_All, text, kind);
+        raise(sender, NotificationKind_ActionCompleted, NotificationProcessing_All, text, kind);
     SysFreeString(text);
     SysFreeString(kind);
-    element->Release();
+    sender->Release();
 }

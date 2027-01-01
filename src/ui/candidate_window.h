@@ -109,4 +109,7 @@ private:
     bool _trackingMouseLeave;
     ClickHandler _clickHandler;
     std::vector<std::wstring> _toSay;
+    // Never shown: from a window on the screen a screen reader gets every
+    // notification twice.
+    HWND _speaker = nullptr;
 };

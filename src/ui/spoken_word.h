@@ -16,8 +16,8 @@ namespace SpokenWord
     bool IsWanted();
 
     // Hands it to the screen readers as a notification of this window, which
-    // may be hidden. Not inside an edit of the host's text: it can call into
-    // other programs. The element is Windows' own, so nothing of this module
-    // is left behind in it.
+    // must be hidden. Not inside an edit of the host's text: it can call into
+    // other programs. Windows may keep the sender a while: this module must
+    // stay loaded (the loader never frees a text module).
     void Say(HWND window, const std::wstring &word);
 }
