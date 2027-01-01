@@ -6,6 +6,7 @@
 #   orca_speech.py <folder with orca.log>
 import os
 import re
+import subprocess
 import sys
 
 import gnome_bar
@@ -19,26 +20,55 @@ def said(path, start):
         return [line.strip() for line in file if re.search(r'SPEECH OUTPUT|SPEECH: Speak', line)]
 
 
-def main():
-    out = sys.argv[1]
-    log = os.path.join(out, 'orca.log')
-    check('Orca runs', os.path.exists(log) and os.path.getsize(log) > 0)
-
+def show_window(state):
+    """A text field; what it holds goes to the file, from the focus on.
+    F5 empties it."""
     window = Gtk.Window(title='Writing')
     window.set_default_size(760, 260)
     view = Gtk.TextView()
     view.set_top_margin(100)
     window.add(view)
+    buffer = view.get_buffer()
+
+    def write(*_):
+        if window.is_active():
+            with open(state + '.new', 'w', encoding='utf-8') as file:
+                file.write(buffer.get_property('text'))
+            os.replace(state + '.new', state)
+
+    def key(_, event):
+        if event.keyval == Gdk.KEY_F5:
+            buffer.set_text('')
+        return event.keyval == Gdk.KEY_F5
+
+    buffer.connect('changed', write)
+    window.connect('notify::is-active', write)
+    window.connect('key-press-event', key)
     window.show_all()
     window.present()
-    for _ in range(300):
-        pump(0.02)
-        if window.is_active():
-            break
-    check('the test window has the focus', window.is_active())
     view.grab_focus()
-    pump(1)
-    text = lambda: view.get_buffer().get_property('text')  # noqa: E731
+    Gtk.main()
+
+
+def main():
+    out = sys.argv[1]
+    log = os.path.join(out, 'orca.log')
+    check('Orca runs', os.path.exists(log) and os.path.getsize(log) > 0)
+
+    # The window is a program of its own: Orca asks it things while this one
+    # types, and waits for the answers.
+    state = os.path.join(out, 'text.txt')
+    app = subprocess.Popen([sys.executable, __file__, '--window', state])
+    for _ in range(200):
+        pump(0.05)
+        if os.path.exists(state):
+            break
+    check('the test window has the focus', os.path.exists(state))
+    pump(2)
+
+    def text():
+        with open(state, encoding='utf-8') as file:
+            return file.read()
 
     helper = Helper()
     for _ in range(100):
@@ -62,7 +92,7 @@ def main():
             lines = re.sub(r'enabled=.', f'enabled={on}', file.read())
         with open(settings, 'w', encoding='utf-8') as file:
             file.write(lines)
-        view.get_buffer().set_text('')
+        helper.key(Gdk.KEY_F5)
         pump(2)
         name = 'on' if on else 'off'
         step(f'{name}: types: I saw teh', lambda: helper.type('I saw teh'))
@@ -76,8 +106,9 @@ def main():
             check('Backspace brings the word back', text() == 'I saw teh', text())
         step(f'{name}: types: a cat and a dog', lambda: helper.type(' a cat and a dog'))
         step(f'{name}: Left', lambda: helper.key(Gdk.KEY_Left))
+    app.kill()
     return 1 if gnome_bar.failures else 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(show_window(sys.argv[2]) if sys.argv[1] == '--window' else main())

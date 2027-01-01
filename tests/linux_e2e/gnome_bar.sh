@@ -98,12 +98,13 @@ dbus-run-session -- bash -c '
         # It asks an X screen for the keyboard; a real session has one.
         Xvfb :77 -screen 0 1280x720x24 >/dev/null 2>&1 &
         sleep 1
-        DISPLAY=:77 orca --replace --debug-file "$TC_OUT/orca.log" >"$TC_OUT/orca-output.log" 2>&1 &
+        PYTHONFAULTHANDLER=1 DISPLAY=:77 orca --replace --debug-file "$TC_OUT/orca.log" >"$TC_OUT/orca-output.log" 2>&1 &
         reader=$!
         sleep 7
         grep -q "ORCA: Initialized" "$TC_OUT/orca.log" || { echo "Orca does not start"; tail -40 "$TC_OUT/orca-output.log"; }
         python3 "$TC_HERE/orca_speech.py" "$TC_OUT" || code=1
-        kill $reader 2>/dev/null || true
+        # Where it stood, should it have hung.
+        kill -ABRT $reader 2>/dev/null || true
     else
         python3 "$TC_HERE/gnome_bar.py" "$TC_OUT" || code=1
     fi
