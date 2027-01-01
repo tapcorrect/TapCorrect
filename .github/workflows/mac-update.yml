@@ -1,0 +1,27 @@
+# After a Mac release: does the version before it update itself from
+# tapcorrect.com? Started by a push to the branch "mac-update".
+name: Mac update
+
+on:
+  push:
+    branches: [mac-update]
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    if: github.repository == 'tapcorrect/TapCorrect'
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The real update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Only the results: a log could name who signed it.
+        run: |
+          set -o pipefail
+          bash tests/mac_e2e/real_update.sh "$RUNNER_TEMP/mac-update" 2> /dev/null | grep -a '^PASS\|^FAIL\|passed,\|^from \|^updated '

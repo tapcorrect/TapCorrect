@@ -74,12 +74,20 @@ private extension View {
     }
 }
 
+// A gray line that changes says nothing to somebody who doesn't look at it:
+// VoiceOver reads this text out, without it nothing happens.
+func sayAloud(_ text: String) {
+    guard !text.isEmpty, let window = NSApp.mainWindow else { return }
+    NSAccessibility.post(element: window, notification: .announcementRequested,
+                         userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+}
+
 struct SearchField: View {
     @Binding var text: String
 
     var body: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField(T("Search", "Suchen"), text: $text, prompt: Text(T("Search", "Suchen")))
                 .labelsHidden()
                 .textFieldStyle(.plain)

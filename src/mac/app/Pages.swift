@@ -197,9 +197,10 @@ struct ShortcutsPage: View {
                             Text(shortcut.typed)
                             Text(shortcut.expansion).font(.callout).foregroundStyle(.secondary)
                         }
+                        .accessibilityElement(children: .combine)
                         Spacer()
                         Text(shortcut.note).foregroundStyle(.tertiary)
-                        TrashButton(help: T("Remove", "Entfernen")) { model.change { $0.removeShortcut(shortcut) } }
+                        TrashButton(help: T("Remove", "Entfernen"), what: shortcut.typed) { model.change { $0.removeShortcut(shortcut) } }
                     }
                 }
                 if found.isEmpty, !search.isEmpty { NoneFound(text: T("No shortcut found.", "Kein K\u{fc}rzel gefunden.")) }
@@ -220,7 +221,11 @@ struct ShortcutsPage: View {
 
     private func add() {
         model.change { problem = $0.addShortcut(typed, expansion: expansion) }
-        guard problem == nil else { return }
+        if let problem {
+            sayAloud(problem)
+            return
+        }
+        sayAloud(T("\(typed) added", "\(typed) hinzugef\u{fc}gt"))
         typed = ""
         expansion = ""
         search = "" // so the new one shows
@@ -257,7 +262,7 @@ struct WordsPage: View {
                     HStack {
                         Text(word)
                         Spacer()
-                        TrashButton(help: T("Forget", "Vergessen")) { model.change { $0.forget(word) } }
+                        TrashButton(help: T("Forget", "Vergessen"), what: word) { model.change { $0.forget(word) } }
                     }
                 }
                 if found.isEmpty {
@@ -296,7 +301,7 @@ struct UpdatesPage: View {
                 Section {
                     HStack {
                         Button(T("Update now", "Jetzt aktualisieren")) { model.updateNow() }.disabled(model.updateState == .checking)
-                        Text(found).foregroundStyle(.secondary)
+                        Text(found).foregroundStyle(.secondary).onChange(of: model.updateState) { _ in sayAloud(found) }
                     }
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
@@ -327,12 +332,14 @@ struct UpdatesPage: View {
 
 private struct TrashButton: View {
     let help: String
+    let what: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) { Image(systemName: "trash") }
             .buttonStyle(.borderless)
             .help(help)
-            .accessibilityLabel(help)
+            // Read without the row around it: "Remove mfg", "mfg entfernen".
+            .accessibilityLabel(T("\(help) \(what)", "\(what) \(help.lowercased())"))
     }
 }

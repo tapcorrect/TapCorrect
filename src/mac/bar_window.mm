@@ -39,6 +39,7 @@ namespace
 @implementation TapCorrectBarView
 
 - (BOOL)isFlipped { return YES; }
+- (BOOL)isAccessibilityElement { return NO; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 
 - (void)drawRect:(NSRect)dirty
@@ -79,9 +80,23 @@ namespace
 
 @end
 
+// Only to look at. VoiceOver took it for a system dialog: it left the text at
+// every word, said that the dialog is empty, and read the whole text again.
+// The corrected word is read out by VoiceOver itself, as the text changes.
+@interface TapCorrectBarPanel : NSPanel
+@end
+
+@implementation TapCorrectBarPanel
+- (BOOL)isAccessibilityElement { return NO; }
+- (BOOL)isAccessibilityHidden { return YES; }
+- (NSAccessibilityRole)accessibilityRole { return NSAccessibilityUnknownRole; }
+- (NSAccessibilitySubrole)accessibilitySubrole { return NSAccessibilityUnknownSubrole; }
+- (NSArray *)accessibilityChildren { return @[]; }
+@end
+
 BarWindow::BarWindow(std::function<void(int)> clicked)
 {
-    _panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 100, 30)
+    _panel = [[TapCorrectBarPanel alloc] initWithContentRect:NSMakeRect(0, 0, 100, 30)
                                         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
                                           backing:NSBackingStoreBuffered
                                             defer:YES];

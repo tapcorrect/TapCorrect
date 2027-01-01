@@ -46,6 +46,7 @@ struct SetupView: View {
         }
         .frame(minWidth: 700, minHeight: 600)
         .navigationTitle(T("Set up TapCorrect", "TapCorrect einrichten"))
+        .onChange(of: step) { _ in sayAloud(title + ". " + explanation) }
         .onReceive(clock) { _ in
             if step == 1, asked, TCInputSource.allowed { allowed() }
         }
@@ -136,6 +137,7 @@ private struct AllowStep: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 520)
                 .opacity(waiting ? 1 : 0)
+                .accessibilityHidden(!waiting)
         }
         .padding(.horizontal, 40)
     }
@@ -149,6 +151,7 @@ private struct AllowStep: View {
     private func reason(_ symbol: String, _ title: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: symbol).font(.title3).foregroundStyle(Color.accentColor).frame(width: 22)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.semibold)
                 Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
