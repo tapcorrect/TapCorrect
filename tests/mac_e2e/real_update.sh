@@ -27,9 +27,14 @@ new="$(echo "$releases" | sed -n 1p)"
 old="$(echo "$releases" | sed -n 2p)"
 echo "from $old to $new"
 check "tapcorrect.com offers the newest version" "$(curl -fsS https://tapcorrect.com/update-mac.txt | head -1 | tr -d '\r')" "$new"
-curl -fsSL -o "$out/old.zip" "https://github.com/tapcorrect/PredictiveInput-Releases/releases/download/mac-v$old/TapCorrect-Mac-$old.zip" || exit 1
-ditto -x -k "$out/old.zip" /Applications
-xattr -r -w com.apple.quarantine "00c1;$(printf '%x' "$(date +%s)");Safari;" /Applications/TapCorrect.app
+# The way people do it: the disk image as a download, dragged to the
+# Applications folder with the Finder.
+curl -fsSL -o "$out/old.dmg" "https://github.com/tapcorrect/PredictiveInput-Releases/releases/download/mac-v$old/TapCorrect-Mac-$old.dmg" || exit 1
+xattr -w com.apple.quarantine "00c1;$(printf '%x' "$(date +%s)");Safari;" "$out/old.dmg"
+hdiutil attach -quiet -nobrowse "$out/old.dmg"
+echo "seen  in the disk image, marked: $(xattr -p com.apple.quarantine /Volumes/TapCorrect/TapCorrect.app 2>&1 | cut -c 1-4)"
+script -e 'tell application "Finder" to duplicate (POSIX file "/Volumes/TapCorrect/TapCorrect.app" as alias) to (POSIX file "/Applications" as alias)' > /dev/null 2>&1
+echo "seen  copied by the Finder: $([ -d /Applications/TapCorrect.app ] && echo yes || echo no), marked: $(xattr -p com.apple.quarantine /Applications/TapCorrect.app 2>&1 | cut -c 1-4)"
 xcrun clang++ -std=c++20 -fobjc-arc "$here/select_source.mm" -framework Carbon -framework Foundation -o "$out/select_source" || exit 1
 
 # What is in front, in words, without the name of who signed the app.
@@ -38,7 +43,9 @@ seen() {
     echo "seen  $1: $(script - 2>&1 <<'A' | tr '\n' ' ' | sed "s/${signer:-nobody}/<signer>/g" | cut -c 1-900
 set told to ""
 tell application "System Events"
-    set told to "front " & (name of first process whose frontmost is true)
+    try
+        set told to "front " & (name of first process whose frontmost is true)
+    end try
     repeat with one in (every process whose name is in {"TapCorrect", "CoreServicesUIAgent", "System Settings", "UserNotificationCenter", "universalAccessAuthWarn", "TextInputMenuAgent"})
         set told to told & " | " & (name of one) & ", windows " & (count of windows of one)
         repeat with w in windows of one
@@ -70,7 +77,17 @@ there() { [ -n "$(version "$place" 2> /dev/null)" ]; }
 allowed() { perl -e 'alarm 20; exec @ARGV' "$out/select_source" - "$id" enable | grep -q 'enabled already'; }
 
 open -a /Applications/TapCorrect.app
-until_true 60 set_up_in_front || echo "seen  the set-up did not come to the front"
+until_true 60 set_up_in_front
+check "Dragged to Applications, the set-up comes up" "$(set_up_in_front && echo yes)" "yes"
+if ! set_up_in_front; then
+    seen "nothing came up"
+    # The other way: opened right from the disk image.
+    pkill -x TapCorrect
+    rm -rf /Applications/TapCorrect.app
+    open /Volumes/TapCorrect/TapCorrect.app
+    until_true 60 set_up_in_front
+    check "Opened from the disk image, the set-up comes up" "$(set_up_in_front && echo yes)" "yes"
+fi
 sleep 2
 seen "before the first Return"
 press 36

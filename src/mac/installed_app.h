@@ -25,6 +25,9 @@ namespace InstalledApp
     NSURL *App();
     bool IsKept(NSURL *app);
 
+    // Whether the system still takes it for a fresh download.
+    bool HasDownloadMark(NSURL *app);
+
     // Takes the "downloaded" mark off a copy this program made of itself. The
     // user agreed to open it already; with the mark the system would ask
     // again, or not start the input method at all.

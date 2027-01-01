@@ -67,8 +67,12 @@ namespace
     {
         NSURL *place = [folder URLByAppendingPathComponent:@"TapCorrect.app"];
         const std::string there = InstalledApp::VersionOf(place);
-        // An old disk image opened again changes nothing.
-        if (there.empty() || UpdateManifest::IsNewer(InstalledApp::OwnVersion(), there))
+        // An old disk image opened again changes nothing. This version is put
+        // there again when that copy still counts as a download: the system
+        // would open it from a place of its own each time, and we would end up
+        // here forever, without a window.
+        if (there.empty() || UpdateManifest::IsNewer(InstalledApp::OwnVersion(), there) ||
+            (there == InstalledApp::OwnVersion() && InstalledApp::HasDownloadMark(place)))
         {
             [files createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:nil];
             NSURL *fresh = [folder URLByAppendingPathComponent:@".TapCorrect-new.app"];
