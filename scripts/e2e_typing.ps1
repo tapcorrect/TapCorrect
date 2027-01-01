@@ -73,7 +73,7 @@ param(
     # suite of their own, with a file dialog opened from the page. "brake": a
     # text area where our calls are made slow until the emergency
     # brake (src/tip/brake.h) steps in, and what happens after its pause.
-    [ValidateSet("textarea", "rich", "prosemirror", "atlaskit", "slate", "lexical", "quill", "input", "react", "brake", "password", "email", "url")]
+    [ValidateSet("textarea", "rich", "prosemirror", "atlaskit", "slate", "lexical", "quill", "input", "react", "brake", "password", "email", "url", "speech")]
     [string]$Field = "textarea",
 
     # The text service DLL that counts as the current build (default: this
@@ -197,9 +197,13 @@ public static class PiE2E
         input.type = INPUT_KEYBOARD;
         input.u.ki.wVk = vk;
         input.u.ki.wScan = (ushort)MapVirtualKeyW(vk, 0);
-        input.u.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
+        input.u.ki.dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (Extended ? 1u : 0u);
         return input;
     }
+
+    // The arrow keys' own block, not the ones on the number pad: a screen
+    // reader tells them apart.
+    public static bool Extended = false;
 
     // How long a key is held and the pause after it: a fast typist's pace
     // inside a word, 60 ms a key.
@@ -978,7 +982,7 @@ try {
         } else {
             # A password field doesn't expose its value to UI Automation, so
             # the page mirrors it into the window title, between bars.
-            Set-Content -Path $page -Encoding ASCII -Value "<!doctype html><title>$marker||</title><input type=$Field autofocus style='width:600px' oninput=`"document.title='$marker|'+this.value+'|'`">"
+            Set-Content -Path $page -Encoding ASCII -Value "<!doctype html><title>$marker||</title><input aria-label='Test field' type=$(if ($Field -eq "speech") { "text" } else { $Field }) autofocus style='width:600px' oninput=`"document.title='$marker|'+this.value+'|'`">"
             $script:ReadText = {
                 $title = [PiE2E]::WindowTitle([PiE2E]::Target)
                 if ($title -match '\|(.*)\|') { $matches[1] } else { $null }
@@ -1146,6 +1150,46 @@ try {
              elseif ($current) { "current build (plus old copies loaded: $(($old | ForEach-Object { Split-Path -Leaf $_ }) -join ', '))" }
              elseif ($old) { "OLD build only ($(($old | ForEach-Object { Split-Path -Leaf $_ }) -join ', ')) - restart $expectedProcess first" }
              else { "no PredictiveInput DLL loaded" }
+
+    # For a screen reader that writes down what it says
+    # (screen_reader_on_ci.ps1): what is done, with the time, first without
+    # corrections and then with them.
+    if ($Field -eq "speech") {
+        $marks = New-Object System.Collections.Generic.List[string]
+        function Mark([string]$what) { Start-Sleep -Milliseconds 1500; $marks.Add("$((Get-Date).ToString('HH:mm:ss.fff')) $what") }
+        # The next step's name is written after the last one's speech is over.
+        foreach ($on in 0, 1) {
+            [void][PiE2E]::SetSharedField(4, $on)
+            $with = if ($on) { "on" } else { "off" }
+            Clear-Field
+            Mark "${with}: types: I saw teh"
+            [PiE2E]::TypeText("I saw teh")
+            if ($on) { Settle 500; Check-PopupShown "speech: the bar is shown" }
+            Mark "${with}: Space"
+            [PiE2E]::Tap(0x20)
+            if ($on) { Check "speech: Space corrects with a screen reader running" "I saw the " }
+            Mark "${with}: reads the line (Insert+Up)"
+            [PiE2E]::Extended = $true
+            [PiE2E]::Chord(0x2D, 0x26)
+            [PiE2E]::Extended = $false
+            Mark "${with}: Backspace"
+            [PiE2E]::Tap(0x08)
+            if ($on) { Check "speech: Backspace brings the word back" "I saw teh" }
+            Mark "${with}: types: a cat and a dog"
+            [PiE2E]::TypeText(" a cat and a dog")
+            Mark "${with}: Left"
+            [PiE2E]::Extended = $true
+            [PiE2E]::Tap(0x25)
+            [PiE2E]::Extended = $false
+            Mark "${with}: end"
+        }
+        [IO.File]::WriteAllLines((Join-Path $WorkDir "speech-marks.txt"), $marks)
+        Clear-Field
+        Write-Host ""
+        Write-Host "App: $App, speech (pid $targetPid) - DLL: $build" -ForegroundColor Cyan
+        $results | Format-Table -AutoSize | Out-String -Width 400 | Write-Host
+        return
+    }
 
     if ($Field -in @("password", "email", "url")) {
         Clear-Field

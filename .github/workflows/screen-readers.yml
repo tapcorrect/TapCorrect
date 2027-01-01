@@ -1,0 +1,34 @@
+# What people hear who use a screen reader: types into real apps with NVDA
+# (Windows) and Orca (Linux) running. Started by a push to the branch
+# "screen-readers".
+name: Screen readers
+
+on:
+  push:
+    branches: [screen-readers]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    # Only in the public repository, where the machines are free.
+    if: github.repository == 'tapcorrect/TapCorrect'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: pwsh
+        run: .\scripts\installer.ps1 -Version 2099.1.1.1
+      - name: Type with NVDA
+        shell: pwsh
+        run: .\scripts\screen_reader_on_ci.ps1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nvda
+          path: C:\results
+          retention-days: 3
