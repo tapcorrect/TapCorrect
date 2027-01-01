@@ -83,10 +83,19 @@ sleep 12
 pgrep -fl VoiceOver
 screencapture -x "$out/voiceover.png" || true
 # The system asks whether this script may talk to VoiceOver.
+# The question comes when it likes, and until it is answered hardly anything
+# is written down.
 script -e 'tell application "VoiceOver" to get content of last phrase' > /dev/null 2>&1 &
-sleep 5
-script -e 'tell application "System Events" to click button "Allow" of window 1 of process "UserNotificationCenter"'
+asked=
+for _ in $(seq 1 40); do
+    if script -e 'tell application "System Events" to click button "Allow" of window 1 of process "UserNotificationCenter"' 2> /dev/null; then
+        asked=yes
+        break
+    fi
+    sleep 1
+done
 wait $!
+check "VoiceOver may be asked what it said" "$asked" "yes"
 said() { script -e 'tell application "VoiceOver" to get content of last phrase'; }
 check "VoiceOver answers" "$(said > "$out/first.txt" 2>&1 && echo yes || cat "$out/first.txt")" "yes"
 
