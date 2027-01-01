@@ -263,7 +263,7 @@ namespace
             }
             else if (id == kIdAccent)
             {
-                Show(HighlightColors::SystemAccent().value_or(HighlightPalette::kPresets[HighlightPalette::kAccent].strong), false);
+                Show(g_request.automatic, false);
                 Changed(std::nullopt);
             }
             else if (id >= kIdQuickBase && id < kIdQuickBase + kQuickCount)
@@ -387,7 +387,7 @@ namespace ColorPicker
         const int numberTop = stripTop + kStripHeight + 14;
         const int quickTop = numberTop + 30 + 12;
         const int width = Scale(kInner + 2 * kPad) + 2;
-        const int height = Scale((request.forHighlight ? quickTop + 28 : numberTop + 30) + kPad) + 2;
+        const int height = Scale((request.forHighlight || request.automaticText != nullptr ? quickTop + 28 : numberTop + 30) + kPad) + 2;
 
         MONITORINFO monitor{ sizeof(monitor) };
         GetMonitorInfoW(MonitorFromRect(&request.anchor, MONITOR_DEFAULTTONEAREST), &monitor);
@@ -424,9 +424,10 @@ namespace ColorPicker
         g_hex = add(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | ES_CENTER, kIdHex, kPad + 58, numberTop + 1, 96, 28, request.font);
         SendMessageW(g_hex, EM_SETLIMITTEXT, 7, 0);
         add(L"BUTTON", Pick(L"Done", L"Fertig"), BS_DEFPUSHBUTTON, kIdDone, kPad + kInner - 100, numberTop, 100, 30, request.font);
+        if (request.automaticText != nullptr)
+            add(L"BUTTON", request.automaticText, BS_PUSHBUTTON, kIdAccent, kPad, quickTop, 118, 28, request.smallFont);
         if (request.forHighlight)
         {
-            add(L"BUTTON", Pick(L"Windows accent", L"Windows-Akzent"), BS_PUSHBUTTON, kIdAccent, kPad, quickTop, 118, 28, request.smallFont);
             for (int i = 0; i < kQuickCount; ++i)
             {
                 const HighlightPalette::Preset &preset = HighlightPalette::kPresets[i + 1];

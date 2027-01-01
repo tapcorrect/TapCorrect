@@ -681,15 +681,35 @@ static void CheckBarPicture()
             }
             else
             {
-                Check(name + L"the blue reaches both edges", top == 0 && bottom == size.cy - 1);
+                Check(name + L"the blue ends at the border", top == 1 && bottom == size.cy - 2);
                 if (!opacity.SeeThrough())
-                    Check(name + L"no gray line beside the blue", at(left - 1, row) == kBack && at(right + 1, row) == kBack &&
-                        at(left - 1, 0) == kBorder && at(right + 1, 0) == kBorder);
+                    Check(name + L"the gray line goes around the blue", at(left - 1, row) == kLine && at(right + 1, row) == kLine &&
+                        at(middle, 0) == kBorder && at(middle, size.cy - 1) == kBorder && at(left - 2, row) == kBack && at(right + 2, row) == kBack);
             }
         }
 }
 
-// Nothing of the border or the lines shows through a highlight half seen.
+// A highlight half seen is the same in every row.
+static void CheckOwnFrame()
+{
+    BarLook::Choice choice;
+    choice.design = BarLook::kOwn;
+    choice.ownFrame = Bar::Color{ 200, 30, 0 };
+    CandidateWindow bar;
+    bar.SetAppearance(BarLook::Resolve(choice, false, Bar::Color{ 0, 120, 212 }), false, {}, false);
+    bar.SetCandidates(L"\"teh\"", L"the", L"then", true);
+    SIZE size{};
+    const std::vector<uint32_t> picture = bar.Picture(96, size);
+    // Above and below the highlight, and as the two lines beside it.
+    auto framed = [&](int x, int y) { return !picture.empty() && (picture[static_cast<size_t>(y * size.cx + x)] & 0xFFFFFF) == 0xC81E00; };
+    int lines = 0;
+    for (int x = 1; x < size.cx - 1; ++x)
+        lines += framed(x, size.cy / 2 - 12);
+    Check(L"bar picture: an own frame goes all around", framed(size.cx / 2, 0) && framed(size.cx / 2, size.cy - 1) &&
+        framed(0, size.cy / 2) && framed(size.cx - 1, size.cy / 2));
+    Check(L"bar picture: and is the lines' color", lines == 2);
+}
+
 static void CheckSeeThroughHighlight()
 {
     CandidateWindow bar;
@@ -698,13 +718,13 @@ static void CheckSeeThroughHighlight()
     SIZE size{};
     const std::vector<uint32_t> picture = bar.Picture(96, size);
     int widest = 0;
-    for (int y = 0; y < 11 && !picture.empty(); ++y)
+    for (int y = 1; y < 11 && !picture.empty(); ++y)
     {
         // As wide in every row as in the one inside.
         int same = 0;
         for (int x = 20; x < size.cx - 20; ++x)
             same += picture[static_cast<size_t>(y * size.cx + x)] == picture[static_cast<size_t>(10 * size.cx + size.cx / 2)];
-        widest = y == 0 ? same : widest;
+        widest = y == 1 ? same : widest;
         Check(L"bar picture: a see-through highlight is one color", same > 40 && same == widest);
     }
     Check(L"bar picture: a see-through highlight", !picture.empty());
@@ -752,6 +772,7 @@ static void TestModuleVersion()
 void RunWindowsChecks()
 {
     CheckBarPicture();
+    CheckOwnFrame();
     CheckSeeThroughHighlight();
     CheckSeeThroughLetters();
     // Never into a real diagnostics file (a running tray may have

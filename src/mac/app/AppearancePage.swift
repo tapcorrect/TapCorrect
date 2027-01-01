@@ -35,7 +35,7 @@ private struct SampleBar: View {
     }
 
     private var divider: some View {
-        Rectangle().fill(Color(nsColor: look.divider).opacity(background)).frame(width: 1).padding(.vertical, 8)
+        Rectangle().fill(Color(nsColor: look.divider).opacity(background)).frame(width: 1).padding(.vertical, 1)
     }
 
     private func word(_ text: String, active: Bool) -> some View {
@@ -45,12 +45,14 @@ private struct SampleBar: View {
             .padding(.horizontal, compact ? 6 : 10)
             .padding(.vertical, compact ? 3 : 6)
             .padding(margin ? 0 : 4)
-            // Filled: over the border and the lines on both sides too.
-            .background(active ? Color(nsColor: look.fill) : .clear, in: RoundedRectangle(cornerRadius: margin ? 6 : 0))
-            .background { if active && !margin { Color(nsColor: look.fill).padding(.horizontal, -1) } }
+            // Filled: up to the lines on both sides and the border above and below.
+            .background {
+                if active {
+                    RoundedRectangle(cornerRadius: margin ? 6 : 0).fill(Color(nsColor: look.fill)).padding(.vertical, margin ? 0 : 1)
+                }
+            }
             .padding(margin ? 4 : 0)
             .opacity(words)
-            .zIndex(active ? 1 : 0)
     }
 }
 
@@ -84,6 +86,7 @@ struct LookChoice: View {
             colorRow(T("Background", "Hintergrund"), .background)
             colorRow(T("Text", "Schrift"), .text)
             colorRow(T("Highlighted word", "Hervorgehobenes Wort"), .highlight)
+            colorRow(T("Frame", "Rahmen"), .frame)
             if settings.problem != .none {
                 HStack {
                     Label(settings.problem == .text
@@ -104,9 +107,11 @@ struct LookChoice: View {
         HStack {
             Text(title)
             Spacer()
-            if part == .highlight {
-                Button(T("System accent", "Systemakzent")) { model.change { $0.setColor(nil, of: .highlight) } }
-                    .buttonStyle(.link)
+            if part == .highlight || part == .frame {
+                Button(part == .highlight ? T("System accent", "Systemakzent") : T("Automatic", "Automatisch")) {
+                    model.change { $0.setColor(nil, of: part) }
+                }
+                .buttonStyle(.link)
             }
             ColorPicker(title, selection: model.color(part), supportsOpacity: false).labelsHidden()
         }
@@ -156,16 +161,8 @@ private struct LookDetails: View {
         Section {
             opacity(T("Opacity of the background", "Deckkraft des Hintergrunds"), \.backgroundOpacity, from: 0)
             opacity(T("Opacity of the words", "Deckkraft der W\u{f6}rter"), \.wordsOpacity, from: TCSettings.leastWordsOpacity)
-            Toggle(isOn: model.binding(\.compact)) {
-                Explained(title: T("Compact bar", "Kompakte Leiste"),
-                          explanation: T("Smaller letters, less space around the words.",
-                                         "Kleinere Schrift, weniger Platz um die W\u{f6}rter."))
-            }
-            Toggle(isOn: model.binding(\.highlightMargin)) {
-                Explained(title: T("Space around the highlighted word", "Abstand um das hervorgehobene Wort"),
-                          explanation: T("Off: its color fills the whole field.",
-                                         "Aus: Die Farbe f\u{fc}llt das ganze Feld."))
-            }
+            Toggle(T("Compact bar", "Kompakte Leiste"), isOn: model.binding(\.compact))
+            Toggle(T("Space around the highlighted word", "Abstand um das hervorgehobene Wort"), isOn: model.binding(\.highlightMargin))
         }
     }
 

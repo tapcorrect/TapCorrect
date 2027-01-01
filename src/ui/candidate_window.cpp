@@ -417,6 +417,18 @@ void CandidateWindow::Paint(HDC hdc, uint32_t *pixels, Part part)
         FillRounded(pixels, _barSize.cx, place.rect, place.radius, color);
     };
 
+    auto outline = [&](COLORREF color)
+    {
+        const int cornerDiameter = 2 * Scale(Bar::kCornerRadius, _fontDpi);
+        HPEN pen = CreatePen(PS_SOLID, 1, color);
+        HGDIOBJ oldPen = SelectObject(hdc, pen);
+        HGDIOBJ oldBrush = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+        RoundRect(hdc, 0, 0, client.right, client.bottom, cornerDiameter, cornerDiameter);
+        SelectObject(hdc, oldBrush);
+        SelectObject(hdc, oldPen);
+        DeleteObject(pen);
+    };
+
     if (part != Part::Words)
     {
         HBRUSH bg = CreateSolidBrush(ToColorRef(palette.background));
@@ -434,25 +446,18 @@ void CandidateWindow::Paint(HDC hdc, uint32_t *pixels, Part part)
         // A subtle rounded border rather than a bold rectangle - the window's
         // own region (set in ShowAt) already clips it to the same rounded
         // shape, so this just needs to trace that same outline.
-        const int cornerDiameter = 2 * Scale(Bar::kCornerRadius, _fontDpi);
-        HPEN borderPen = CreatePen(PS_SOLID, 1, ToColorRef(palette.border));
-        SelectObject(hdc, borderPen);
-        HBRUSH oldBrush = static_cast<HBRUSH>(SelectObject(hdc, GetStockObject(NULL_BRUSH)));
-        RoundRect(hdc, 0, 0, client.right, client.bottom, cornerDiameter, cornerDiameter);
-        SelectObject(hdc, oldBrush);
+        outline(ToColorRef(palette.border));
         SelectObject(hdc, oldPen);
-        DeleteObject(borderPen);
         DeleteObject(dividerPen);
-
-        // No border or line shows through a see-through highlight.
-        mark(hovered, palette.background);
-        mark(active, palette.background);
     }
     if (part == Part::Bare)
         return;
 
     mark(hovered, palette.hover);
     mark(active, _look.active.fill);
+    // The round corners again, over an outer field under the mouse. Where
+    // only the words are drawn, their place stays as empty as the corner is.
+    outline(part == Part::Whole ? ToColorRef(palette.border) : GetPixel(hdc, 0, 0));
 
     HFONT oldFont = static_cast<HFONT>(SelectObject(hdc, _font));
     SetBkMode(hdc, TRANSPARENT);

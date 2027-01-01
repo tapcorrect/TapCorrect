@@ -51,19 +51,13 @@ namespace
     [shape stroke];
     [ToNSColor(_look.palette.divider, _opacity.background) setFill];
     for (int x : _layout.dividers)
-        NSRectFillUsingOperation(NSMakeRect(x, 8, 1, std::max(0.0, self.bounds.size.height - 16)), NSCompositingOperationSourceOver);
+        NSRectFillUsingOperation(NSMakeRect(x, 1, 1, std::max(0.0, self.bounds.size.height - 2)), NSCompositingOperationSourceOver);
     for (NSUInteger i = 0; i < self.words.count && i < _layout.segments.size(); ++i)
     {
         const bool active = i == 1 && self.middleActive;
         if (active)
         {
             const Bar::Mark mark = Bar::Highlight(_layout, static_cast<int>(i), kDpi, _highlightMargin);
-            // No border or line shows through a see-through highlight.
-            if (!_highlightMargin)
-            {
-                [ToNSColor(_look.palette.background, _opacity.background) setFill];
-                NSRectFillUsingOperation(ToNSRect(mark.rect), NSCompositingOperationCopy);
-            }
             [ToNSColor(_look.active.fill, _opacity.words) setFill];
             [[NSBezierPath bezierPathWithRoundedRect:ToNSRect(mark.rect) xRadius:mark.radius yRadius:mark.radius] fill];
         }

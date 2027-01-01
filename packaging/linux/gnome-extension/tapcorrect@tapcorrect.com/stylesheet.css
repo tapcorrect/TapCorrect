@@ -1,7 +1,7 @@
 /* The same bar as on Windows (src/ui/candidate_window.cpp): rounded, a thin
    border and lines, no shadow, a color filling the field of the word Space
-   takes, or with a margin around it. The colors here are the classic ones; those the user
-   picked come from the engine on top of them (extension.js).
+   takes up to them, or with a margin around it. The colors here are the
+   classic ones; those the user picked come from the engine on top of them (extension.js).
    The shell draws the popup's background on its content box; the box
    pointer around it draws nothing here. */
 .tapcorrect-bar.candidate-popup-boxpointer {

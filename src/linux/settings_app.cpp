@@ -360,6 +360,7 @@ public:
         gtk_color_dialog_button_set_rgba(_colors[static_cast<int>(part)], &rgba);
     }
     void ClickSystemAccent() { g_signal_emit_by_name(_systemAccent, "clicked"); }
+    void ClickAutomaticFrame() { g_signal_emit_by_name(_automaticFrame, "clicked"); }
     // What is wrong with the colors, empty for nothing.
     std::string LookNote() const
     {
@@ -868,20 +869,25 @@ private:
         adw_preferences_group_add(group, box);
 
         AdwPreferencesGroup *own = Group(kAppearance, T("Own colors", "Eigene Farben"), nullptr);
-        const char *names[] = { T("Background", "Hintergrund"), T("Text", "Schrift"), T("Highlighted word", "Hervorgehobenes Wort") };
-        for (int i = 0; i < 3; ++i)
+        const char *names[] = { T("Background", "Hintergrund"), T("Text", "Schrift"), T("Highlighted word", "Hervorgehobenes Wort"),
+            T("Frame", "Rahmen") };
+        for (int i = 0; i < BarLook::kPartCount; ++i)
         {
             GtkWidget *row = adw_action_row_new();
             adw_preferences_row_set_title(ADW_PREFERENCES_ROW(row), names[i]);
-            if (i == static_cast<int>(BarLook::Part::Highlight))
+            const bool highlight = i == static_cast<int>(BarLook::Part::Highlight);
+            if (highlight || i == static_cast<int>(BarLook::Part::Frame))
             {
-                _systemAccent = gtk_button_new_with_label(T("System accent", "Systemakzent"));
-                gtk_widget_set_valign(_systemAccent, GTK_ALIGN_CENTER);
-                gtk_widget_add_css_class(_systemAccent, "flat");
-                g_signal_connect(_systemAccent, "clicked", G_CALLBACK(+[](GtkButton *, gpointer self) {
-                    static_cast<SettingsWindow *>(self)->ColorPicked(BarLook::Part::Highlight, std::nullopt);
+                GtkWidget *&button = highlight ? _systemAccent : _automaticFrame;
+                button = gtk_button_new_with_label(highlight ? T("System accent", "Systemakzent") : T("Automatic", "Automatisch"));
+                gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
+                gtk_widget_add_css_class(button, "flat");
+                g_object_set_data(G_OBJECT(button), "part", GINT_TO_POINTER(i));
+                g_signal_connect(button, "clicked", G_CALLBACK(+[](GtkButton *clicked, gpointer self) {
+                    static_cast<SettingsWindow *>(self)->ColorPicked(
+                        static_cast<BarLook::Part>(GPOINTER_TO_INT(g_object_get_data(G_OBJECT(clicked), "part"))), std::nullopt);
                 }), this);
-                adw_action_row_add_suffix(ADW_ACTION_ROW(row), _systemAccent);
+                adw_action_row_add_suffix(ADW_ACTION_ROW(row), button);
             }
             GtkColorDialog *dialog = gtk_color_dialog_new();
             gtk_color_dialog_set_with_alpha(dialog, FALSE);
@@ -941,11 +947,8 @@ private:
             adw_action_row_add_suffix(ADW_ACTION_ROW(row), scale);
             adw_preferences_group_add(more, row);
         }
-        _compact = SwitchRow(more, T("Compact bar", "Kompakte Leiste"),
-            T("Smaller letters, less space around the words.", "Kleinere Schrift, weniger Platz um die W\xC3\xB6rter."),
-            &LinuxSettings::compact);
-        _margin = SwitchRow(more, T("Space around the highlighted word", "Abstand um das hervorgehobene Wort"),
-            T("Off: its color fills the whole field.", "Aus: Die Farbe f\xC3\xBCllt das ganze Feld."),
+        _compact = SwitchRow(more, T("Compact bar", "Kompakte Leiste"), nullptr, &LinuxSettings::compact);
+        _margin = SwitchRow(more, T("Space around the highlighted word", "Abstand um das hervorgehobene Wort"), nullptr,
             &LinuxSettings::highlightMargin);
         for (AdwSwitchRow *row : { _compact, _margin })
         {
@@ -991,16 +994,11 @@ private:
         auto barCss = [&](const std::string &bar, const BarLook::Look &look, BarLook::Opacity seen) {
             const int opacity = seen.background;
             const BarLook::Palette &p = look.palette;
-            const std::string fill = BarLook::ToHex(look.active.fill);
-            // Filled: over the border and the lines on both sides too.
-            const std::string over = _settings.highlightMargin ? std::string()
-                : bar + " label.tc-active { box-shadow: 0 0 0 1px " + fill + "; }" + bar + " label.tc-active + .tc-line { background: "
-                    + fill + "; }";
             return bar + " { background: " + rgba(p.background, opacity) + "; border: 1px solid " + rgba(p.border, opacity)
                 + "; color: " + BarLook::ToHex(p.text) + "; }" + bar + " .tc-line { background: " + rgba(p.divider, opacity) + "; }"
                 + bar + " label.tc-active { background: " + BarLook::ToHex(look.active.fill) + "; color: "
                 + BarLook::ToHex(look.active.text) + "; }"
-                + bar + " label { opacity: " + share(seen.words) + "; }" + over;
+                + bar + " label { opacity: " + share(seen.words) + "; }";
         };
         std::string style =
             ".tc-preview { border: 1px solid alpha(currentColor, 0.15); border-radius: 12px; }"
@@ -1034,13 +1032,11 @@ private:
         bool wasFilling = _filling;
         _filling = true;
         gtk_toggle_button_set_active(_designs[_settings.look.design], TRUE);
-        const BarLook::Colors colors = BarLook::ColorsOf(now);
-        const Bar::Color shown[] = { colors.background, colors.text, colors.highlight };
         gtk_range_set_value(_opacity[0], _settings.opacity.background);
         gtk_range_set_value(_opacity[1], _settings.opacity.words);
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < BarLook::kPartCount; ++i)
         {
-            GdkRGBA rgba = ToRgba(shown[i]);
+            GdkRGBA rgba = ToRgba(BarLook::ColorOf(now, static_cast<BarLook::Part>(i)));
             gtk_color_dialog_button_set_rgba(_colors[i], &rgba);
         }
         _filling = wasFilling;
@@ -1593,8 +1589,9 @@ private:
     std::vector<Languages::Language> _languageChoices;
 
     GtkToggleButton *_designs[BarLook::kDesignCount] = {};
-    GtkColorDialogButton *_colors[3] = {}; // by BarLook::Part
+    GtkColorDialogButton *_colors[BarLook::kPartCount] = {}; // by BarLook::Part
     GtkWidget *_systemAccent = nullptr;
+    GtkWidget *_automaticFrame = nullptr;
     AdwActionRow *_lookNote = nullptr;
     GtkWidget *_readable = nullptr;
     GtkCssProvider *_lookCss = nullptr;
@@ -1765,6 +1762,11 @@ namespace
         Check("an invisible highlight is told", !window.LookNote().empty());
         window.ClickSystemAccent();
         Check("the own design takes the accent too", !saved().ownHighlight && window.LookNote().empty(), SettingsText());
+        window.PickColor(Part::Frame, { 200, 0, 0 });
+        Check("an own frame", saved().ownFrame == Bar::Color{ 200, 0, 0 } && saved().design == BarLook::kOwn, SettingsText());
+        window.ClickAutomaticFrame();
+        Check("and none again", !saved().ownFrame, SettingsText());
+        window.PickColor(Part::Frame, { 0, 90, 200 });
         const BarLook::Choice own = saved();
         gtk_toggle_button_set_active(window.Tile(BarLook::kSand), TRUE);
         gtk_toggle_button_set_active(window.Tile(BarLook::kOwn), TRUE);

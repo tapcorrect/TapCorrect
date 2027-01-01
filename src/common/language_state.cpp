@@ -86,6 +86,9 @@ namespace
         LONG sentenceStartsOff;
         // 1: the bar's highlight keeps a margin instead of filling its segment.
         LONG barHighlightMargin;
+        // The own design's frame (0xRRGGBB) plus one: 0, a new section's
+        // value, makes it from the background and the text.
+        LONG barOwnFrame;
     };
 
     HANDLE g_mappingHandle = nullptr;
@@ -95,7 +98,7 @@ namespace
     constexpr long kFollowsAccent = -1;
 
     BarLook::Choice MakeChoice(long design, long highlight, long strong, long highlightColor, long background, long text,
-        long ownHighlight)
+        long ownHighlight, long ownFrame)
     {
         BarLook::Choice choice;
         choice.design = BarLook::ToDesign(design);
@@ -106,8 +109,12 @@ namespace
         choice.ownText = BarLook::FromNumber(text);
         if (ownHighlight != kFollowsAccent)
             choice.ownHighlight = BarLook::FromNumber(ownHighlight);
+        if (ownFrame > 0)
+            choice.ownFrame = BarLook::FromNumber(ownFrame - 1);
         return choice;
     }
+
+    long OwnFrameNumber(const BarLook::Choice &choice) { return choice.ownFrame ? BarLook::ToNumber(*choice.ownFrame) + 1 : 0; }
 
     long OwnHighlightNumber(const BarLook::Choice &choice)
     {
@@ -127,6 +134,7 @@ namespace
         state->barOwnBackground = BarLook::ToNumber(choice.ownBackground);
         state->barOwnText = BarLook::ToNumber(choice.ownText);
         state->barOwnHighlight = OwnHighlightNumber(choice);
+        state->barOwnFrame = OwnFrameNumber(choice);
         // Last: an app reading meanwhile has the own colors before the
         // design that needs them.
         state->barDesign = static_cast<LONG>(choice.design);
@@ -697,7 +705,7 @@ namespace LanguageState
         style.colors = MakeChoice(read(L"BarDesign", none.design), read(L"HighlightColor", none.highlight),
             read(L"HighlightStrong", none.strong), read(L"HighlightOwnColor", BarLook::ToNumber(none.highlightColor)),
             read(L"BarOwnBackground", BarLook::ToNumber(none.ownBackground)), read(L"BarOwnText", BarLook::ToNumber(none.ownText)),
-            read(L"BarOwnHighlight", kFollowsAccent));
+            read(L"BarOwnHighlight", kFollowsAccent), read(L"BarOwnFrame", 0));
         style.compact = read(L"BarCompact", 0) != 0;
         style.highlightMargin = read(L"BarHighlightMargin", 0) != 0;
         style.opacity = BarLook::Limited(read(L"BarOpacityPercent", 100), read(L"BarWordsOpacityPercent", 100));
@@ -714,6 +722,7 @@ namespace LanguageState
         write(L"BarOwnBackground", BarLook::ToNumber(choice.ownBackground));
         write(L"BarOwnText", BarLook::ToNumber(choice.ownText));
         write(L"BarOwnHighlight", OwnHighlightNumber(choice));
+        write(L"BarOwnFrame", OwnFrameNumber(choice));
         write(L"BarDesign", choice.design);
         write(L"BarCompact", style.compact ? 1 : 0);
         write(L"BarHighlightMargin", style.highlightMargin ? 1 : 0);
@@ -738,7 +747,7 @@ namespace LanguageState
         UnmapViewOfFile(view);
         BarStyle style;
         style.colors = MakeChoice(now.barDesign, now.highlightColor, now.highlightStrong, now.highlightOwnColor,
-            now.barOwnBackground, now.barOwnText, now.barOwnHighlight);
+            now.barOwnBackground, now.barOwnText, now.barOwnHighlight, now.barOwnFrame);
         style.compact = now.barIsCompact != 0;
         style.highlightMargin = now.barHighlightMargin != 0;
         style.opacity = BarLook::Limited(100 - now.barClear, 100 - now.barWordsClear);

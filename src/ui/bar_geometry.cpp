@@ -49,10 +49,9 @@ namespace Bar
         Rect rect = layout.segments[static_cast<size_t>(index)];
         if (!margin)
         {
-            // The line on the right is the next segment's first pixel.
-            if (rect.right < layout.size.width)
-                ++rect.right;
-            return { rect, 0 };
+            // Inside the border and the lines: a segment's first pixel is
+            // the border or the line on its left.
+            return { { rect.left + 1, rect.top + 1, rect.right < layout.size.width ? rect.right : rect.right - 1, rect.bottom - 1 }, 0 };
         }
         const int inset = Scale(kHighlightInset, dpi);
         return { { rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset }, Scale(kHighlightRadius, dpi) };

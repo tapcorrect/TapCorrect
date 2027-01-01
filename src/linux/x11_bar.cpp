@@ -242,25 +242,22 @@ struct X11Bar::State
         line([&] { RoundedRect(cr, 0.5, 0.5, width - 0.5, height - 0.5, Bar::Scale(Bar::kCornerRadius, dpi)); });
         const int active = middleActive ? 1 : -1;
         const int pointed = hovered != active ? hovered : -1;
-        auto mark = [&](int index, Bar::Color color, double seen) {
+        auto mark = [&](int index, Bar::Color color) {
             if (index < 0)
                 return;
             const Bar::Mark place = Bar::Highlight(layout, index, dpi, style.highlightMargin);
-            SetColor(cr, color, seen);
+            SetColor(cr, color);
             RoundedRect(cr, place.rect.left, place.rect.top, place.rect.right, place.rect.bottom, place.radius);
             cairo_fill(cr);
         };
-        // No border or line shows through a see-through highlight.
-        if (!style.highlightMargin)
-        {
-            cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
-            mark(pointed, palette.background, alpha);
-            mark(active, palette.background, alpha);
-            cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-        }
         cairo_push_group(cr);
-        mark(pointed, palette.hover, 1);
-        mark(active, style.look.active.fill, 1);
+        // Inside the border, in the round corners too.
+        cairo_save(cr);
+        RoundedRect(cr, 1, 1, width - 1, height - 1, Bar::Scale(Bar::kCornerRadius, dpi) - 1);
+        cairo_clip(cr);
+        mark(pointed, palette.hover);
+        mark(active, style.look.active.fill);
+        cairo_restore(cr);
         for (int i = 0; i < 3; ++i)
         {
             const Bar::Rect &segment = layout.segments[i];

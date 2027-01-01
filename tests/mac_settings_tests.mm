@@ -92,6 +92,10 @@ int main()
         Check("and made readable", settings.problem != TCProblemText);
         [settings setColor:nil of:TCPartHighlight];
         Check("the highlight follows the system", !Saved().look.ownHighlight.has_value());
+        [settings setColor:[NSColor colorWithSRGBRed:1 green:0 blue:0 alpha:1] of:TCPartFrame];
+        Check("the frame has its own color", Saved().look.ownFrame == (Bar::Color{ 255, 0, 0 }));
+        [settings setColor:nil of:TCPartFrame];
+        Check("and goes back to automatic", !Saved().look.ownFrame.has_value());
 
         [settings findApps];
         TCApp *safari = AppNamed(settings, @"Safari");

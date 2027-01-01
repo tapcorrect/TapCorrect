@@ -66,8 +66,9 @@ def around(bar, margin=36):
 
 
 def fill_edges(bar, path, fill):
-    """Which of the middle word's edges its color reaches in the picture:
-    the bar's upper and lower border, the lines left and right of it."""
+    """Where in the picture a color is: the bar's upper and lower border and
+    the lines left and right of the middle word, the edges of its field
+    right beside them (near-), and inside."""
     picture = GdkPixbuf.Pixbuf.new_from_file(path)
     left, top, _, _ = around(bar)
     popup, box = bar['popup'], bar['slots'][1]
@@ -78,9 +79,20 @@ def fill_edges(bar, path, fill):
         return all(abs(a - b) <= 3 for a, b in zip(pixels[at:at + 3], fill))
 
     # Off the letters: above them, and left of the word.
-    row, column = box['y'] + 6, box['x'] + 9
-    return {'top': filled(column, popup['y']), 'bottom': filled(column, popup['y'] + popup['height'] - 1),
-            'left': filled(box['x'] - 1, row), 'right': filled(box['x'] + box['width'], row), 'inside': filled(column, row)}
+    row, column = box['y'] + 6 * bar['scale'], box['x'] + 9 * bar['scale']
+    thin = bar['scale']
+    upper, lower, before, after = popup['y'], popup['y'] + popup['height'] - 1, box['x'] - 1, box['x'] + box['width']
+    return {'top': filled(column, upper), 'bottom': filled(column, lower), 'left': filled(before, row), 'right': filled(after, row),
+            'near-top': filled(column, upper + thin), 'near-bottom': filled(column, lower - thin),
+            'near-left': filled(before + thin, row), 'near-right': filled(after - thin, row), 'inside': filled(column, row)}
+
+
+FRAME = {'top', 'bottom', 'left', 'right'}
+FIELD = {'near-top', 'near-bottom', 'near-left', 'near-right', 'inside'}
+
+
+def reached(edges):
+    return {edge for edge, there in edges.items() if there}
 
 
 def main():
@@ -140,7 +152,7 @@ def main():
     area = around(bar)
     helper.shot(area, os.path.join(out, 'bar.png'))
     edges = fill_edges(bar, os.path.join(out, 'bar.png'), [53, 132, 228])
-    check('its color fills the field, border and lines too', all(edges.values()), edges)
+    check('its color fills the field, the border and the lines go around it', reached(edges) == FIELD, edges)
 
     helper.type(' ')
     pump(0.6)
@@ -180,7 +192,7 @@ def main():
     sizes = {}
     for name, lines, expected, alpha in [
             ('dark', ['design=dark'], [[night, light], green, [night, light]], 255),
-            ('own', ['design=own', 'ownbackground=#000000', 'owntext=#ffffff', 'ownhighlight=#ffd400'],
+            ('own', ['design=own', 'ownbackground=#000000', 'owntext=#ffffff', 'ownhighlight=#ffd400', 'ownframe=#c81e00'],
              [[[0, 0, 0], white], [[255, 212, 0], dark], [[0, 0, 0], white]], 255),
             ('system-dark', ['design=auto'], [[night, light], green, [night, light]], 255),
             ('classic', ['design=light'], [[gray, dark], green, [gray, dark]], 255),
@@ -212,9 +224,11 @@ def main():
         helper.shot(around(bar), picture)
         if name in ('classic', 'compact', 'margin', 'compact-margin'):
             edges = fill_edges(bar, picture, [31, 138, 60])
-            reached = {edge for edge, there in edges.items() if there}
             check(f'design: {name}, where the color ends',
-                  reached == ({'inside'} if name.endswith('margin') else set(edges)), edges)
+                  reached(edges) == ({'inside'} if name.endswith('margin') else FIELD), edges)
+        if name == 'own':
+            edges = fill_edges(bar, picture, [200, 30, 0])
+            check('design: own, the frame in its own color', reached(edges) == FRAME, edges)
     check('compact is smaller', sizes['compact'][0] < sizes['classic'][0] and sizes['compact'][1] < sizes['classic'][1], sizes)
     check('as large with a margin', sizes['margin'] == sizes['classic'] and sizes['compact-margin'] == sizes['compact'], sizes)
     check('see-through is as large', sizes['half'] == sizes['classic'] == sizes['clear'] == sizes['words'], sizes)

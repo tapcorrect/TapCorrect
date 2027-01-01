@@ -20,6 +20,7 @@
 #include <commctrl.h>
 #include <windowsx.h>
 #include <algorithm>
+#include <array>
 #include <cwctype>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -164,7 +165,7 @@ namespace
     std::vector<LanguageState::Language> g_languageChoices;
     // The Appearance page: how the bar looks, the designs in kDesigns'
     // order, the three colors, and what is wrong with them.
-    constexpr int kColorCount = 3;
+    constexpr int kColorCount = BarLook::kPartCount;
     HWND g_lookPreview, g_designs[BarLook::kDesignCount], g_colorsLabel, g_colors[kColorCount], g_lookNote, g_lookFix;
     BarLook::Choice g_choice;
     BarLook::Look g_look;
@@ -230,7 +231,7 @@ namespace
     struct Row
     {
         HWND title;
-        HWND sub;
+        HWND sub; // may be none
         HWND control;
     };
     Row g_rowEnabled, g_rowAutoStart, g_rowShowPopup, g_rowSentenceStarts, g_rowAutoDetect, g_rowLanguage, g_rowOpacity, g_rowCompact, g_rowMargin, g_rowCheckUpdates, g_rowDiagnostics, g_rowShortcuts;
@@ -289,7 +290,8 @@ namespace
         {
         case BarLook::Part::Background: return Pick(L"Background", L"Hintergrund");
         case BarLook::Part::Text: return Pick(L"Text", L"Schrift");
-        default: return Pick(L"Highlighted", L"Hervorgehoben");
+        case BarLook::Part::Highlight: return Pick(L"Highlighted", L"Hervorgehoben");
+        default: return Pick(L"Frame", L"Rahmen");
         }
     }
 
@@ -372,7 +374,7 @@ namespace
     {
         Row row;
         row.title = Label(page, title);
-        row.sub = Label(page, sub, true);
+        row.sub = sub != nullptr ? Label(page, sub, true) : nullptr;
         row.control = Toggle(page, id, title);
         return row;
     }
@@ -563,8 +565,7 @@ namespace
         g_lookFix = Button(kAppearance, kIdLookFix, Pick(L"Make it readable", L"Lesbar machen"));
         g_rowOpacity = {
             Label(kAppearance, Pick(L"Opacity", L"Deckkraft")),
-            Label(kAppearance, Pick(L"How much of the bar is seen.",
-                L"Wie viel davon zu sehen ist."), true),
+            nullptr,
             Add(kAppearance, TRACKBAR_CLASSW, Pick(L"Opacity: background", L"Deckkraft: Hintergrund"), TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, kIdOpacitySlider)
         };
         g_opacitySliders[0] = g_rowOpacity.control;
@@ -577,10 +578,9 @@ namespace
             g_opacityLabels[i] = Label(kAppearance, i == 0 ? Pick(L"Background", L"Hintergrund") : Pick(L"Words", L"W\x00F6rter"));
             g_opacityValues[i] = Label(kAppearance, L"");
         }
-        g_rowCompact = MakeRow(kAppearance, kIdCompactSwitch, Pick(L"Compact bar", L"Kompakte Leiste"),
-            Pick(L"Smaller letters, less space around the words.", L"Kleinere Schrift, weniger Platz um die W\x00F6rter."));
+        g_rowCompact = MakeRow(kAppearance, kIdCompactSwitch, Pick(L"Compact bar", L"Kompakte Leiste"), nullptr);
         g_rowMargin = MakeRow(kAppearance, kIdMarginSwitch, Pick(L"Space around the highlighted word", L"Abstand um das hervorgehobene Wort"),
-            Pick(L"Off: its color fills the whole field.", L"Aus: Die Farbe f\x00FCllt das ganze Feld."));
+            nullptr);
 
         // Keys
         g_keysNote = Label(kKeys, Pick(L"Click a field, then press the new key. Esc cancels.",
@@ -689,10 +689,10 @@ namespace
             g_setupNext = Add(-1, L"BUTTON", L"", BS_DEFPUSHBUTTON | WS_TABSTOP | WS_VISIBLE, kIdSetupNext);
             ShowWindow(g_nav, SW_HIDE);
             g_notInSetup = { g_rowAutoDetect.title, g_rowAutoDetect.sub, g_rowAutoDetect.control, g_rowLanguage.title,
-                g_rowLanguage.sub, g_rowLanguage.control, g_languageNote, g_rowOpacity.title, g_rowOpacity.sub,
+                g_rowLanguage.sub, g_rowLanguage.control, g_languageNote, g_rowOpacity.title,
                 g_opacityLabels[0], g_opacityLabels[1], g_opacitySliders[0], g_opacitySliders[1], g_opacityValues[0],
-                g_opacityValues[1], g_rowCompact.title, g_rowCompact.sub, g_rowCompact.control,
-                g_rowMargin.title, g_rowMargin.sub, g_rowMargin.control };
+                g_opacityValues[1], g_rowCompact.title, g_rowCompact.control,
+                g_rowMargin.title, g_rowMargin.control };
         }
         else
         {
@@ -748,13 +748,12 @@ namespace
             controlWidth, controlHeight);
     }
 
-    // A lower one, for a text of one line.
-    constexpr int kLowRowHeight = 44;
+    // A lower one, for a title without a line below it.
+    constexpr int kLowRowHeight = 36;
     void PlaceLowRow(const Row &row, int y)
     {
         constexpr int textWidth = kContentWidth - kToggleWidth - 24;
-        Place(row.title, kContentLeft, y + 2, textWidth, 20);
-        Place(row.sub, kContentLeft, y + 22, textWidth, 20);
+        Place(row.title, kContentLeft, y + (kLowRowHeight - 20) / 2, textWidth, 20);
         Place(row.control, kContentLeft + kContentWidth - kToggleWidth, y + (kLowRowHeight - kToggleHeight) / 2,
             kToggleWidth, kToggleHeight);
     }
@@ -844,13 +843,32 @@ namespace
             Place(g_designs[i], kContentLeft + i % kDesignColumns * (kDesignWidth + kDesignGap),
                 top + 64 + i / kDesignColumns * 60, kDesignWidth, 54);
         Place(g_colorsLabel, kContentLeft, top + 188, kContentWidth, 20);
-        constexpr int kColorWidth = (kContentWidth - 2 * 10) / kColorCount;
+        // As wide as their names need, the rest shared out evenly.
+        constexpr int kColorGap = 8;
+        std::array<int, kColorCount> colorWidths{};
+        int spare = kContentWidth - (kColorCount - 1) * kColorGap;
+        HDC dc = GetDC(g_window);
+        HGDIOBJ oldFont = SelectObject(dc, g_font);
         for (int i = 0; i < kColorCount; ++i)
-            Place(g_colors[i], kContentLeft + i * (kColorWidth + 10), top + 210, kColorWidth, 40);
+        {
+            SIZE size{};
+            GetTextExtentPoint32W(dc, ColorName(i), static_cast<int>(wcslen(ColorName(i))), &size);
+            colorWidths[i] = MulDiv(size.cx, 96, static_cast<int>(g_dpi)) + 1;
+            spare -= colorWidths[i];
+        }
+        SelectObject(dc, oldFont);
+        ReleaseDC(g_window, dc);
+        int colorLeft = kContentLeft;
+        for (int i = 0; i < kColorCount; ++i)
+        {
+            const int width = i + 1 < kColorCount ? colorWidths[i] + spare / kColorCount : kContentLeft + kContentWidth - colorLeft;
+            Place(g_colors[i], colorLeft, top + 210, width, 40);
+            colorLeft += width + kColorGap;
+        }
         Place(g_lookNote, kContentLeft, top + 262, kContentWidth - 150, 20);
         Place(g_lookFix, kContentLeft + kContentWidth - 140, top + 256, 140, 28);
-        constexpr int kOpacityTop = 286;
-        PlaceRow(g_rowOpacity, top + kOpacityTop, 300, 28);
+        constexpr int kOpacityTop = 290;
+        Place(g_rowOpacity.title, kContentLeft, top + kOpacityTop + 7, kContentWidth - 300 - 24, 20);
         for (int i = 0; i < 2; ++i)
         {
             const int line = top + kOpacityTop + 6 + i * 28;
@@ -858,8 +876,8 @@ namespace
             Place(g_opacitySliders[i], kContentLeft + kContentWidth - 210, line + 6, 160, 24);
             Place(g_opacityValues[i], kContentLeft + kContentWidth - 44, line + 1, 44, 20);
         }
-        PlaceLowRow(g_rowCompact, top + kOpacityTop + 62);
-        PlaceLowRow(g_rowMargin, top + kOpacityTop + 62 + kLowRowHeight);
+        PlaceLowRow(g_rowCompact, top + kOpacityTop + 66);
+        PlaceLowRow(g_rowMargin, top + kOpacityTop + 66 + kLowRowHeight);
 
         constexpr int kKeyRow = 44;
         constexpr int kFieldWidth = 210;
@@ -1683,6 +1701,8 @@ namespace
                 Gdiplus::Pen edge(&active, 1.0f);
                 graphics.FillPath(&active, &path);
                 graphics.DrawPath(&edge, &path);
+                Gdiplus::SolidBrush nothing(Gdiplus::Color(0, 0, 0, 0));
+                FillRoundRect(graphics, &nothing, &border, RectOf(bar), static_cast<float>(Scale(6)));
             }
         }
         HGDIOBJ old = SelectObject(item->hDC, g_smallFont);
@@ -1701,8 +1721,7 @@ namespace
     // One of the three colors: a dot and its name.
     void DrawColorButton(const DRAWITEMSTRUCT *item, int index)
     {
-        const BarLook::Colors colors = BarLook::ColorsOf(g_look);
-        const Bar::Color color = index == 0 ? colors.background : index == 1 ? colors.text : colors.highlight;
+        const Bar::Color color = BarLook::ColorOf(g_look, static_cast<BarLook::Part>(index));
         RECT r = item->rcItem;
         FillRect(item->hDC, &r, g_whiteBrush);
         {
@@ -1711,15 +1730,15 @@ namespace
             DrawTileFrame(graphics, r, false, (item->itemState & ODS_FOCUS) != 0);
             Gdiplus::SolidBrush dot(Argb(Rgb(color)));
             Gdiplus::Pen edge(Argb(WindowColors::Text(RGB(150, 150, 156))), 1.0f);
-            const float size = static_cast<float>(Scale(26));
+            const float size = static_cast<float>(Scale(22));
             const float y = r.top + (r.bottom - r.top - size) / 2;
-            graphics.FillEllipse(&dot, static_cast<float>(r.left + Scale(11)), y, size, size);
-            graphics.DrawEllipse(&edge, static_cast<float>(r.left + Scale(11)), y, size, size);
+            graphics.FillEllipse(&dot, static_cast<float>(r.left + Scale(9)), y, size, size);
+            graphics.DrawEllipse(&edge, static_cast<float>(r.left + Scale(9)), y, size, size);
         }
         HGDIOBJ old = SelectObject(item->hDC, g_font);
         SetBkMode(item->hDC, TRANSPARENT);
         SetTextColor(item->hDC, WindowColors::Text());
-        RECT text{ r.left + Scale(47), r.top, r.right - Scale(6), r.bottom };
+        RECT text{ r.left + Scale(38), r.top, r.right, r.bottom };
         DrawTextW(item->hDC, ColorName(index), -1, &text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(item->hDC, old);
     }
@@ -1732,14 +1751,13 @@ namespace
         ShowLook(choice);
     }
 
-    // The color picker below one of the three colors. Every change starts
+    // The color picker below one of the colors. Every change starts
     // from what was there before, so trying colors leaves nothing behind.
     void PickColor(int index, bool offScreen = false)
     {
         const BarLook::Choice before = g_choice;
         const BarLook::Look lookBefore = g_look;
         const BarLook::Part part = static_cast<BarLook::Part>(index);
-        const BarLook::Colors colors = BarLook::ColorsOf(g_look);
         ColorPicker::Request request;
         request.owner = g_window;
         GetWindowRect(g_colors[index], &request.anchor);
@@ -1747,8 +1765,13 @@ namespace
         request.font = g_font;
         request.smallFont = g_smallFont;
         request.title = ColorName(index);
-        request.color = index == 0 ? colors.background : index == 1 ? colors.text : colors.highlight;
+        request.color = BarLook::ColorOf(g_look, part);
         request.forHighlight = part == BarLook::Part::Highlight;
+        if (part == BarLook::Part::Highlight || part == BarLook::Part::Frame)
+        {
+            request.automaticText = request.forHighlight ? Pick(L"Windows accent", L"Windows-Akzent") : Pick(L"Automatic", L"Automatisch");
+            request.automatic = BarLook::ColorOf(HighlightColors::Resolve(BarLook::WithColor(before, lookBefore, part, std::nullopt)), part);
+        }
         request.offScreen = offScreen;
         if (!offScreen)
         {
@@ -2650,6 +2673,11 @@ namespace SettingsWindow
                 unreadable.ownText = { 90, 100, 110 };
                 ShowLook(unreadable);
                 save(L"appearance-unreadable");
+                BarLook::Choice framed = before;
+                framed.design = BarLook::kOwn;
+                framed.ownFrame = Bar::Color{ 0, 103, 192 };
+                ShowLook(framed);
+                save(L"appearance-frame");
                 for (BarLook::Opacity opacity : { BarLook::Opacity{ 50, 100 }, { 0, 100 }, { 100, 50 }, { 30, BarLook::kLeastWords } })
                 {
                     ShowOpacity(opacity);

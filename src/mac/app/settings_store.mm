@@ -298,10 +298,20 @@ static NSArray<TCApp *> *FoundApps();
     }
 }
 
+static BarLook::Part ToPart(TCPart part)
+{
+    switch (part)
+    {
+    case TCPartBackground: return BarLook::Part::Background;
+    case TCPartText: return BarLook::Part::Text;
+    case TCPartHighlight: return BarLook::Part::Highlight;
+    default: return BarLook::Part::Frame;
+    }
+}
+
 - (NSColor *)colorOf:(TCPart)part
 {
-    const BarLook::Colors colors = BarLook::ColorsOf(LookNow(_settings.look));
-    return ToNSColor(part == TCPartBackground ? colors.background : part == TCPartText ? colors.text : colors.highlight);
+    return ToNSColor(BarLook::ColorOf(LookNow(_settings.look), ToPart(part)));
 }
 
 - (void)setColor:(NSColor *)color of:(TCPart)part
@@ -314,11 +324,9 @@ static NSArray<TCApp *> *FoundApps();
         if (!picked || *picked == *FromNSColor([self colorOf:part]))
             return;
     }
-    else if (part != TCPartHighlight)
+    else if (part != TCPartHighlight && part != TCPartFrame)
         return;
-    const BarLook::Part which = part == TCPartBackground ? BarLook::Part::Background
-        : part == TCPartText ? BarLook::Part::Text : BarLook::Part::Highlight;
-    _settings.look = BarLook::WithColor(_settings.look, LookNow(_settings.look), which, picked);
+    _settings.look = BarLook::WithColor(_settings.look, LookNow(_settings.look), ToPart(part), picked);
     [self save];
 }
 

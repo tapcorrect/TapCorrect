@@ -151,8 +151,8 @@ $remote = [Look]::GetSystemMetrics(0x1000) -ne 0
 Report "remote: this Windows is used over Remote Desktop" $remote
 
 # The color picker. Control IDs: settings_window.cpp (the tile of the own
-# colors 209, the three colors 220 to 222), color_picker.cpp.
-$hex = 1000; $done = 1001; $field = 1003; $strip = 1004; $quick = 1100
+# colors 209, the colors 220 to 223), color_picker.cpp.
+$hex = 1000; $done = 1001; $automatic = 1002; $field = 1003; $strip = 1004; $quick = 1100
 [Look]::Command(1017)
 Report "picker: the settings open" (WaitFor { [Look]::Settings() -ne [IntPtr]::Zero })
 Start-Sleep -Seconds 1
@@ -200,6 +200,15 @@ Report "picker: Esc takes it back" ((& $closed) -and (WaitFor { (Setting "BarOwn
 Start-Sleep -Milliseconds 300
 [Look]::Click([Look]::Picker(), $done, 0.5, 0.5)
 & $closed | Out-Null
+& $open 3 | Out-Null
+[Look]::Type([Look]::Picker(), $hex, "#CC2200")
+Report "picker: the frame has its own color" (WaitFor { (Setting "BarOwnFrame") -eq 0xCC2201 }) ("{0:X6}" -f (Setting "BarOwnFrame"))
+[Look]::Click([Look]::Picker(), $automatic, 0.5, 0.5)
+Report "picker: and goes back to automatic" (WaitFor { (Setting "BarOwnFrame") -eq 0 }) ("{0:X6}" -f (Setting "BarOwnFrame"))
+[Look]::Type([Look]::Picker(), $hex, "#CC2200")
+Start-Sleep -Milliseconds 300
+[Look]::Click([Look]::Picker(), $done, 0.5, 0.5)
+& $closed | Out-Null
 (Shot ([Look]::Settings()) "look-own.png").Dispose()
 
 # The two opacity sliders, by Home and End: each its own value.
@@ -243,6 +252,7 @@ $out = @(Bar "own")
 $out | Where-Object { $_ -is [string] }
 $seen = $out | Where-Object { $_ -is [hashtable] }
 Report "picker: the bar in an app has the colors" ($seen["103050"] -gt $seen["all"] / 5 -and $seen["FF9900"] -gt $seen["all"] / 20) "$($seen['103050']) and $($seen['FF9900']) of $($seen['all'])"
+Report "picker: and the frame's" ($seen["CC2200"] -gt 300) "$($seen['CC2200'])"
 
 # The contrast mode, switched on while the settings are open.
 [Look]::Command(1017)

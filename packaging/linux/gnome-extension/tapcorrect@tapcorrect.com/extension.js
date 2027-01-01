@@ -255,19 +255,14 @@ export default class TapCorrectBar extends Extension {
         set(area.get_parent(), `background-color: ${color(look.background, look.opacity)}; border-color: ${color(look.border, look.opacity)};`);
         const active = i => i === MIDDLE && look.active;
         const fills = boxes.map((box, i) => active(i) ? look.active[0] : box.hover ? look.hover : null);
-        // A fill goes over the lines on both sides, the active one's first.
-        this._lines.forEach((line, i) => {
-            const fill = look.margin ? null : active(i) ? fills[i] : active(i + 1) ? fills[i + 1] : fills[i] ?? fills[i + 1];
-            set(line, `background-color: ${fill === null ? color(look.divider, look.opacity) : color(fill, look.words)};`);
-        });
+        for (const line of this._lines)
+            set(line, `background-color: ${color(look.divider, look.opacity)};`);
         boxes.forEach((box, i) => {
             let style = `color: ${color(active(i) ? look.active[1] : look.text)};`;
             if (fills[i] !== null)
                 style += ` background-color: ${color(fills[i])};`;
             if (fills[i] !== null && !look.margin) {
-                // And over the border: a ring as thin as it. The outer ones
-                // follow the bar's round corners.
-                style += ` box-shadow: 0 0 0 1px ${color(fills[i])};`;
+                // The outer ones follow the bar's round corners, inside its border.
                 if (i === 0)
                     style += ' border-radius: 9px 0 0 9px;';
                 else if (i === SLOTS - 1)

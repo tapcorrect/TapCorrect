@@ -89,6 +89,16 @@ static void CheckBarLook()
     Check(L"look: a new background makes it the own design", picked.design == kOwn && picked.ownBackground == green &&
         picked.ownText == kDark.text && !picked.ownHighlight);
     Check(L"look: the own design follows the accent too", Resolve(picked, false, Bar::Color{ 200, 0, 0 }).active.fill == Bar::Color{ 200, 0, 0 });
+    Choice framed = WithColor(choice, Resolve(choice, true, accent), Part::Frame, green);
+    const Look withFrame = Resolve(framed, true, accent);
+    Check(L"look: an own frame is the border's and the lines' color", framed.design == kOwn && framed.ownFrame == green &&
+        withFrame.palette.border == green && withFrame.palette.divider == green && withFrame.palette.background == kDark.background &&
+        !framed.ownHighlight && ColorOf(withFrame, Part::Frame) == green);
+    framed = WithColor(framed, withFrame, Part::Background, Bar::Color{ 255, 255, 255 });
+    Check(L"look: it stays with another background", framed.ownFrame == green);
+    framed = WithColor(framed, Resolve(framed, true, accent), Part::Frame, std::nullopt);
+    Check(L"look: no own frame is made from the other two again", !framed.ownFrame &&
+        Resolve(framed, true, accent).palette == PaletteFrom(framed.ownBackground, framed.ownText));
     Choice berry;
     berry.design = kBerry;
     picked = WithColor(berry, Resolve(berry, false, accent), Part::Highlight, green);
@@ -202,13 +212,13 @@ void RunBarChecks()
     Check(L"bar: the others stay where they are", noThird.segments[0].right == 88 && noThird.segments[1].right == 140);
 
     const Bar::Mark marked = Bar::Highlight(layout, 1, 96);
-    Check(L"bar: the highlight fills its segment, both lines and the border",
-        marked.rect.left == 88 && marked.rect.right == 141 && marked.rect.top == 0 && marked.rect.bottom == 35 && marked.radius == 0);
+    Check(L"bar: the highlight fills its segment inside the border and the lines",
+        marked.rect.left == 89 && marked.rect.right == 140 && marked.rect.top == 1 && marked.rect.bottom == 34 && marked.radius == 0);
     const Bar::Rect outer = Bar::Highlight(layout, 2, 96).rect;
-    Check(L"bar: the last segment's ends with the bar", outer.left == 140 && outer.right == 248);
+    Check(L"bar: the last segment's ends inside the border", outer.left == 141 && outer.right == 247);
     const Bar::Rect mirroredOuter = Bar::Highlight(mirrored, 0, 96).rect;
-    Check(L"bar: mirrored, the first segment's too", mirroredOuter.left == 160 && mirroredOuter.right == 248 &&
-        Bar::Highlight(mirrored, 1, 96).rect.right == 161);
+    Check(L"bar: mirrored, the first segment's too", mirroredOuter.left == 161 && mirroredOuter.right == 247 &&
+        Bar::Highlight(mirrored, 1, 96).rect.right == 160);
     const Bar::Mark apart = Bar::Highlight(layout, 1, 96, true);
     Check(L"bar: with a margin the highlight keeps off its segment's edges", apart.rect.left == 88 + 4 &&
         apart.rect.right == 140 - 4 && apart.rect.top == 4 && apart.rect.bottom == 35 - 4 && apart.radius == 6);

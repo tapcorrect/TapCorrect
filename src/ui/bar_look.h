@@ -1,5 +1,5 @@
 // What the suggestion bar looks like: the ready-made designs, the user's
-// own three colors, and the color of the word Space takes. The same on
+// own colors, and the color of the word Space takes. The same on
 // every system that draws the bar, in the settings and in the installer's
 // preview. The system tells whether it is dark and what its accent color
 // is. Plain C++, nothing from any system.
@@ -64,11 +64,12 @@ namespace BarLook
     inline constexpr Palette kLight{ false, Bar::kBackground, Bar::kBorder, Bar::kText, Bar::kHover, Bar::kDivider };
     inline constexpr Palette kDark{ true, { 36, 36, 40 }, { 70, 70, 77 }, { 240, 240, 243 }, { 52, 62, 84 }, { 64, 64, 71 } };
 
-    // The rest of a palette from a background and a text color.
-    inline Palette PaletteFrom(Bar::Color background, Bar::Color text)
+    // The rest of a palette from a background and a text color. A frame
+    // color is the border's and the lines'; without one both follow the two.
+    inline Palette PaletteFrom(Bar::Color background, Bar::Color text, std::optional<Bar::Color> frame = std::nullopt)
     {
-        return { Luminance(background) < 0.18, background, Mix(background, text, 16), text, Mix(background, text, 12),
-            Mix(background, text, 15) };
+        return { Luminance(background) < 0.18, background, frame.value_or(Mix(background, text, 16)), text,
+            Mix(background, text, 12), frame.value_or(Mix(background, text, 15)) };
     }
 
     // The designs, by the number the setting stores: never renumbered. The
@@ -151,6 +152,8 @@ namespace BarLook
         Bar::Color ownBackground = kLight.background;
         Bar::Color ownText = kLight.text;
         std::optional<Bar::Color> ownHighlight;
+        // None: made from the background and the text.
+        std::optional<Bar::Color> ownFrame;
 
         bool operator==(const Choice &) const = default;
     };
@@ -167,7 +170,7 @@ namespace BarLook
     {
         if (choice.design == kOwn)
         {
-            return { PaletteFrom(choice.ownBackground, choice.ownText),
+            return { PaletteFrom(choice.ownBackground, choice.ownText, choice.ownFrame),
                 ActiveFrom(choice.ownHighlight.value_or(accent.value_or(HighlightPalette::kPresets[HighlightPalette::kAccent].strong))) };
         }
         if (!TakesHighlight(choice.design))
@@ -197,15 +200,25 @@ namespace BarLook
         return { within(background, 0), within(words, kLeastWords) };
     }
 
-    // The three colors a look shows, as the settings offer them to change.
-    inline Colors ColorsOf(const Look &look) { return { look.palette.background, look.palette.text, look.active.fill }; }
-
-    enum class Part { Background, Text, Highlight };
+    // The colors the settings offer to change, in their order there.
+    enum class Part { Background, Text, Highlight, Frame };
+    constexpr int kPartCount = 4;
+    inline Bar::Color ColorOf(const Look &look, Part part)
+    {
+        switch (part)
+        {
+        case Part::Background: return look.palette.background;
+        case Part::Text: return look.palette.text;
+        case Part::Highlight: return look.active.fill;
+        default: return look.palette.border;
+        }
+    }
 
     // The choice with one color changed; "now" is how it looks so far. A new
     // highlight stays in a design that takes one, so that "like the system"
     // still follows the system. Anything else makes it the own design,
-    // starting from the colors just seen. No color: the accent (highlight only).
+    // starting from the colors just seen. No color: the accent for the
+    // highlight, one made from the others for the frame.
     inline Choice WithColor(Choice choice, const Look &now, Part part, std::optional<Bar::Color> color)
     {
         if (part == Part::Highlight && TakesHighlight(choice.design))
@@ -222,6 +235,7 @@ namespace BarLook
             choice.ownBackground = now.palette.background;
             choice.ownText = now.palette.text;
             choice.ownHighlight = followsAccent ? std::nullopt : std::optional(now.active.fill);
+            choice.ownFrame = std::nullopt;
             choice.design = kOwn;
         }
         if (part == Part::Background && color)
@@ -230,6 +244,8 @@ namespace BarLook
             choice.ownText = *color;
         if (part == Part::Highlight)
             choice.ownHighlight = color;
+        if (part == Part::Frame)
+            choice.ownFrame = color;
         return choice;
     }
 

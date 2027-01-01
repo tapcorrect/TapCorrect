@@ -8,7 +8,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef NS_ENUM(NSInteger, TCPart) { TCPartBackground, TCPartText, TCPartHighlight };
+typedef NS_ENUM(NSInteger, TCPart) { TCPartBackground, TCPartText, TCPartHighlight, TCPartFrame };
 typedef NS_ENUM(NSInteger, TCProblem) { TCProblemNone, TCProblemText, TCProblemHighlight };
 
 // Everything the bar is drawn with.
@@ -87,7 +87,8 @@ typedef NS_ENUM(NSInteger, TCProblem) { TCProblemNone, TCProblemText, TCProblemH
 @property(nonatomic, readonly) NSArray<TCDesign *> *designs;
 @property(nonatomic, readonly) TCProblem problem;
 - (NSColor *)colorOf:(TCPart)part NS_SWIFT_NAME(color(of:));
-// nil: the system's accent color, for the highlight only.
+// nil: the system's accent color for the highlight, for the frame one made
+// from the background and the text. The other two always have one.
 - (void)setColor:(nullable NSColor *)color of:(TCPart)part NS_SWIFT_NAME(setColor(_:of:));
 - (void)makeReadable;
 

@@ -23,9 +23,12 @@ namespace ColorPicker
         HFONT smallFont = nullptr;
         const wchar_t *title = L"";
         Bar::Color color;
-        // Offers the highlight colors too, first of all the accent color.
+        // Offers the ready-made highlight colors too.
         bool forHighlight = false;
-        // No color: the system's accent color.
+        // A button that picks no color of its own, its text and the color
+        // it stands for. Without a text there is none.
+        const wchar_t *automaticText = nullptr;
+        Bar::Color automatic;
         std::function<void(std::optional<Bar::Color>)> changed;
         std::function<void(bool cancelled)> closed;
         bool offScreen = false; // for a picture: never in front, never closes by itself
