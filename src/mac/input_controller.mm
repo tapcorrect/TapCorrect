@@ -13,6 +13,7 @@
 #include "key_handler.h"
 #include "mac_host.h"
 #include "mac_keyboard.h"
+#include "mac_removal.h"
 #include "mac_session.h"
 #include "mac_updater.h"
 #include "star_hint_file.h"
@@ -313,6 +314,7 @@ void StartTyping()
             TheShared().focused->UseKeyboard();
     });
     TheShared().session.EnsureDictionariesLoaded();
+    MacRemoval::Watch();
     MacUpdater::StartChecking(^{ return NSProcessInfo.processInfo.systemUptime - TheShared().lastKey; });
 }
 

@@ -14,6 +14,8 @@ namespace MacKeyboard
     void Watch(void (*changed)());
     // For the client's overrideKeyboardWithKeyboardNamed; nil if unknown.
     NSString *Identifier();
+    // Chooses it in our place, if TapCorrect is what the user types with.
+    void GiveBack();
     // Its letter rows, for which keys are neighbors.
     KeyboardLayout Rows();
 }

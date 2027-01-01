@@ -20,7 +20,8 @@ namespace InstalledApp
     // Where the input method belongs, whether it is there or not.
     NSURL *InputMethodPlace();
     // The app, as far as it stands where a program is kept: not on a disk
-    // image, not in the read-only place the system runs a download from.
+    // image, not in the read-only place the system runs a download from, not
+    // in the Trash.
     NSURL *App();
     bool IsKept(NSURL *app);
 

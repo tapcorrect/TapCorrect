@@ -49,7 +49,8 @@ add_executable(TapCorrectMac MACOSX_BUNDLE
     input_controller.h input_controller.mm
     bar_window.h bar_window.mm
     mac_host.h mac_host.mm
-    mac_keyboard.h mac_keyboard.mm)
+    mac_keyboard.h mac_keyboard.mm
+    mac_removal.h mac_removal.mm)
 target_compile_options(TapCorrectMac PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 target_link_libraries(TapCorrectMac PRIVATE TapCorrectMacFiles "-framework InputMethodKit")
 set_target_properties(TapCorrectMac PROPERTIES

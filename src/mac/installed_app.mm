@@ -33,7 +33,8 @@ NSURL *InstalledApp::InputMethodPlace()
 bool InstalledApp::IsKept(NSURL *app)
 {
     NSString *path = app.path;
-    return path != nil && ![path hasPrefix:@"/Volumes/"] && ![path containsString:@"/AppTranslocation/"];
+    return path != nil && ![path hasPrefix:@"/Volumes/"] && ![path containsString:@"/AppTranslocation/"] &&
+           ![path containsString:@"/.Trash"];
 }
 
 void InstalledApp::ClearDownloadMark(NSURL *copy)

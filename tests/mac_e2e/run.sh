@@ -436,5 +436,34 @@ if [ -n "$updates" ]; then
     logs
 fi
 
+echo "== Into the Trash"
+settings_folder="$HOME/Library/Application Support/TapCorrect"
+method="$HOME/Library/Input Methods/TapCorrect.app"
+: > "$out/typed.txt"
+open -a TextEdit "$out/typed.txt"
+sleep 6
+use_tapcorrect
+clear_textedit
+keys "I saw teh "
+check "Before it is thrown away: Space corrects" "$(textedit)" "I saw the "
+# The input method has looked for the app at least once by now.
+sleep 35
+check "With the app in its place everything stays" "$([ -d "$method" ] && [ -d "$settings_folder" ] && echo yes)" "yes"
+mv /Applications/TapCorrect.app "$HOME/.Trash/TapCorrect.app"
+started=$SECONDS
+until [ ! -d "$method" ] || [ $((SECONDS - started)) -ge 150 ]; do sleep 1; done
+echo "gone after $((SECONDS - started)) s"
+sleep 2
+check "The app in the Trash: the input method is gone" "$([ -d "$method" ] && echo there)" ""
+check "Its settings went along" "$([ -d "$settings_folder" ] && echo there)" ""
+check "It no longer runs" "$(pgrep -f 'Input Methods/TapCorrect.app' | wc -l | tr -d ' ')" "0"
+check "It is off in the system's list" "$(defaults read com.apple.HIToolbox AppleEnabledInputSources | grep -c com.tapcorrect)" "0"
+clear_textedit
+keys "I saw teh "
+check "The plain keyboard is back" "$(textedit)" "I saw teh "
+picture removed
+pkill -x TextEdit || true
+logs
+
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]

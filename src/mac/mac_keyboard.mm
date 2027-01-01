@@ -75,6 +75,18 @@ NSString *MacKeyboard::Identifier()
     return identifier;
 }
 
+void MacKeyboard::GiveBack()
+{
+    TISInputSourceRef now = TISCopyCurrentKeyboardInputSource();
+    TISInputSourceRef layout = CopyLayout();
+    if (now != nullptr && layout != nullptr && !IsLayout(now))
+        TISSelectInputSource(layout);
+    if (layout != nullptr)
+        CFRelease(layout);
+    if (now != nullptr)
+        CFRelease(now);
+}
+
 KeyboardLayout MacKeyboard::Rows()
 {
     TISInputSourceRef source = CopyLayout();
