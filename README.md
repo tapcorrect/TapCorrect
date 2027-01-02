@@ -82,7 +82,15 @@ English.
 
 ### From the command line
 
-Downloads the newest installer, compares its checksum and installs it without
+With winget, the package manager that comes with Windows:
+
+```powershell
+winget install TapCorrect.TapCorrect
+```
+
+It may install a slightly older version, which then updates itself.
+
+Without winget, this downloads the newest installer, compares its checksum and installs it without
 questions (Windows asks for administrator rights once), in PowerShell:
 
 ```powershell
